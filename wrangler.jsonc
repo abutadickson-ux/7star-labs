@@ -1,0 +1,60 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "7star-os-api",
+  "main": "apps/api/src/index.ts",
+  "compatibility_date": "2026-12-07",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "triggers": {
+    "crons": ["*/1 * * * *"]
+  },
+  "vars": {
+    "ENVIRONMENT": "production",
+    "ALLOWED_ORIGINS": "https://7starlabs.com,https://www.7starlabs.com,https://app.7starlabs.com,https://vip.7starlabs.com,https://tribe.7starlabs.com",
+    "PLATFORM_API_ORIGIN": "https://api.7starlabs.com",
+    "PLATFORM_BASE_DOMAIN": "7starlabs.com",
+    "OUTBOX_WEBHOOK_URL": "https://n8n.7starlabs.com/webhook/the-tribe/os-sync",
+    "WHATSAPP_UPSTREAM_URL": "https://n8n.7starlabs.com/webhook/the-tribe/whatsapp",
+    "ACCESS_TOKEN_TTL_SECONDS": "900",
+    "REFRESH_TOKEN_TTL_SECONDS": "604800",
+    "DARAJA_ENV": "production"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "7star-os-prod",
+      "database_id": "55d095ac-4296-4e85-a865-8747c475513b",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "RATE_LIMIT_KV",
+      "id": "dfc5fc418cd94ca081cefeb6251d0de6"
+    },
+    {
+      "binding": "DR_BACKUP_KV",
+      "id": "51eed214f5d64b0baec9c981eb7b5eba"
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "api.7starlabs.com",
+      "custom_domain": true
+    },
+    {
+      "pattern": "tribe.7starlabs.com",
+      "custom_domain": true
+    }
+  ]
+}

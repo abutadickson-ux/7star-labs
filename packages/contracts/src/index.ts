@@ -1,0 +1,920 @@
+import { z } from 'zod';
+
+// Branded primitive types to prevent cross-tenant or ID mix-ups at compile time
+export type TenantId = string & { readonly __brand: 'TenantId' };
+export type StaffId = string & { readonly __brand: 'StaffId' };
+export type OrderId = string & { readonly __brand: 'OrderId' };
+
+export const asTenantId = (id: string): TenantId => id as TenantId;
+export const asStaffId = (id: string): StaffId => id as StaffId;
+export const asOrderId = (id: string): OrderId => id as OrderId;
+
+// ---------------------------------------------------------------------------
+// RBAC Roles & Granular Permissions
+// ---------------------------------------------------------------------------
+export const STAFF_ROLES = [
+  'super_admin',
+  'venue_owner',
+  'manager',
+  'cashier',
+  'kitchen',
+  'bar',
+  'dj',
+  'bouncer',
+] as const;
+
+export type StaffRole = (typeof STAFF_ROLES)[number];
+
+export const PERMISSIONS = [
+  'platform:tenants:manage',
+  'tenant:dashboard:read',
+  'tenant:settings:write',
+  'staff:manage',
+  'menu:read',
+  'menu:write',
+  'orders:read',
+  'orders:create',
+  'payments:settle',
+  'payments:refund_flag',
+  'ledger:read',
+  'stations:read',
+  'stations:dispatch',
+  'guests:read',
+  'guests:write',
+  'door:verify',
+  'door:passes:issue',
+  'door:audit:read',
+  'wallet:push',
+  'outbox:read',
+  'outbox:process',
+  'integrations:manage',
+  'audit:read',
+  'reports:read',
+  'reports:close',
+  'inventory:write',
+  'reservations:read',
+  'reservations:write',
+  'inbox:read',
+  'inbox:write',
+  'broadcasts:read',
+  'broadcasts:send',
+  'ingress:manage',
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number];
+
+export const ROLE_PERMISSIONS: Readonly<Record<StaffRole, readonly Permission[]>> = {
+  super_admin: PERMISSIONS,
+  venue_owner: [
+    'tenant:dashboard:read',
+    'tenant:settings:write',
+    'staff:manage',
+    'menu:read',
+    'menu:write',
+    'orders:read',
+    'orders:create',
+    'payments:settle',
+    'payments:refund_flag',
+    'ledger:read',
+    'stations:read',
+    'stations:dispatch',
+    'guests:read',
+    'guests:write',
+    'door:verify',
+    'door:passes:issue',
+    'door:audit:read',
+    'wallet:push',
+    'outbox:read',
+    'outbox:process',
+    'integrations:manage',
+    'audit:read',
+    'reports:read',
+    'reports:close',
+    'inventory:write',
+    'reservations:read',
+    'reservations:write',
+    'inbox:read',
+    'inbox:write',
+    'broadcasts:read',
+    'broadcasts:send',
+    'ingress:manage',
+  ],
+  manager: [
+    'tenant:dashboard:read',
+    'menu:read',
+    'menu:write',
+    'orders:read',
+    'orders:create',
+    'payments:settle',
+    'payments:refund_flag',
+    'ledger:read',
+    'stations:read',
+    'stations:dispatch',
+    'guests:read',
+    'guests:write',
+    'door:verify',
+    'door:passes:issue',
+    'door:audit:read',
+    'wallet:push',
+    'outbox:read',
+    'outbox:process',
+    'reports:read',
+    'reports:close',
+    'inventory:write',
+    'reservations:read',
+    'reservations:write',
+    'inbox:read',
+    'inbox:write',
+    'broadcasts:read',
+    'broadcasts:send',
+    'ingress:manage',
+  ],
+  cashier: [
+    'tenant:dashboard:read',
+    'menu:read',
+    'orders:read',
+    'orders:create',
+    'payments:settle',
+    'ledger:read',
+    'guests:read',
+    'reports:read',
+    'reports:close',
+    'reservations:read',
+    'inbox:read',
+    'inbox:write',
+  ],
+  kitchen: ['stations:read', 'stations:dispatch', 'menu:read'],
+  bar: ['stations:read', 'stations:dispatch', 'menu:read'],
+  dj: ['stations:read', 'stations:dispatch', 'menu:read'],
+  bouncer: ['door:verify', 'door:audit:read', 'guests:read', 'reservations:read'],
+};
+
+export function hasPermission(role: StaffRole, permission: Permission): boolean {
+  return ROLE_PERMISSIONS[role].includes(permission);
+}
+
+// ---------------------------------------------------------------------------
+// Phone Normalization (Kenya E.164 default + general E.164 support)
+// ---------------------------------------------------------------------------
+export function normalizePhoneE164(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (/^0[17]\d{8}$/.test(digits)) return `254${digits.slice(1)}`;
+  if (/^[17]\d{8}$/.test(digits)) return `254${digits}`;
+  if (/^254[17]\d{8}$/.test(digits)) return digits;
+  return digits;
+}
+
+// Meta Cloud API v26+ Business-Scoped User ID (BSUID) support for WhatsApp Usernames / phone-privacy guests
+export const WHATSAPP_BSUID_RE = /^[A-Z]{2}\.[A-Za-z0-9._-]{6,120}$/;
+
+export function isWhatsAppBsuid(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.length < 9 || trimmed.length > 128) return false;
+  if (trimmed.indexOf('.') !== 2) return false;
+  const normalized = `${trimmed.slice(0, 2).toUpperCase()}${trimmed.slice(2)}`;
+  return WHATSAPP_BSUID_RE.test(normalized);
+}
+
+export function normalizeWhatsAppSenderId(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (isWhatsAppBsuid(trimmed)) {
+    return `${trimmed.slice(0, 2).toUpperCase()}${trimmed.slice(2)}`;
+  }
+  return normalizePhoneE164(trimmed);
+}
+
+export function isValidWhatsAppSenderId(raw: string): boolean {
+  const id = normalizeWhatsAppSenderId(raw);
+  if (!id) return false;
+  if (isWhatsAppBsuid(id)) return true;
+  return /^\d{9,15}$/.test(id);
+}
+
+export const StationEnum = z.enum(['kitchen', 'bar', 'dj']);
+export type StationType = z.infer<typeof StationEnum>;
+
+export const PaymentMethodEnum = z.enum(['mpesa_stk', 'cash', 'card_pdq', 'manual_till']);
+export type PaymentMethod = z.infer<typeof PaymentMethodEnum>;
+
+export const VipTierEnum = z.enum(['bronze', 'silver', 'gold', 'diamond']);
+export type VipTier = z.infer<typeof VipTierEnum>;
+
+// ---------------------------------------------------------------------------
+// Auth & Staff Contracts
+// ---------------------------------------------------------------------------
+export const LoginRequestSchema = z.object({
+  tenantSlug: z.string().trim().min(2).max(64).regex(/^[a-z0-9_-]+$/i),
+  username: z.string().trim().min(2).max(80),
+  password: z.string().min(4).max(128),
+  deviceLabel: z.string().trim().max(80).optional(),
+});
+
+export const RefreshRequestSchema = z.object({
+  refreshToken: z.string().min(24).max(256),
+});
+
+export const CreateStaffSchema = z.object({
+  username: z.string().trim().min(2).max(64).regex(/^[a-z0-9._-]+$/i),
+  fullName: z.string().trim().min(2).max(100),
+  role: z.enum(['venue_owner', 'manager', 'cashier', 'kitchen', 'bar', 'dj', 'bouncer']),
+  password: z.string().min(8).max(128),
+  stationScope: StationEnum.optional(),
+  recoveryPhone: z.string().trim().max(32).optional(),
+  recoveryEmail: z.string().trim().email().max(120).optional().or(z.literal('')),
+});
+
+export const UpdateStaffSchema = z.object({
+  active: z.boolean().optional(),
+  unlock: z.boolean().optional(),
+  role: z.enum(['venue_owner', 'manager', 'cashier', 'kitchen', 'bar', 'dj', 'bouncer']).optional(),
+  newPassword: z.string().min(8).max(128).optional(),
+  recoveryPhone: z.string().trim().max(32).optional(),
+  recoveryEmail: z.string().trim().email().max(120).optional().or(z.literal('')),
+});
+
+export const ChangePasswordSchema = z.object({
+  currentPassword: z.string().min(4).max(128),
+  newPassword: z.string().min(10).max(128),
+});
+
+export const UpdateRecoveryContactSchema = z.object({
+  currentPassword: z.string().min(4).max(128),
+  recoveryPhone: z.string().trim().max(32).optional(),
+  recoveryEmail: z.string().trim().email().max(120).optional().or(z.literal('')),
+});
+
+export const RequestPasswordResetSchema = z.object({
+  tenantSlug: z.string().trim().min(2).max(64).regex(/^[a-z0-9_-]+$/i),
+  identifier: z.string().trim().min(2).max(120),
+});
+
+export const ConfirmPasswordResetSchema = z.object({
+  tenantSlug: z.string().trim().min(2).max(64).regex(/^[a-z0-9_-]+$/i),
+  identifier: z.string().trim().min(2).max(120),
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit password reset code.'),
+  newPassword: z.string().min(10).max(128),
+});
+
+export const VerifyLogin2faSchema = z.object({
+  mfaChallengeToken: z.string().min(20).max(1024),
+  code: z.string().trim().min(6).max(20),
+});
+
+export const Enable2faSchema = z.object({
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code from your Authenticator app.'),
+});
+
+export const Disable2faSchema = z.object({
+  currentPassword: z.string().min(4).max(128),
+  code: z.string().trim().min(6).max(20),
+});
+
+export const ManualBlockPhoneSchema = z.object({
+  phone: z.string().trim().min(9).max(128),
+  reason: z.string().trim().max(220).optional(),
+});
+
+export const UnblockPhoneSchema = z.object({
+  note: z.string().trim().max(220).default('Verified legitimate customer and unblocked by admin'),
+});
+
+// ---------------------------------------------------------------------------
+// Multi-Tenant Provisioning Contracts
+// ---------------------------------------------------------------------------
+export const CreateTenantSchema = z.object({
+  slug: z.string().trim().toLowerCase().min(2).max(48).regex(/^[a-z0-9_-]+$/),
+  businessName: z.string().trim().min(2).max(120),
+  location: z.string().trim().min(2).max(160),
+  motto: z.string().trim().max(160).default('RELAX. EAT. DRINK. REPEAT'),
+  brandAccent: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#DC2626'),
+  latitude: z.number().min(-90).max(90).default(-1.2921),
+  longitude: z.number().min(-180).max(180).default(36.8219),
+  geofenceRadiusM: z.number().int().min(30).max(500).default(120),
+  timezone: z.string().trim().min(3).max(64).default('Africa/Nairobi'),
+  currency: z.string().trim().length(3).default('KES'),
+  walletClassId: z.string().trim().max(128).default(''),
+  ownerUsername: z.string().trim().min(2).max(64).default('owner'),
+  ownerFullName: z.string().trim().min(2).max(100).default('Venue Owner'),
+  ownerPassword: z.string().min(8).max(128),
+  cloneFromSlug: z.string().trim().toLowerCase().max(48).optional(),
+  customHostname: z.string().trim().toLowerCase().max(128).optional(),
+  mpesaShortcode: z.string().trim().max(24).optional(),
+  whatsappPhoneNumberId: z.string().trim().max(64).optional(),
+  ownerPhone: z.string().trim().max(24).optional(),
+  googleReviewUrl: z.string().trim().url().max(300).optional().or(z.literal('')),
+  planTier: z.enum(['starter', 'growth', 'enterprise']).default('growth'),
+  autoProvisionDomain: z.boolean().optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Menu & Inventory Contracts
+// ---------------------------------------------------------------------------
+export const CreateMenuItemSchema = z.object({
+  sku: z.string().trim().min(2).max(48).regex(/^[A-Z0-9_-]+$/i),
+  category: z.string().trim().min(2).max(64),
+  name: z.string().trim().min(2).max(120),
+  priceKes: z.number().int().min(50).max(5_000_000),
+  station: StationEnum,
+  available: z.boolean().default(true),
+  stockQty: z.number().int().min(0).max(100_000).nullable().optional(),
+  lowStockThreshold: z.number().int().min(0).max(1000).default(3),
+});
+
+export const UpdateMenuItemSchema = z.object({
+  priceKes: z.number().int().min(50).max(5_000_000).optional(),
+  available: z.boolean().optional(),
+  station: StationEnum.optional(),
+  name: z.string().trim().min(2).max(120).optional(),
+  category: z.string().trim().min(2).max(64).optional(),
+  stockQty: z.number().int().min(0).max(100_000).nullable().optional(),
+  lowStockThreshold: z.number().int().min(0).max(1000).optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Pay-First Orders & Immutable Ledger Contracts
+// ---------------------------------------------------------------------------
+export const OrderItemInputSchema = z.object({
+  menuItemId: z.string().trim().min(2).max(64),
+  quantity: z.number().int().min(1).max(50),
+  notes: z.string().trim().max(140).optional(),
+});
+
+export const CreateOrderSchema = z.object({
+  idempotencyKey: z.string().trim().min(8).max(128),
+  tableLabel: z.string().trim().min(1).max(48),
+  guestName: z.string().trim().min(1).max(100).default('Walk-In Guest'),
+  guestPhone: z.string().trim().max(32).optional(),
+  items: z.array(OrderItemInputSchema).min(1).max(40),
+  // Optional immediate settlement (for Cash / PDQ / Manual Till at counter)
+  immediatePayment: z
+    .object({
+      paymentMethod: PaymentMethodEnum,
+      paidAmountKes: z.number().int().min(1),
+      providerReceipt: z.string().trim().min(3).max(80),
+    })
+    .optional(),
+});
+
+export const SettlePaymentSchema = z.object({
+  paymentMethod: PaymentMethodEnum,
+  paidAmountKes: z.number().int().min(1),
+  providerReceipt: z.string().trim().min(3).max(80),
+  checkoutRequestId: z.string().trim().max(128).optional(),
+});
+
+export const FlagRefundSchema = z.object({
+  reason: z.string().trim().min(5).max(300),
+  idempotencyKey: z.string().trim().min(8).max(128),
+});
+
+// ---------------------------------------------------------------------------
+// Station FIFO Dispatch Contracts
+// ---------------------------------------------------------------------------
+export const DispatchTicketSchema = z.object({
+  status: z.enum(['preparing', 'dispatched']),
+  note: z.string().trim().max(160).optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Guest & Public Registration Contracts
+// ---------------------------------------------------------------------------
+export const RegisterGuestSchema = z.object({
+  tenantSlug: z.string().trim().toLowerCase().min(2).max(48),
+  fullName: z.string().trim().min(2).max(100),
+  phone: z.string().trim().min(9).max(24),
+  birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  tableLabel: z.string().trim().max(48).optional(),
+  referredBy: z.string().trim().max(48).optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Anti-Fraud Door Security Contracts
+// ---------------------------------------------------------------------------
+export const IssueDoorPassSchema = z.object({
+  guestName: z.string().trim().min(2).max(100),
+  guestPhone: z.string().trim().max(24).optional(),
+  eventName: z.string().trim().min(2).max(120).default('VIP Door Pass'),
+  partySize: z.number().int().min(1).max(30).default(1),
+  boothCode: z.string().trim().max(32).optional(),
+  expiresInHours: z.number().int().min(1).max(720).default(24),
+});
+
+export const VerifyDoorSchema = z.object({
+  raw: z.string().trim().max(512).optional(),
+  code: z.string().trim().max(512).optional(),
+  bouncerLabel: z.string().trim().min(1).max(64).default('Main Gate'),
+});
+
+// ---------------------------------------------------------------------------
+// Wallet Push Studio Contracts (Server-Enforced 3/24h Broadcast Quota)
+// ---------------------------------------------------------------------------
+export const WalletPushSchema = z.object({
+  pushScope: z.enum(['test_guest', 'broadcast']),
+  header: z.string().trim().min(2).max(60),
+  body: z.string().trim().min(2).max(260),
+  targetPhone: z.string().trim().max(24).optional(),
+  triggerType: z.string().trim().max(64).default('portal_manual'),
+  dryRun: z.boolean().default(false),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 3: Client Subdomain Guardrails, M-Pesa Daraja, WhatsApp & Integrations
+// ---------------------------------------------------------------------------
+export const RESERVED_PLATFORM_HOSTNAMES = new Set<string>([
+  '7starlabs.com',
+  'www.7starlabs.com',
+  'api.7starlabs.com',
+  'app.7starlabs.com',
+  'admin.7starlabs.com',
+  'mail.7starlabs.com',
+  'docs.7starlabs.com',
+  'status.7starlabs.com',
+  'vip.7starlabs.com',
+]);
+
+export function sanitizeHostnameInput(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '')
+    .replace(/:\d+$/, '');
+}
+
+export function isReservedPlatformHostname(hostname: string): boolean {
+  const clean = sanitizeHostnameInput(hostname);
+  return RESERVED_PLATFORM_HOSTNAMES.has(clean);
+}
+
+export function isValidClientHostname(hostname: string): boolean {
+  const clean = sanitizeHostnameInput(hostname);
+  if (!clean || clean.length > 128) return false;
+  if (isReservedPlatformHostname(clean)) return false;
+  // Must be a valid DNS hostname with at least 2 labels (and for 7starlabs.com, must be a subdomain!)
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(clean)) {
+    return false;
+  }
+  return true;
+}
+
+export function buildDefaultClientHostname(slug: string, baseDomain = '7starlabs.com'): string {
+  const label = slug
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40) || 'venue';
+  const candidate = `${label}.${baseDomain}`;
+  if (isReservedPlatformHostname(candidate)) {
+    return `client-${label}.${baseDomain}`;
+  }
+  return candidate;
+}
+
+export const PublicOrderSchema = z.object({
+  tenantSlug: z.string().trim().toLowerCase().min(2).max(48).optional(),
+  idempotencyKey: z.string().trim().min(8).max(128),
+  tableLabel: z.string().trim().min(1).max(48),
+  guestName: z.string().trim().min(2).max(100),
+  guestPhone: z.string().trim().min(9).max(24),
+  items: z.array(OrderItemInputSchema).min(1).max(40),
+});
+
+export const InitiateMpesaStkSchema = z.object({
+  phone: z.string().trim().min(9).max(24),
+  tenantSlug: z.string().trim().toLowerCase().min(2).max(48).optional(),
+});
+
+export const DarajaCallbackItemSchema = z.object({
+  Name: z.string(),
+  Value: z.union([z.string(), z.number()]).optional(),
+});
+
+export const DarajaStkCallbackSchema = z.object({
+  Body: z.object({
+    stkCallback: z.object({
+      MerchantRequestID: z.string().min(1).max(128),
+      CheckoutRequestID: z.string().min(1).max(128),
+      ResultCode: z.number().int(),
+      ResultDesc: z.string().max(300).default(''),
+      CallbackMetadata: z
+        .object({
+          Item: z.array(DarajaCallbackItemSchema),
+        })
+        .optional(),
+    }),
+  }),
+});
+
+export const WhatsAppWebhookSchema = z.object({
+  event: z.string().trim().max(80).default('messages.upsert'),
+  status: z.string().trim().max(64).optional(),
+  fromMe: z.boolean().optional(),
+  messageId: z.string().trim().max(128).optional(),
+  senderPhone: z.string().trim().max(128).optional(),
+  text: z.string().trim().max(4000).optional(),
+  error: z.unknown().optional(),
+});
+
+export const PublicAgentChatSchema = z.object({
+  message: z.string().trim().min(1, 'Enter a message for the concierge.').max(600),
+  tenantSlug: z.string().trim().toLowerCase().min(2).max(48).optional(),
+  sessionId: z.string().trim().max(80).optional(),
+  tableLabel: z.string().trim().max(48).optional(),
+});
+
+export const UpdateTenantIntegrationsSchema = z.object({
+  customHostname: z.string().trim().toLowerCase().max(128).optional(),
+  mpesaShortcode: z.string().trim().max(24).optional(),
+  outboxWebhookUrl: z.string().trim().max(300).optional(),
+  walletClassId: z.string().trim().max(128).optional(),
+  walletIssuerId: z.string().trim().max(64).optional(),
+  rotateMpesaSecret: z.boolean().optional(),
+  rotateWhatsappSecret: z.boolean().optional(),
+  whatsappPhoneNumberId: z.string().trim().max(64).optional(),
+  whatsappWabaId: z.string().trim().max(64).optional(),
+  whatsappUpstreamUrl: z.string().trim().max(300).optional(),
+  rotateWhatsappVerifyToken: z.boolean().optional(),
+  dailyBroadcastLimit: z.number().int().min(1).max(50).optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 4: Shift Z-Reports, Inventory Auto-86 & VIP Table Reservations
+// ---------------------------------------------------------------------------
+export const CloseShiftReportSchema = z.object({
+  shiftLabel: z.string().trim().min(2).max(80).default('Night Shift Close'),
+  declaredCashKes: z.number().int().min(0).max(500_000_000),
+  declaredPdqKes: z.number().int().min(0).max(500_000_000).default(0),
+  notes: z.string().trim().max(400).default(''),
+  periodStart: z.string().datetime().optional(),
+  periodEnd: z.string().datetime().optional(),
+});
+
+export const AdjustInventorySchema = z.object({
+  movementType: z.enum(['restock', 'wastage', 'adjustment']),
+  deltaQty: z.number().int().min(-10_000).max(10_000).optional(),
+  setAbsoluteQty: z.number().int().min(0).max(100_000).nullable().optional(),
+  lowStockThreshold: z.number().int().min(0).max(1000).optional(),
+  note: z.string().trim().max(240).default(''),
+});
+
+export const ReservationStatusEnum = z.enum([
+  'pending',
+  'confirmed',
+  'seated',
+  'completed',
+  'cancelled',
+  'no_show',
+]);
+export type ReservationStatus = z.infer<typeof ReservationStatusEnum>;
+
+export const CreateReservationSchema = z.object({
+  tenantSlug: z.string().trim().toLowerCase().min(2).max(48).optional(),
+  guestName: z.string().trim().min(2).max(100),
+  guestPhone: z.string().trim().min(9).max(24),
+  zoneName: z.string().trim().min(2).max(80),
+  tableLabel: z.string().trim().max(48).default(''),
+  reservationDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  timeSlot: z.string().trim().min(3).max(24),
+  partySize: z.number().int().min(1).max(40),
+  bottlePackage: z.string().trim().max(140).default(''),
+  depositRequiredKes: z.number().int().min(0).max(5_000_000).default(0),
+  specialRequests: z.string().trim().max(300).default(''),
+});
+
+export const UpdateReservationSchema = z.object({
+  status: ReservationStatusEnum.optional(),
+  tableLabel: z.string().trim().max(48).optional(),
+  depositPaidKes: z.number().int().min(0).max(5_000_000).optional(),
+  issueDoorPass: z.boolean().optional(),
+  specialRequests: z.string().trim().max(300).optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 5: Edge Ingress, Human Takeover Inbox & VIP Broadcast Contracts
+// ---------------------------------------------------------------------------
+export const InboxReplySchema = z.object({
+  phone: z.string().trim().min(9).max(128),
+  body: z.string().trim().min(1).max(2000),
+  autoPauseHours: z.number().min(0).max(72).default(4),
+  templateName: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(80)
+    .regex(/^[a-z0-9_]*$/, 'Meta template names must use lowercase letters, numbers, and underscores only.')
+    .optional(),
+  templateLanguage: z.string().trim().min(2).max(12).optional(),
+  templateVariables: z.array(z.string().trim().max(180)).max(10).optional(),
+});
+
+export const InboxTakeoverSchema = z.object({
+  hours: z.number().min(0).max(72),
+});
+
+export const InboxOptOutSchema = z.object({
+  optedOut: z.boolean(),
+});
+
+export const MirrorWhatsAppMessageSchema = z.object({
+  phone: z.string().trim().min(9).max(128),
+  direction: z.enum(['inbound', 'outbound']).default('outbound'),
+  senderType: z.enum(['guest', 'ai_concierge', 'human_staff', 'broadcast', 'system']).default('ai_concierge'),
+  body: z.string().trim().min(1).max(4000),
+  externalMessageId: z.string().trim().max(160).optional(),
+  messageType: z.string().trim().max(40).default('text'),
+  templateName: z.string().trim().max(120).default(''),
+  deliveryStatus: z.enum(['received', 'queued', 'sent', 'delivered', 'read', 'failed']).default('sent'),
+  guestName: z.string().trim().max(100).optional(),
+  errorMessage: z.string().trim().max(300).optional(),
+  metaErrorCode: z.number().int().min(0).max(9_999_999).optional(),
+  httpStatus: z.number().int().min(0).max(999).optional(),
+});
+
+export const BroadcastSegmentEnum = z.enum([
+  'all_opted_in',
+  'vip_gold_diamond',
+  'high_spenders',
+  'inactive_winback',
+  'upcoming_birthdays',
+  'active_today',
+]);
+export type BroadcastSegmentType = z.infer<typeof BroadcastSegmentEnum>;
+
+export const CreateWhatsAppTemplateSchema = z.object({
+  templateName: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(2)
+    .max(80)
+    .regex(/^[a-z0-9_]+$/, 'Meta template names must use lowercase letters, numbers, and underscores only.'),
+  languageCode: z.string().trim().min(2).max(12).default('en'),
+  category: z.enum(['MARKETING', 'UTILITY', 'AUTHENTICATION']).default('MARKETING'),
+  headerText: z.string().trim().max(80).default(''),
+  bodyText: z.string().trim().min(5).max(1024),
+  footerText: z.string().trim().max(80).default('Reply STOP to opt out'),
+  variables: z.array(z.string().trim().min(1).max(40)).max(6).default(['guest_name']),
+  metaStatus: z.enum(['approved', 'pending', 'rejected', 'draft']).default('approved'),
+});
+
+export const UpdateWhatsAppTemplateSchema = z.object({
+  headerText: z.string().trim().max(80).optional(),
+  bodyText: z.string().trim().min(5).max(1024).optional(),
+  footerText: z.string().trim().max(80).optional(),
+  variables: z.array(z.string().trim().min(1).max(40)).max(6).optional(),
+  metaStatus: z.enum(['approved', 'pending', 'rejected', 'draft']).optional(),
+});
+
+export const BroadcastSegmentParamsSchema = z.object({
+  minSpendKes: z.number().int().min(0).max(50_000_000).default(15_000),
+  inactiveDays: z.number().int().min(1).max(365).default(21),
+  birthdayWindowDays: z.number().int().min(0).max(31).default(7),
+  cooldownHours: z.number().int().min(0).max(720).default(24),
+  customVariable1: z.string().trim().max(120).optional(),
+});
+
+export const BroadcastPreviewSchema = z.object({
+  templateId: z.string().trim().min(2).max(80),
+  segmentType: BroadcastSegmentEnum,
+  segmentParams: BroadcastSegmentParamsSchema.optional(),
+});
+
+export const LaunchBroadcastSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  templateId: z.string().trim().min(2).max(80),
+  segmentType: BroadcastSegmentEnum,
+  segmentParams: BroadcastSegmentParamsSchema.optional(),
+});
+
+export const UpdateAutomationRuleSchema = z.object({
+  enabled: z.boolean(),
+  templateName: z.string().trim().min(2).max(80).optional(),
+  triggerDays: z.number().int().min(1).max(90).optional(),
+  cooldownDays: z.number().int().min(1).max(365).optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 6: Staff VAPID Web Push Lockscreen Alerts Contracts
+// ---------------------------------------------------------------------------
+export const UpsertPushSubscriptionSchema = z.object({
+  endpoint: z.string().trim().url().min(20).max(1024),
+  keys: z.object({
+    p256dh: z.string().trim().min(60).max(160),
+    auth: z.string().trim().min(16).max(64),
+  }),
+  deviceLabel: z.string().trim().max(100).default(''),
+  notifyKds: z.boolean().default(true),
+  notifyInbox: z.boolean().default(true),
+  notifyVip: z.boolean().default(true),
+  stationFilter: StationEnum.nullable().optional(),
+});
+
+export const UpdatePushSubscriptionSchema = z.object({
+  deviceLabel: z.string().trim().max(100).optional(),
+  notifyKds: z.boolean().optional(),
+  notifyInbox: z.boolean().optional(),
+  notifyVip: z.boolean().optional(),
+  stationFilter: StationEnum.nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+
+export const UnsubscribePushSchema = z.object({
+  endpoint: z.string().trim().url().min(20).max(1024),
+});
+
+export const TestPushAlertSchema = z.object({
+  title: z.string().trim().min(2).max(90).optional(),
+  body: z.string().trim().min(2).max(220).optional(),
+  subscriptionId: z.string().trim().max(80).optional(),
+  delaySeconds: z.number().int().min(0).max(15).optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 7: Sovereign Agency Revenue Funnel Contracts (7starlabs.com & /pilot/)
+// ---------------------------------------------------------------------------
+export const AgencyTierEnum = z.enum([
+  'Starter SME',
+  'Essential',
+  'Signature Hero',
+  'Royal Enterprise',
+]);
+export type AgencyTier = z.infer<typeof AgencyTierEnum>;
+
+export const AgencyLeadStageEnum = z.enum([
+  'new',
+  'contacted',
+  'demo_booked',
+  'pilot_started',
+  'won',
+  'lost',
+]);
+export type AgencyLeadStage = z.infer<typeof AgencyLeadStageEnum>;
+
+export const AgencyPilotPaymentStatusEnum = z.enum([
+  'pending_stk',
+  'stk_sent',
+  'paid',
+  'active_retainer',
+  'failed',
+  'cancelled',
+  'refunded',
+]);
+export type AgencyPilotPaymentStatus = z.infer<typeof AgencyPilotPaymentStatusEnum>;
+
+export const AgencyOnboardingStatusEnum = z.enum([
+  'awaiting_intake',
+  'intake_submitted',
+  'provisioning',
+  'live',
+]);
+export type AgencyOnboardingStatus = z.infer<typeof AgencyOnboardingStatusEnum>;
+
+export const AgencyCaptureLeadSchema = z.object({
+  fullName: z.string().trim().min(2, 'Enter your full name.').max(120),
+  phone: z.string().trim().min(9, 'Enter a valid WhatsApp or mobile number.').max(24),
+  businessName: z.string().trim().min(2, 'Enter your business name.').max(140),
+  industry: z.string().trim().min(2).max(60).default('other'),
+  message: z.string().trim().max(1500).default('Requested custom blueprint from 7Star Labs Flagship Website'),
+  source: z.string().trim().max(60).optional(),
+});
+
+export const AgencyStartPilotSchema = z.object({
+  ownerName: z.string().trim().min(2, 'Enter the owner or director name.').max(120),
+  businessName: z.string().trim().min(2, 'Enter your business name.').max(140),
+  ownerPhone: z.string().trim().min(9, 'Enter a valid Kenyan M-Pesa phone number.').max(24),
+  ownerEmail: z.string().trim().email('Enter a valid business email address.').max(160),
+  industry: z.string().trim().min(2).max(60).default('lounge'),
+  selectedTier: AgencyTierEnum.default('Signature Hero'),
+  idempotencyKey: z.string().trim().min(8).max(80).optional(),
+});
+
+export const AgencyOnboardingSchema = z.object({
+  pilotRef: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^PLT-[A-Z0-9-]{4,32}$/, 'Enter a valid Pilot Reference ID (e.g. PLT-261208-4821).'),
+  businessWhatsapp: z.string().trim().min(9, 'Enter the WhatsApp Business number to automate.').max(30),
+  mpesaTillOrPaybill: z.string().trim().min(3, 'Enter your M-Pesa Till or Paybill details.').max(120),
+  hoursAndLocation: z.string().trim().min(3, 'Enter your operating hours and location.').max(240),
+  servicesCatalog: z.string().trim().min(5, 'Paste at least one service/product and KES price.').max(6000),
+  brandNotes: z.string().trim().max(2000).default(''),
+});
+
+export const AgencyCrmAuthSchema = z.object({
+  pin: z.string().trim().min(4).max(64).optional(),
+});
+
+export const AgencyUpdatePilotSchema = z.object({
+  pin: z.string().trim().min(4).max(64).optional(),
+  pilotRef: z.string().trim().toUpperCase().min(4).max(40),
+  paymentStatus: AgencyPilotPaymentStatusEnum.optional(),
+  onboardingStatus: AgencyOnboardingStatusEnum.optional(),
+  mpesaReceipt: z.string().trim().toUpperCase().min(4).max(32).optional(),
+});
+
+export const AgencySendRetainerStkSchema = z.object({
+  pin: z.string().trim().min(4).max(64).optional(),
+  pilotRef: z.string().trim().toUpperCase().min(4).max(40),
+  phoneOverride: z.string().trim().min(9).max(24).optional(),
+});
+
+export const AgencyUpdateLeadSchema = z.object({
+  pin: z.string().trim().min(4).max(64).optional(),
+  leadRef: z.string().trim().toUpperCase().min(4).max(40),
+  stage: AgencyLeadStageEnum.optional(),
+  followUpStep: z.number().int().min(0).max(3).optional(),
+  estimatedDealKes: z.number().int().min(0).max(50_000_000).optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Stage 3: Plan Quotas, Per-Tenant Credential Vault & Cluster/DR Telemetry
+// ---------------------------------------------------------------------------
+export const PlanTierEnum = z.enum(['starter', 'growth', 'enterprise']);
+export type PlanTier = z.infer<typeof PlanTierEnum>;
+
+export const PLAN_TIER_DEFAULTS: Readonly<
+  Record<PlanTier, { maxAiTurnsPerMin: number; maxAiTurnsPerDay: number; dailyBroadcastLimit: number }>
+> = {
+  starter: { maxAiTurnsPerMin: 30, maxAiTurnsPerDay: 2_500, dailyBroadcastLimit: 3 },
+  growth: { maxAiTurnsPerMin: 60, maxAiTurnsPerDay: 8_000, dailyBroadcastLimit: 5 },
+  enterprise: { maxAiTurnsPerMin: 180, maxAiTurnsPerDay: 50_000, dailyBroadcastLimit: 20 },
+};
+
+export const UpdateTenantQuotaSchema = z
+  .object({
+    planTier: PlanTierEnum.optional(),
+    maxAiTurnsPerMin: z.number().int().min(5).max(5_000).optional(),
+    maxAiTurnsPerDay: z.number().int().min(100).max(500_000).optional(),
+    dailyBroadcastLimit: z.number().int().min(1).max(50).optional(),
+    isThrottled: z.boolean().optional(),
+    throttleReason: z.string().trim().max(240).optional(),
+  })
+  .refine(
+    (v) =>
+      v.planTier !== undefined ||
+      v.maxAiTurnsPerMin !== undefined ||
+      v.maxAiTurnsPerDay !== undefined ||
+      v.dailyBroadcastLimit !== undefined ||
+      v.isThrottled !== undefined ||
+      v.throttleReason !== undefined,
+    { message: 'Provide at least one quota or throttle field to update.' }
+  );
+
+export const SetTenantWhatsappTokenSchema = z.object({
+  token: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || (v.length >= 20 && v.length <= 1024 && !/\s/.test(v)), {
+      message:
+        'Provide a valid Meta WhatsApp permanent token (20-1024 chars, no whitespace) or an empty string to clear.',
+    }),
+});
+
+export const ClusterContainerHealthSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  status: z.string().trim().min(1).max(80),
+  healthy: z.boolean(),
+});
+
+export const ClusterHeartbeatSchema = z.object({
+  host: z.string().trim().min(1).max(120),
+  timestamp: z.string().datetime(),
+  diskUsedPct: z.number().min(0).max(100),
+  memUsedPct: z.number().min(0).max(100),
+  loadAvg1m: z.number().min(0).max(200),
+  pgActiveConnections: z.number().int().min(0).max(10_000),
+  pgMaxConnections: z.number().int().min(1).max(10_000),
+  pgDbSizeMb: z.number().min(0).max(10_000_000),
+  redisQueueWait: z.number().int().min(0).max(10_000_000),
+  redisMemoryMb: z.number().min(0).max(1_000_000),
+  containers: z.array(ClusterContainerHealthSchema).max(40),
+  latestBackupStamp: z.string().trim().max(40).optional(),
+  latestBackupAgeHours: z.number().min(0).max(10_000).optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Structured Error Contract
+// ---------------------------------------------------------------------------
+export interface ApiErrorEnvelope {
+  ok: false;
+  error: {
+    code: string;
+    message: string;
+    requestId: string;
+    details?: unknown;
+  };
+}
+
+export interface AuthPrincipal {
+  staffId: StaffId;
+  tenantId: TenantId;
+  tenantSlug: string;
+  username: string;
+  fullName: string;
+  role: StaffRole;
+  stationScope: StationType | null;
+  sessionId: string;
+  mfaVerified?: boolean;
+}

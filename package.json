@@ -1,0 +1,24 @@
+{
+  "name": "7star-hospitality-os",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "7Star Labs Enterprise Multi-Tenant Hospitality OS (Cloudflare Workers + D1 + Strict TypeScript)",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build:api": "esbuild apps/api/src/index.ts --bundle --format=esm --target=es2022 --platform=neutral --conditions=workerd --outfile=dist/api/worker.js --sourcemap",
+    "verify": "npm run typecheck && npm run test && npm run build:api"
+  },
+  "dependencies": {
+    "hono": "^4.7.4",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250321.0",
+    "esbuild": "^0.25.1",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  }
+}

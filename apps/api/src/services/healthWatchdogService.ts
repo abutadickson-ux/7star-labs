@@ -1,0 +1,535 @@
+import type { TenantId } from '../../../../packages/contracts/src/index.ts';
+import type { AppEnv } from '../env.ts';
+import { logEvent } from '../lib/logger.ts';
+import { getClusterAndDrTelemetry } from './opsTelemetryService.ts';
+import { resolveTenantWhatsAppToken } from './tenantTokenService.ts';
+import { notifySuperAdminsAgencyEvent } from './webPushService.ts';
+
+const WATCHDOG_INTERVAL_SECONDS = 900; // 15 minutes
+const ALERT_COOLDOWN_SECONDS = 3600; // 60 minutes
+const HEALTH_SNAPSHOT_TTL_SECONDS = 3600; // 60 minutes
+const DEFAULT_OWNER_ALERT_PHONE = '254758667974';
+const WATCHDOG_TENANT_LIMIT = 200;
+const META_PROBE_CONCURRENCY = 10;
+
+const WATCHDOG_LAST_RUN_KEY = 'watchdog:last_run';
+const WATCHDOG_LATEST_SUMMARY_KEY = 'watchdog:health:latest';
+
+interface WatchdogTenantRow {
+  id: string;
+  slug: string;
+  business_name: string;
+  whatsapp_phone_number_id: string;
+  whatsapp_upstream_url: string;
+  whatsapp_token_enc?: string;
+}
+
+export interface TenantHealthSnapshot {
+  tenantId: string;
+  tenantSlug: string;
+  checkedAt: string;
+  overall: 'healthy' | 'degraded';
+  upstream: {
+    configured: boolean;
+    ok: boolean;
+    status: number | null;
+    latencyMs: number;
+    error?: string;
+  };
+  meta: {
+    configured: boolean;
+    ok: boolean;
+    status: number | null;
+    qualityRating?: string;
+    phoneStatus?: string;
+    verifiedName?: string;
+    error?: string;
+  };
+  issues: string[];
+}
+
+export interface HealthWatchdogResult {
+  ran: boolean;
+  skippedThrottled: boolean;
+  checkedAt: string;
+  snapshots: TenantHealthSnapshot[];
+  infraIssues: string[];
+  alertsSent: number;
+}
+
+export interface SanitizedPublicHealthSummary {
+  checkedAt: string;
+  overall: 'healthy' | 'degraded';
+  tenantsChecked: number;
+  degradedCount: number;
+  metaOk: boolean;
+  upstreamOk: boolean;
+  infraOk: boolean;
+}
+
+function buildUpstreamHealthUrl(upstreamUrl: string): string | null {
+  const trimmed = upstreamUrl.trim();
+  if (!trimmed) return null;
+  try {
+    return new URL('/healthz', trimmed).toString();
+  } catch {
+    return null;
+  }
+}
+
+async function sendOwnerWhatsAppAlert(
+  env: AppEnv,
+  phoneNumberId: string,
+  alertPhone: string,
+  body: string,
+  fetchFn: typeof fetch,
+  resolvedToken?: string
+): Promise<boolean> {
+  const metaToken = (resolvedToken ?? env.META_WHATSAPP_TOKEN ?? '').trim();
+  if (!metaToken || !phoneNumberId || !alertPhone) return false;
+
+  const graphVer = env.META_GRAPH_VERSION || 'v22.0';
+  try {
+    const res = await fetchFn(
+      `https://graph.facebook.com/${graphVer}/${encodeURIComponent(phoneNumberId)}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${metaToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: alertPhone,
+          type: 'text',
+          text: {
+            preview_url: false,
+            body: body.slice(0, 1200),
+          },
+        }),
+        signal: AbortSignal.timeout(8_000),
+      }
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function runHealthWatchdog(
+  env: AppEnv,
+  options?: {
+    force?: boolean;
+    tenantId?: TenantId;
+    alertPhone?: string;
+    fetchImpl?: typeof fetch;
+    pushFetchImpl?: typeof fetch;
+  }
+): Promise<HealthWatchdogResult> {
+  const checkedAt = new Date().toISOString();
+
+  if (!options?.force) {
+    const lastRun = await env.RATE_LIMIT_KV.get(WATCHDOG_LAST_RUN_KEY).catch(() => null);
+    if (lastRun) {
+      return {
+        ran: false,
+        skippedThrottled: true,
+        checkedAt,
+        snapshots: [],
+        infraIssues: [],
+        alertsSent: 0,
+      };
+    }
+    await env.RATE_LIMIT_KV.put(WATCHDOG_LAST_RUN_KEY, checkedAt, {
+      expirationTtl: WATCHDOG_INTERVAL_SECONDS,
+    }).catch(() => {});
+  }
+
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const alertPhone = (options?.alertPhone ?? DEFAULT_OWNER_ALERT_PHONE).trim();
+  const graphVer = env.META_GRAPH_VERSION || 'v22.0';
+
+  const tenantsQuery = options?.tenantId
+    ? env.DB.prepare(
+        `SELECT id, slug, business_name, whatsapp_phone_number_id, whatsapp_upstream_url, whatsapp_token_enc
+         FROM tenants
+         WHERE id = ? AND status = 'active'
+         LIMIT 10`
+      ).bind(options.tenantId)
+    : env.DB.prepare(
+        `SELECT id, slug, business_name, whatsapp_phone_number_id, whatsapp_upstream_url, whatsapp_token_enc
+         FROM tenants
+         WHERE status = 'active' AND (whatsapp_upstream_url != '' OR whatsapp_phone_number_id != '')
+         LIMIT ${WATCHDOG_TENANT_LIMIT}`
+      );
+
+  const tenants = await tenantsQuery.all<WatchdogTenantRow>();
+  const snapshots: TenantHealthSnapshot[] = [];
+  let alertsSent = 0;
+
+  // Stage 2 Scale: deduplicate upstream /healthz probes by unique origin so 100+ venues
+  // sharing one n8n cluster make 1 HTTP probe instead of 100 sequential probes.
+  const uniqueHealthUrls = Array.from(
+    new Set(
+      tenants.results
+        .map((t) => buildUpstreamHealthUrl(t.whatsapp_upstream_url || ''))
+        .filter((u): u is string => Boolean(u))
+    )
+  );
+  const upstreamProbeCache = new Map<string, TenantHealthSnapshot['upstream']>();
+
+  await Promise.allSettled(
+    uniqueHealthUrls.map(async (healthUrl) => {
+      const probe: TenantHealthSnapshot['upstream'] = {
+        configured: true,
+        ok: false,
+        status: null,
+        latencyMs: 0,
+      };
+      const started = Date.now();
+      try {
+        const res = await fetchFn(healthUrl, {
+          method: 'GET',
+          signal: AbortSignal.timeout(8_000),
+        });
+        probe.status = res.status;
+        probe.latencyMs = Math.max(0, Date.now() - started);
+        probe.ok = res.ok;
+        if (!res.ok) {
+          probe.error = `HTTP ${res.status}`;
+        }
+      } catch (err) {
+        probe.latencyMs = Math.max(0, Date.now() - started);
+        probe.ok = false;
+        probe.error = err instanceof Error ? err.message.slice(0, 140) : 'Upstream probe failed';
+      }
+      upstreamProbeCache.set(healthUrl, probe);
+    })
+  );
+
+  // Stage 3 Vault + Stage 2 Scale: resolve per-tenant Meta token (AES-256-GCM vault -> platform fallback)
+  const resolvedTokens = new Map<string, { token: string; source: 'tenant_vault' | 'platform_shared' | 'none' | 'decrypt_error' }>();
+  await Promise.all(
+    tenants.results.map(async (tenant) => {
+      const resolved = await resolveTenantWhatsAppToken(env, tenant.id, tenant.whatsapp_token_enc);
+      resolvedTokens.set(tenant.id, resolved);
+    })
+  );
+
+  // Stage 2 Scale: probe Meta Graph API in bounded concurrent batches (10 at a time)
+  const metaProbeResults = new Map<string, { meta: TenantHealthSnapshot['meta']; issues: string[] }>();
+  const metaEligible = tenants.results.filter((t) => {
+    const phoneNum = (t.whatsapp_phone_number_id || '').trim();
+    const resolved = resolvedTokens.get(t.id);
+    if (!phoneNum) return false;
+    if (resolved?.source === 'decrypt_error') {
+      metaProbeResults.set(t.id, {
+        meta: {
+          configured: true,
+          ok: false,
+          status: null,
+          error: 'Tenant WhatsApp credential vault decryption failed',
+        },
+        issues: ['meta_vault_decrypt_error'],
+      });
+      return false;
+    }
+    return Boolean(resolved?.token);
+  });
+
+  for (let i = 0; i < metaEligible.length; i += META_PROBE_CONCURRENCY) {
+    const batch = metaEligible.slice(i, i + META_PROBE_CONCURRENCY);
+    await Promise.allSettled(
+      batch.map(async (tenant) => {
+        const phoneNumberId = (tenant.whatsapp_phone_number_id || '').trim();
+        const tenantMetaToken = resolvedTokens.get(tenant.id)?.token ?? '';
+        const meta: TenantHealthSnapshot['meta'] = {
+          configured: true,
+          ok: false,
+          status: null,
+        };
+        const metaIssues: string[] = [];
+        try {
+          const res = await fetchFn(
+            `https://graph.facebook.com/${graphVer}/${encodeURIComponent(phoneNumberId)}?fields=id,verified_name,quality_rating,status`,
+            {
+              method: 'GET',
+              headers: {
+                Authorization: `Bearer ${tenantMetaToken}`,
+              },
+              signal: AbortSignal.timeout(8_000),
+            }
+          );
+          meta.status = res.status;
+          const json = (await res.json().catch(() => ({}))) as {
+            id?: string;
+            verified_name?: string;
+            quality_rating?: string;
+            status?: string;
+            error?: { message?: string; code?: number; error_subcode?: number };
+          };
+
+          if (!res.ok) {
+            meta.ok = false;
+            meta.error = String(json.error?.message || `Meta HTTP ${res.status}`).slice(0, 160);
+            metaIssues.push('meta_token_or_api_error');
+          } else {
+            meta.verifiedName = json.verified_name;
+            meta.qualityRating = json.quality_rating;
+            meta.phoneStatus = json.status;
+            const qualityUpper = String(json.quality_rating || '').toUpperCase();
+            const statusUpper = String(json.status || '').toUpperCase();
+            if (qualityUpper === 'RED') {
+              metaIssues.push('meta_quality_red');
+            }
+            if (statusUpper === 'FLAGGED' || statusUpper === 'RESTRICTED' || statusUpper === 'BANNED') {
+              metaIssues.push('meta_phone_restricted');
+            }
+            meta.ok = metaIssues.length === 0;
+          }
+        } catch (err) {
+          meta.ok = false;
+          meta.error = err instanceof Error ? err.message.slice(0, 140) : 'Meta Graph probe failed';
+          metaIssues.push('meta_token_or_api_error');
+        }
+        metaProbeResults.set(tenant.id, { meta, issues: metaIssues });
+      })
+    );
+  }
+
+  for (const tenant of tenants.results) {
+    const issues: string[] = [];
+
+    // 1. Resolve cached upstream n8n /healthz probe
+    const healthUrl = buildUpstreamHealthUrl(tenant.whatsapp_upstream_url || '');
+    const cachedUpstream = healthUrl ? upstreamProbeCache.get(healthUrl) : undefined;
+    const upstream: TenantHealthSnapshot['upstream'] = cachedUpstream
+      ? { ...cachedUpstream }
+      : {
+          configured: Boolean(healthUrl),
+          ok: !healthUrl,
+          status: null,
+          latencyMs: 0,
+        };
+    if (upstream.configured && !upstream.ok) {
+      issues.push('upstream_down');
+    }
+
+    // 2. Resolve batched Meta Graph API probe result
+    const phoneNumberId = (tenant.whatsapp_phone_number_id || '').trim();
+    const tenantTokenEntry = resolvedTokens.get(tenant.id);
+    const metaConfigured = Boolean(
+      phoneNumberId && (tenantTokenEntry?.token || tenantTokenEntry?.source === 'decrypt_error')
+    );
+    const metaProbe = metaProbeResults.get(tenant.id);
+    const meta: TenantHealthSnapshot['meta'] = metaProbe
+      ? { ...metaProbe.meta }
+      : {
+          configured: metaConfigured,
+          ok: !metaConfigured,
+          status: null,
+        };
+    if (metaProbe && metaProbe.issues.length > 0) {
+      issues.push(...metaProbe.issues);
+    }
+
+    const snapshot: TenantHealthSnapshot = {
+      tenantId: tenant.id,
+      tenantSlug: tenant.slug,
+      checkedAt,
+      overall: issues.length === 0 ? 'healthy' : 'degraded',
+      upstream,
+      meta,
+      issues,
+    };
+    snapshots.push(snapshot);
+
+    await env.RATE_LIMIT_KV.put(`watchdog:health:${tenant.id}`, JSON.stringify(snapshot), {
+      expirationTtl: HEALTH_SNAPSHOT_TTL_SECONDS,
+    }).catch(() => {});
+
+    if (issues.length > 0) {
+      const issueKey = [...issues].sort().join('+');
+      const cooldownKey = `watchdog:alert_cooldown:${tenant.id}:${issueKey}`;
+      const coolingDown = await env.RATE_LIMIT_KV.get(cooldownKey).catch(() => null);
+
+      logEvent('error', 'health_watchdog_degraded', {
+        tenantId: tenant.id,
+        tenantSlug: tenant.slug,
+        issues,
+        upstreamStatus: upstream.status,
+        metaStatus: meta.status,
+        qualityRating: meta.qualityRating,
+        phoneStatus: meta.phoneStatus,
+        alertSuppressedByCooldown: Boolean(coolingDown),
+      });
+
+      if (!coolingDown) {
+        await env.RATE_LIMIT_KV.put(cooldownKey, checkedAt, {
+          expirationTtl: ALERT_COOLDOWN_SECONDS,
+        }).catch(() => {});
+
+        const detailLines: string[] = [];
+        if (!upstream.ok && upstream.configured) {
+          detailLines.push(`• Upstream n8n: DOWN (${upstream.error || `HTTP ${upstream.status}`})`);
+        }
+        if (!meta.ok && meta.configured) {
+          detailLines.push(
+            `• Meta WhatsApp: DEGRADED (${meta.error || `${meta.phoneStatus || 'status'} / quality ${meta.qualityRating || 'unknown'}`})`
+          );
+        }
+
+        const alertText =
+          `[7Star Watchdog] ${tenant.business_name} health degraded (${issues.join(', ')}).\n` +
+          `${detailLines.join('\n')}\n` +
+          `Edge Concierge failover is active for guests. Checked at ${checkedAt}.`;
+
+        let deliveredAlert = false;
+
+        // Send WhatsApp alert to owner if Meta itself is healthy
+        if (meta.ok && metaConfigured && alertPhone && tenantTokenEntry?.token) {
+          deliveredAlert = await sendOwnerWhatsAppAlert(
+            env,
+            phoneNumberId,
+            alertPhone,
+            alertText,
+            fetchFn,
+            tenantTokenEntry.token
+          );
+        }
+
+        // Always emit super_admin VAPID push fallback (especially critical if Meta token itself is dead)
+        const pushRes = await notifySuperAdminsAgencyEvent(
+          env,
+          {
+            title: `7Star Watchdog • ${tenant.business_name}`,
+            body: `Health degraded: ${issues.join(', ')}. ${detailLines.join(' ')}`.slice(0, 195),
+            tag: `watchdog-${tenant.slug}`,
+            url: 'https://app.7starlabs.com/os/',
+            urgency: 'high',
+          },
+          options?.pushFetchImpl ?? fetchFn
+        ).catch(() => ({ sent: 0, failed: 0 }));
+
+        if (deliveredAlert || pushRes.sent > 0) {
+          alertsSent++;
+        }
+      }
+    }
+  }
+
+  // Stage 3: Evaluate Off-Host Encrypted DR freshness & GCE Cluster Heartbeat thresholds
+  const infraIssues: string[] = [];
+  const infraDetails: string[] = [];
+  if (!options?.tenantId) {
+    const telemetry = await getClusterAndDrTelemetry(env);
+    const isProd = (env.ENVIRONMENT ?? '').trim().toLowerCase() === 'production';
+
+    if (telemetry.dr.lastUploadedAt) {
+      if (telemetry.dr.stale && telemetry.dr.backupAgeHours !== null) {
+        infraIssues.push('dr_backup_stale');
+        infraDetails.push(`Off-host DR backup stale (${telemetry.dr.backupAgeHours}h > 26h)`);
+      }
+    } else if (isProd && Boolean((env.OPS_TELEMETRY_TOKEN ?? '').trim())) {
+      infraIssues.push('dr_backup_missing');
+      infraDetails.push('No encrypted off-host DR snapshot recorded yet');
+    }
+
+    if (telemetry.cluster.reported) {
+      if (telemetry.cluster.stale && telemetry.cluster.heartbeatAgeMinutes !== null) {
+        infraIssues.push('cluster_heartbeat_stale');
+        infraDetails.push(`GCE heartbeat stale (${telemetry.cluster.heartbeatAgeMinutes}m > 20m)`);
+      }
+      if (telemetry.cluster.diskUsedPct !== null && telemetry.cluster.diskUsedPct > 85) {
+        infraIssues.push('cluster_disk_critical');
+        infraDetails.push(`GCE disk critical (${telemetry.cluster.diskUsedPct}% > 85%)`);
+      }
+      if (telemetry.cluster.unhealthyContainers.length > 0) {
+        infraIssues.push('cluster_container_unhealthy');
+        infraDetails.push(`Unhealthy containers: ${telemetry.cluster.unhealthyContainers.join(', ')}`);
+      }
+      if (telemetry.cluster.pgConnPct !== null && telemetry.cluster.pgConnPct > 80) {
+        infraIssues.push('postgres_connections_high');
+        infraDetails.push(
+          `Postgres connections high (${telemetry.cluster.pgActiveConnections}/${telemetry.cluster.pgMaxConnections})`
+        );
+      }
+    }
+
+    if (infraIssues.length > 0) {
+      const infraIssueKey = [...infraIssues].sort().join('+');
+      const infraCooldownKey = `watchdog:infra_cooldown:${infraIssueKey}`;
+      const coolingDown = await env.RATE_LIMIT_KV.get(infraCooldownKey).catch(() => null);
+
+      logEvent('error', 'health_watchdog_infra_degraded', {
+        infraIssues,
+        infraDetails,
+        alertSuppressedByCooldown: Boolean(coolingDown),
+      });
+
+      if (!coolingDown) {
+        await env.RATE_LIMIT_KV.put(infraCooldownKey, checkedAt, {
+          expirationTtl: ALERT_COOLDOWN_SECONDS,
+        }).catch(() => {});
+
+        const pushRes = await notifySuperAdminsAgencyEvent(
+          env,
+          {
+            title: '7Star Cluster & DR Watchdog Alert',
+            body: infraDetails.join(' • ').slice(0, 195),
+            tag: 'watchdog-infra-dr',
+            url: 'https://app.7starlabs.com/os/',
+            urgency: 'high',
+          },
+          options?.pushFetchImpl ?? fetchFn
+        ).catch(() => ({ sent: 0, failed: 0 }));
+
+        if (pushRes.sent > 0) {
+          alertsSent++;
+        }
+      }
+    }
+  }
+
+  const degradedCount = snapshots.filter((s) => s.overall === 'degraded').length;
+  const infraOk = infraIssues.length === 0;
+  const publicSummary: SanitizedPublicHealthSummary = {
+    checkedAt,
+    overall: degradedCount === 0 && infraOk ? 'healthy' : 'degraded',
+    tenantsChecked: snapshots.length,
+    degradedCount,
+    metaOk: snapshots.every((s) => s.meta.ok),
+    upstreamOk: snapshots.every((s) => s.upstream.ok),
+    infraOk,
+  };
+
+  await env.RATE_LIMIT_KV.put(WATCHDOG_LATEST_SUMMARY_KEY, JSON.stringify(publicSummary), {
+    expirationTtl: HEALTH_SNAPSHOT_TTL_SECONDS,
+  }).catch(() => {});
+
+  logEvent(degradedCount > 0 || !infraOk ? 'warn' : 'info', 'health_watchdog_completed', {
+    ...publicSummary,
+    infraIssues,
+    alertsSent,
+  });
+
+  return {
+    ran: true,
+    skippedThrottled: false,
+    checkedAt,
+    snapshots,
+    infraIssues,
+    alertsSent,
+  };
+}
+
+export async function getSanitizedWatchdogStatus(env: AppEnv): Promise<SanitizedPublicHealthSummary | null> {
+  try {
+    const raw = await env.RATE_LIMIT_KV.get(WATCHDOG_LATEST_SUMMARY_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as SanitizedPublicHealthSummary;
+  } catch {
+    return null;
+  }
+}

@@ -1,0 +1,47 @@
+export interface AppEnv {
+  DB: D1Database;
+  RATE_LIMIT_KV: KVNamespace;
+  DR_BACKUP_KV?: KVNamespace;
+  ENVIRONMENT: string;
+  ALLOWED_ORIGINS: string;
+  ACCESS_TOKEN_TTL_SECONDS: string;
+  REFRESH_TOKEN_TTL_SECONDS: string;
+  JWT_SIGNING_SECRET: string;
+  INTERNAL_WEBHOOK_SECRET?: string;
+  PLATFORM_SYNC_TOKEN?: string;
+  OPS_TELEMETRY_TOKEN?: string;
+  TENANT_VAULT_KEY?: string;
+  OUTBOX_WEBHOOK_URL?: string;
+  WHATSAPP_UPSTREAM_URL?: string;
+  WHATSAPP_TENANT_RPM?: string;
+  PLATFORM_API_ORIGIN?: string;
+  PLATFORM_BASE_DOMAIN?: string;
+  DARAJA_ENV?: 'production';
+  DARAJA_CONSUMER_KEY?: string;
+  DARAJA_CONSUMER_SECRET?: string;
+  DARAJA_PASSKEY?: string;
+  // Phase 4: Native Google Wallet RS256 Pass Signing
+  GOOGLE_WALLET_ISSUER_ID?: string;
+  GOOGLE_WALLET_CLIENT_EMAIL?: string;
+  GOOGLE_WALLET_PRIVATE_KEY?: string;
+  // Phase 4: Automated Cloudflare Client-Subdomain Provisioning
+  CLOUDFLARE_API_TOKEN?: string;
+  CLOUDFLARE_ACCOUNT_ID?: string;
+  CLOUDFLARE_ZONE_ID?: string;
+  CLOUDFLARE_WORKER_SERVICE?: string;
+  // Phase 5: Direct Meta WhatsApp Cloud API (Zero-Markup Human Reply & VIP Broadcasts)
+  META_WHATSAPP_TOKEN?: string;
+  META_APP_SECRET?: string;
+  META_GRAPH_VERSION?: string;
+  // Phase 6: Native VAPID Web Push Lockscreen Alerts (RFC 8291 + RFC 8292)
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
+  // Phase 7: Sovereign Agency Revenue Funnel (7starlabs.com & /pilot/ on Cloudflare Edge)
+  AGENCY_EXECUTIVE_PIN?: string;
+  AGENCY_MPESA_SHORTCODE?: string;
+  AGENCY_MPESA_PARTY_B?: string;
+  AGENCY_MPESA_TRANSACTION_TYPE?: 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline';
+  AGENCY_MPESA_WEBHOOK_SECRET?: string;
+  AGENCY_NOTIFY_WEBHOOK_URL?: string;
+}

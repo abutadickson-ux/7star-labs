@@ -1,0 +1,1203 @@
+import type { PublicTenantRow } from '../services/domainService.ts';
+import { getTenantClientOrigin } from '../services/domainService.ts';
+
+function esc(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeAccent(color: string): string {
+  return /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#DC2626';
+}
+
+function baseShell(
+  tenant: PublicTenantRow,
+  title: string,
+  bodyHtml: string,
+  extraScript = '',
+  activeNav: 'hub' | 'join' | 'reserve' | 'card' | 'pay' | 'ops' = 'hub'
+): string {
+  const accent = safeAccent(tenant.brand_accent);
+  const origin = getTenantClientOrigin(tenant);
+  const name = esc(tenant.business_name);
+  const location = esc(tenant.location);
+  const motto = esc(tenant.motto);
+  const navCls = (k: string) => (k === activeNav ? 'nav-btn active' : 'nav-btn');
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#08090D" />
+  <title>${esc(title)} — ${name}</title>
+  <style>
+    :root {
+      --bg: #07080C;
+      --bg2: #10131C;
+      --card: #141824;
+      --card2: #1B2132;
+      --accent: ${accent};
+      --gold: #E5C07B;
+      --green: #22C55E;
+      --amber: #F59E0B;
+      --red: #EF4444;
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+      --border: rgba(255,255,255,0.10);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+      background: radial-gradient(circle at top right, rgba(229,192,123,0.10), transparent 45%),
+                  radial-gradient(circle at bottom left, rgba(220,38,38,0.10), transparent 45%), var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    a { color: inherit; text-decoration: none; }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 18px 16px 56px; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 14px 18px; border: 1px solid var(--border); border-radius: 16px;
+      background: rgba(16,19,28,0.88); backdrop-filter: blur(12px); margin-bottom: 20px; flex-wrap: wrap;
+    }
+    .brand h1 { font-size: 1.15rem; font-weight: 800; letter-spacing: 0.02em; }
+    .brand p { font-size: 0.78rem; color: var(--muted); }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+      font-size: 0.75rem; font-weight: 700; border: 1px solid var(--border); background: var(--card2);
+    }
+    .badge.ok { border-color: rgba(34,197,94,0.45); color: #86EFAC; background: rgba(34,197,94,0.12); }
+    .badge.warn { border-color: rgba(245,158,11,0.45); color: #FDE68A; background: rgba(245,158,11,0.12); }
+    .badge.err { border-color: rgba(239,68,68,0.45); color: #FCA5A5; background: rgba(239,68,68,0.12); }
+    .nav { display: flex; gap: 8px; flex-wrap: wrap; }
+    .nav-btn {
+      padding: 8px 13px; border-radius: 10px; font-size: 0.84rem; font-weight: 600;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted); transition: .15s;
+    }
+    .nav-btn:hover, .nav-btn.active { background: var(--accent); color: #fff; border-color: transparent; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 18px;
+      padding: 20px; margin-bottom: 16px;
+    }
+    .grid { display: grid; gap: 14px; }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+    h2 { font-size: 1.2rem; margin-bottom: 6px; }
+    h3 { font-size: 1rem; margin-bottom: 6px; }
+    .muted { color: var(--muted); font-size: 0.88rem; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin: 10px 0 4px; font-weight: 600; }
+    input, select, textarea {
+      width: 100%; padding: 11px 13px; border-radius: 11px; border: 1px solid var(--border);
+      background: var(--bg2); color: var(--text); font-size: 0.94rem; outline: none;
+    }
+    input:focus, select:focus { border-color: var(--gold); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 11px 16px; border-radius: 12px; border: none; cursor: pointer;
+      font-weight: 700; font-size: 0.92rem; background: var(--accent); color: #fff; transition: .15s;
+    }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-gold { background: linear-gradient(135deg, #E5C07B, #C69847); color: #0B0D12; }
+    .btn-ghost { background: var(--card2); color: var(--text); border: 1px solid var(--border); }
+    .menu-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 12px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--border);
+    }
+    .qty-box { display: flex; align-items: center; gap: 8px; }
+    .qty-btn {
+      width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card2); color: var(--text); font-weight: 800; cursor: pointer;
+    }
+    .msg { padding: 12px 14px; border-radius: 12px; font-size: 0.88rem; margin-top: 12px; display: none; }
+    .msg.show { display: block; }
+    .msg.ok { background: rgba(34,197,94,0.14); border: 1px solid rgba(34,197,94,0.45); color: #BBF7D0; }
+    .msg.err { background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.45); color: #FECACA; }
+    .vip-pass {
+      background: linear-gradient(145deg, #171B29 0%, #0D1018 60%, #1F171A 100%);
+      border: 1px solid rgba(229,192,123,0.45); border-radius: 22px; padding: 22px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    }
+    .progress-track { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; margin-top: 10px; }
+    .progress-bar { height: 100%; background: linear-gradient(90deg, var(--green), var(--gold)); transition: width 1s linear; }
+    .qr-frame {
+      background: #fff; padding: 14px; border-radius: 16px; display: inline-flex;
+      flex-direction: column; align-items: center; justify-content: center; margin: 14px 0;
+    }
+    .footer { text-align: center; font-size: 0.78rem; color: var(--muted); margin-top: 32px; opacity: 0.85; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }
+    /* Public AI Concierge Floating Drawer */
+    .concierge-fab {
+      position: fixed; right: 18px; bottom: 18px; z-index: 60;
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 12px 18px; border-radius: 999px; border: 1px solid rgba(229,192,123,0.55);
+      background: linear-gradient(135deg, #171C2B, #0D1018); color: #F8FAFC;
+      font-weight: 800; font-size: 0.88rem; cursor: pointer;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.06);
+      transition: transform .15s, border-color .15s;
+    }
+    .concierge-fab:hover { transform: translateY(-2px); border-color: var(--gold); }
+    .concierge-dot {
+      width: 9px; height: 9px; border-radius: 50%; background: var(--green);
+      box-shadow: 0 0 0 4px rgba(34,197,94,0.22);
+    }
+    .concierge-drawer {
+      position: fixed; right: 18px; bottom: 76px; z-index: 65;
+      width: min(390px, calc(100vw - 28px)); max-height: min(560px, calc(100vh - 110px));
+      display: none; flex-direction: column; overflow: hidden;
+      background: #111522; border: 1px solid rgba(229,192,123,0.38); border-radius: 20px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.68);
+    }
+    .concierge-drawer.open { display: flex; }
+    .concierge-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 14px 16px; border-bottom: 1px solid var(--border);
+      background: linear-gradient(135deg, rgba(229,192,123,0.14), rgba(17,21,34,0.96));
+    }
+    .concierge-head h4 { font-size: 0.95rem; font-weight: 800; }
+    .concierge-head p { font-size: 0.75rem; color: var(--muted); }
+    .concierge-close {
+      width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card2); color: var(--text); font-weight: 800; cursor: pointer;
+    }
+    .concierge-log {
+      flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+      min-height: 220px;
+    }
+    .c-bubble {
+      max-width: 88%; padding: 10px 13px; border-radius: 14px;
+      font-size: 0.86rem; line-height: 1.48; white-space: pre-wrap; word-break: break-word;
+    }
+    .c-bubble.bot { align-self: flex-start; background: var(--card2); border: 1px solid var(--border); color: var(--text); }
+    .c-bubble.user { align-self: flex-end; background: var(--accent); color: #fff; }
+    .c-bubble.blocked { border-color: rgba(239,68,68,0.55); background: rgba(239,68,68,0.12); }
+    .c-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; }
+    .c-chip {
+      padding: 6px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 700;
+      border: 1px solid rgba(229,192,123,0.35); background: rgba(229,192,123,0.09);
+      color: #FDE68A; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center;
+    }
+    .c-chip:hover { background: rgba(229,192,123,0.22); }
+    .concierge-form {
+      display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); background: var(--bg2);
+    }
+    .concierge-form input { padding: 10px 12px; font-size: 0.88rem; }
+    .concierge-form button { padding: 10px 14px; font-size: 0.85rem; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <h1>${name}</h1>
+        <p>${location} &bull; ${motto}</p>
+      </div>
+      <nav class="nav">
+        <a class="${navCls('hub')}" href="/">Menu &amp; Hub</a>
+        <a class="${navCls('join')}" href="/join">VIP Club</a>
+        <a class="${navCls('reserve')}" href="/reserve">Reserve VIP</a>
+        <a class="${navCls('pay')}" href="/pay">Pay Order</a>
+        <a class="${navCls('ops')}" href="/ops">Staff Ops</a>
+      </nav>
+    </header>
+    ${bodyHtml}
+    <footer class="footer">
+      <div>${name} Official Client Portal &bull; <span>${esc(origin.replace(/^https:\/\//, ''))}</span></div>
+    </footer>
+  </div>
+  ${
+    activeNav !== 'ops'
+      ? `
+  <button id="conciergeFab" class="concierge-fab" type="button" aria-label="Open Live AI Concierge">
+    <span class="concierge-dot"></span>
+    <span>Ask AI Concierge</span>
+  </button>
+  <aside id="conciergeDrawer" class="concierge-drawer" aria-label="Live Venue AI Concierge">
+    <div class="concierge-head">
+      <div>
+        <h4>${name} AI Concierge</h4>
+        <p>Live Menu &bull; VIP Booths &bull; Instant M-Pesa Help</p>
+      </div>
+      <button id="conciergeClose" class="concierge-close" type="button" aria-label="Close Concierge">&times;</button>
+    </div>
+    <div id="conciergeLog" class="concierge-log"></div>
+    <div id="conciergeChips" class="c-chips"></div>
+    <form id="conciergeForm" class="concierge-form">
+      <input id="conciergeInput" type="text" maxlength="600" placeholder="Ask prices, bottles, VIP booths..." autocomplete="off" required />
+      <button id="conciergeSend" class="btn btn-gold" type="submit">Send</button>
+    </form>
+  </aside>
+  <script>
+    (function() {
+      const fab = document.getElementById('conciergeFab');
+      const drawer = document.getElementById('conciergeDrawer');
+      const closeBtn = document.getElementById('conciergeClose');
+      const log = document.getElementById('conciergeLog');
+      const chips = document.getElementById('conciergeChips');
+      const form = document.getElementById('conciergeForm');
+      const input = document.getElementById('conciergeInput');
+      const sendBtn = document.getElementById('conciergeSend');
+      if (!fab || !drawer) return;
+
+      const qsTable = new URLSearchParams(location.search).get('table') || '';
+      let initialized = false;
+      let busy = false;
+
+      function appendBubble(text, role, blocked) {
+        const div = document.createElement('div');
+        div.className = 'c-bubble ' + role + (blocked ? ' blocked' : '');
+        div.textContent = text;
+        log.appendChild(div);
+        log.scrollTop = log.scrollHeight;
+        return div;
+      }
+
+      function renderChips(actions) {
+        chips.textContent = '';
+        (actions || []).slice(0, 5).forEach(function(act) {
+          if (act.href) {
+            const a = document.createElement('a');
+            a.className = 'c-chip';
+            a.textContent = act.label;
+            a.href = act.href;
+            if (/^https?:\\/\\//i.test(act.href)) {
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+            }
+            chips.appendChild(a);
+          } else if (act.message) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'c-chip';
+            b.textContent = act.label;
+            b.addEventListener('click', function() { sendPrompt(act.message); });
+            chips.appendChild(b);
+          }
+        });
+      }
+
+      async function sendPrompt(messageText, silentUser) {
+        const clean = String(messageText || '').trim();
+        if (!clean || busy) return;
+        busy = true;
+        sendBtn.disabled = true;
+        if (!silentUser) appendBubble(clean, 'user', false);
+        const pending = appendBubble('Checking live venue menu...', 'bot', false);
+        try {
+          const res = await fetch('/v1/public/agent/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              message: clean,
+              tableLabel: qsTable || undefined,
+            }),
+          });
+          const json = await res.json().catch(function() { return { ok: false }; });
+          if (!res.ok || !json.ok) {
+            throw new Error((json.error && json.error.message) || 'Concierge temporarily unavailable.');
+          }
+          pending.textContent = json.data.reply;
+          if (json.data.blocked) pending.classList.add('blocked');
+          renderChips(json.data.quickActions || []);
+        } catch (err) {
+          pending.textContent = (err && err.message) || 'Unable to reach concierge right now. Please try again.';
+        } finally {
+          busy = false;
+          sendBtn.disabled = false;
+          log.scrollTop = log.scrollHeight;
+        }
+      }
+
+      function toggleDrawer(forceOpen) {
+        const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : !drawer.classList.contains('open');
+        drawer.classList.toggle('open', shouldOpen);
+        if (shouldOpen) {
+          if (!initialized) {
+            initialized = true;
+            sendPrompt('Hi', true);
+          }
+          input.focus();
+        }
+      }
+
+      fab.addEventListener('click', function() { toggleDrawer(); });
+      closeBtn.addEventListener('click', function() { toggleDrawer(false); });
+      form.addEventListener('submit', function(e) {
+        e.preventDefault();
+        const val = input.value.trim();
+        if (!val) return;
+        input.value = '';
+        sendPrompt(val, false);
+      });
+    })();
+  </script>`
+      : ''
+  }
+  ${extraScript}
+</body>
+</html>`;
+}
+
+export function renderClientHubHtml(tenant: PublicTenantRow): string {
+  const kitchenBadge =
+    tenant.kitchen_open === 1
+      ? `<span class="badge ok">Kitchen &amp; Bar Open</span>`
+      : `<span class="badge warn">Bar Open &bull; Kitchen Closed</span>`;
+
+  const body = `
+    <section class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+        <div>
+          <h2>Welcome to ${esc(tenant.business_name)}</h2>
+          <p class="muted">Order directly from your table with instant M-Pesa Pay-First routing, or claim your digital VIP loyalty pass.</p>
+        </div>
+        ${kitchenBadge}
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
+        <a class="btn btn-gold" href="/join">Join VIP &amp; Save Pass</a>
+        <a class="btn btn-ghost" href="#order-section">Order to Table</a>
+        <form id="lookupForm" style="display:flex;gap:8px;flex:1;min-width:230px;max-width:340px;">
+          <input id="lookupCode" placeholder="Open VIP Card (e.g. VIP-84F2A1)" style="padding:9px 12px;" />
+          <button class="btn btn-ghost" type="submit">Open</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="card" id="order-section">
+      <h2>Table Order &amp; Pay-First Checkout</h2>
+      <p class="muted">All totals are calculated live by the venue server. Orders route atomically to Kitchen &amp; Bar the second M-Pesa confirms payment.</p>
+      <div class="grid grid-2" style="margin-top:14px;">
+        <div>
+          <label for="tableSelect">Your Table / Section</label>
+          <select id="tableSelect"><option value="VIP-1">VIP-1</option></select>
+        </div>
+        <div>
+          <label for="guestName">Your Name</label>
+          <input id="guestName" placeholder="e.g. Wanjiku Kamau" />
+        </div>
+        <div>
+          <label for="guestPhone">M-Pesa Mobile Number</label>
+          <input id="guestPhone" placeholder="0712 345 678" inputmode="tel" />
+        </div>
+      </div>
+
+      <div id="menuList" class="grid grid-2" style="margin-top:16px;">
+        <p class="muted">Loading live venue menu...</p>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px;padding-top:14px;border-top:1px solid var(--border);">
+        <div>
+          <div class="muted">Server-Verified Cart Total</div>
+          <div id="cartTotal" style="font-size:1.35rem;font-weight:800;color:var(--gold);">KES 0</div>
+        </div>
+        <button id="placeOrderBtn" class="btn" type="button">Create Pay-First Order &rarr;</button>
+      </div>
+      <div id="hubMsg" class="msg"></div>
+    </section>
+  `;
+
+  const script = `<script>
+    const SLUG = ${JSON.stringify(tenant.slug)};
+    const cart = new Map();
+    let menuItems = [];
+
+    const qs = new URLSearchParams(location.search);
+    const urlTable = qs.get('table');
+
+    document.getElementById('lookupForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const code = document.getElementById('lookupCode').value.trim().toUpperCase();
+      if (code) location.href = '/card/' + encodeURIComponent(code);
+    });
+
+    function showMsg(text, ok) {
+      const el = document.getElementById('hubMsg');
+      el.textContent = text;
+      el.className = 'msg show ' + (ok ? 'ok' : 'err');
+    }
+
+    function updateCartTotal() {
+      let total = 0;
+      for (const item of menuItems) {
+        total += (cart.get(item.id) || 0) * item.price_kes;
+      }
+      document.getElementById('cartTotal').textContent = 'KES ' + total.toLocaleString();
+    }
+
+    function renderMenu() {
+      const container = document.getElementById('menuList');
+      if (!menuItems.length) {
+        container.innerHTML = '<p class="muted">No menu items currently available.</p>';
+        return;
+      }
+      container.innerHTML = '';
+      for (const item of menuItems) {
+        const qty = cart.get(item.id) || 0;
+        const maxQty = item.stock_qty !== null && item.stock_qty !== undefined ? Math.min(20, Number(item.stock_qty)) : 20;
+        const lowBadge = item.stock_qty !== null && item.stock_qty !== undefined && item.stock_qty <= (item.low_stock_threshold ?? 3)
+          ? ' &bull; <span style="color:#FDE68A;font-weight:700;">Only ' + item.stock_qty + ' left</span>'
+          : '';
+        const row = document.createElement('div');
+        row.className = 'menu-row';
+        row.innerHTML =
+          '<div>' +
+            '<div style="font-weight:700;">' + item.name.replace(/</g, '&lt;') + '</div>' +
+            '<div class="muted">' + item.category.replace(/</g, '&lt;') + ' &bull; ' + item.station.toUpperCase() + ' &bull; <strong style="color:#E5C07B;">KES ' + item.price_kes.toLocaleString() + '</strong>' + lowBadge + '</div>' +
+          '</div>' +
+          '<div class="qty-box">' +
+            '<button type="button" class="qty-btn" data-act="dec" data-id="' + item.id + '">-</button>' +
+            '<span style="min-width:22px;text-align:center;font-weight:700;">' + qty + '</span>' +
+            '<button type="button" class="qty-btn" data-act="inc" data-max="' + maxQty + '" data-id="' + item.id + '">+</button>' +
+          '</div>';
+        container.appendChild(row);
+      }
+      container.querySelectorAll('.qty-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-id');
+          const act = btn.getAttribute('data-act');
+          const maxCap = Number(btn.getAttribute('data-max') || 20);
+          const cur = cart.get(id) || 0;
+          const next = act === 'inc' ? Math.min(maxCap, cur + 1) : Math.max(0, cur - 1);
+          if (next === 0) cart.delete(id); else cart.set(id, next);
+          renderMenu();
+          updateCartTotal();
+        });
+      });
+    }
+
+    async function loadVenue() {
+      try {
+        const res = await fetch('/v1/public/venue');
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error?.message || 'Unable to load venue');
+        menuItems = json.data.menu || [];
+        const sel = document.getElementById('tableSelect');
+        const tables = [];
+        for (const z of (json.data.zones || [])) {
+          String(z.tables_csv || '').split(',').map(s => s.trim()).filter(Boolean).forEach(t => tables.push(t + ' (' + z.name + ')'));
+        }
+        if (tables.length) {
+          sel.innerHTML = tables.map((t) => {
+            const val = t.split(' ')[0];
+            return '<option value="' + val + '">' + t.replace(/</g, '&lt;') + '</option>';
+          }).join('');
+        }
+        if (urlTable) {
+          const opt = Array.from(sel.options).find(o => o.value.toUpperCase() === urlTable.toUpperCase());
+          if (opt) sel.value = opt.value;
+          else {
+            const custom = document.createElement('option');
+            custom.value = urlTable; custom.textContent = urlTable; custom.selected = true;
+            sel.prepend(custom);
+          }
+        }
+        renderMenu();
+        updateCartTotal();
+      } catch (err) {
+        showMsg(err.message || 'Failed to load menu', false);
+      }
+    }
+
+    document.getElementById('placeOrderBtn').addEventListener('click', async () => {
+      const items = Array.from(cart.entries()).map(([menuItemId, quantity]) => ({ menuItemId, quantity }));
+      const guestName = document.getElementById('guestName').value.trim();
+      const guestPhone = document.getElementById('guestPhone').value.trim();
+      const tableLabel = document.getElementById('tableSelect').value;
+      if (!items.length) return showMsg('Add at least one drink or dish before placing an order.', false);
+      if (guestName.length < 2) return showMsg('Enter your name so servers can deliver to your table.', false);
+      if (guestPhone.length < 9) return showMsg('Enter your M-Pesa phone number (e.g. 0712345678).', false);
+
+      const btn = document.getElementById('placeOrderBtn');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/v1/public/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tenantSlug: SLUG,
+            idempotencyKey: 'pub_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10),
+            tableLabel,
+            guestName,
+            guestPhone,
+            items
+          })
+        });
+        const json = await res.json();
+        if (!res.ok || !json.ok) throw new Error(json.error?.message || 'Could not create order');
+        location.href = '/pay?order=' + encodeURIComponent(json.data.order.id) + '&phone=' + encodeURIComponent(guestPhone);
+      } catch (err) {
+        showMsg(err.message || 'Order failed', false);
+        btn.disabled = false;
+      }
+    });
+
+    loadVenue();
+  </script>`;
+
+  return baseShell(tenant, 'VIP Club & Table Menu', body, script, 'hub');
+}
+
+export function renderClientJoinHtml(tenant: PublicTenantRow): string {
+  const body = `
+    <section class="card">
+      <div id="tableBanner" style="margin-bottom:10px;display:none;">
+        <span class="badge ok" id="tableBadge">Table QR Detected</span>
+      </div>
+      <h2>Join ${esc(tenant.business_name)} VIP Club</h2>
+      <p class="muted">Register in 15 seconds to earn instant loyalty points, birthday VIP bottle perks, and your anti-fraud rotating pass with Google Wallet lockscreen notifications.</p>
+      <form id="joinForm" style="margin-top:14px;">
+        <label for="fullName">Full Name</label>
+        <input id="fullName" required placeholder="e.g. Brian Ochieng" />
+
+        <label for="phone">Mobile Number (WhatsApp / M-Pesa)</label>
+        <input id="phone" required inputmode="tel" placeholder="0712 345 678" />
+
+        <label for="birthDate">Birthdate (unlocks Birthday VIP perks)</label>
+        <input id="birthDate" type="date" />
+
+        <label for="tableLabel">Current Table (optional)</label>
+        <input id="tableLabel" placeholder="e.g. VIP-1 or Gate" />
+
+        <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
+          <button id="joinBtn" class="btn btn-gold" type="submit">Activate My VIP Pass &amp; Wallet Card</button>
+          <a class="btn btn-ghost" href="/">Browse Menu</a>
+        </div>
+      </form>
+      <div id="joinMsg" class="msg"></div>
+      <div id="joinResult" style="margin-top:16px;display:none;" class="vip-pass">
+        <div class="badge ok">VIP Membership Active</div>
+        <h3 id="resName" style="margin-top:10px;font-size:1.25rem;"></h3>
+        <p class="muted" id="resMeta"></p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+          <a id="openCardLink" class="btn btn-gold" href="#">Open Rotating VIP Pass &amp; Google Wallet</a>
+          <a class="btn btn-ghost" href="/">Order to Table</a>
+        </div>
+      </div>
+    </section>
+  `;
+
+  const script = `<script>
+    const SLUG = ${JSON.stringify(tenant.slug)};
+    const qs = new URLSearchParams(location.search);
+    const tbl = qs.get('table') || '';
+    const ref = qs.get('ref') || '';
+    if (tbl) {
+      document.getElementById('tableLabel').value = tbl;
+      document.getElementById('tableBanner').style.display = 'block';
+      document.getElementById('tableBadge').textContent = 'Table QR: ' + tbl;
+    }
+
+    document.getElementById('joinForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('joinBtn');
+      const msg = document.getElementById('joinMsg');
+      msg.className = 'msg';
+      btn.disabled = true;
+      try {
+        const body = {
+          tenantSlug: SLUG,
+          fullName: document.getElementById('fullName').value.trim(),
+          phone: document.getElementById('phone').value.trim(),
+        };
+        const bd = document.getElementById('birthDate').value;
+        if (bd) body.birthDate = bd;
+        const tl = document.getElementById('tableLabel').value.trim();
+        if (tl) body.tableLabel = tl;
+        if (ref) body.referredBy = ref;
+
+        const res = await fetch('/v1/public/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const json = await res.json();
+        if (!res.ok || !json.ok) throw new Error(json.error?.message || 'Registration failed');
+        const d = json.data;
+        document.getElementById('resName').textContent = d.fullName + ' (' + d.cardCode + ')';
+        document.getElementById('resMeta').textContent =
+          (d.isNewMember ? 'Welcome! +50 VIP points credited.' : 'Welcome back! Profile synced.') +
+          ' Tier: ' + String(d.vipTier || 'bronze').toUpperCase() + ' • Points: ' + d.loyaltyPoints;
+        document.getElementById('openCardLink').href = '/card/' + encodeURIComponent(d.cardCode);
+        document.getElementById('joinResult').style.display = 'block';
+        msg.textContent = 'Saved! Tap below to open your live anti-fraud rotating pass.';
+        msg.className = 'msg show ok';
+      } catch (err) {
+        msg.textContent = err.message || 'Unable to register right now.';
+        msg.className = 'msg show err';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>`;
+
+  return baseShell(tenant, 'VIP Registration', body, script, 'join');
+}
+
+export function renderClientCardHtml(tenant: PublicTenantRow, cardCode: string): string {
+  const cleanCode = esc(cardCode.trim().toUpperCase());
+  const body = `
+    <section class="vip-pass">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+        <div>
+          <span class="badge ok" id="tierBadge">Loading VIP Pass...</span>
+          <h2 id="guestTitle" style="margin-top:10px;font-size:1.45rem;">${cleanCode}</h2>
+          <p class="muted" id="guestSub">${esc(tenant.business_name)} &bull; ${esc(tenant.location)}</p>
+        </div>
+        <div style="text-align:right;">
+          <div class="muted">Loyalty Points</div>
+          <div id="pointsVal" style="font-size:1.7rem;font-weight:900;color:var(--gold);">—</div>
+        </div>
+      </div>
+
+      <div style="text-align:center;margin-top:14px;">
+        <div class="qr-frame">
+          <img id="qrImg" alt="Live Rotating VIP QR" width="210" height="210" style="display:block;border-radius:8px;" />
+          <div id="qrCodeLabel" style="color:#0B0D12;font-weight:800;font-size:0.85rem;margin-top:6px;">${cleanCode}</div>
+        </div>
+        <div class="muted" id="timerText">Live Anti-Fraud Rotating QR &bull; Refreshes every 120s (screenshots blocked)</div>
+        <div class="progress-track"><div id="timerBar" class="progress-bar" style="width:100%;"></div></div>
+      </div>
+
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px;">
+        <button id="walletBtn" type="button" class="btn btn-gold">Save to Google Wallet</button>
+        <a class="btn btn-ghost" href="/">Order to Table</a>
+      </div>
+      <div id="cardMsg" class="msg"></div>
+    </section>
+  `;
+
+  const script = `<script>
+    const CARD_CODE = ${JSON.stringify(cardCode.trim().toUpperCase())};
+    let remaining = 120;
+    let tickTimer = null;
+
+    async function loadCard() {
+      const msg = document.getElementById('cardMsg');
+      try {
+        const res = await fetch('/v1/public/card/' + encodeURIComponent(CARD_CODE));
+        const json = await res.json();
+        if (!res.ok || !json.ok) throw new Error(json.error?.message || 'VIP card not found');
+        const d = json.data;
+        document.getElementById('tierBadge').textContent = String(d.guest.vipTier).toUpperCase() + ' VIP MEMBER';
+        document.getElementById('guestTitle').textContent = d.guest.fullName;
+        document.getElementById('pointsVal').textContent = Number(d.guest.loyaltyPoints).toLocaleString();
+        document.getElementById('qrCodeLabel').textContent = d.guest.cardCode + ' • SIG ' + d.rotatingQr.sig.slice(0, 8).toUpperCase();
+        document.getElementById('qrImg').src =
+          'https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=6&data=' +
+          encodeURIComponent(d.rotatingQr.verifyUrl);
+        remaining = Math.max(5, Number(d.rotatingQr.expiresInSeconds || 120));
+        if (tickTimer) clearInterval(tickTimer);
+        tickTimer = setInterval(() => {
+          remaining = Math.max(0, remaining - 1);
+          document.getElementById('timerText').textContent =
+            'Anti-Fraud Rotating QR valid for ' + remaining + 's — screenshots expire automatically';
+          document.getElementById('timerBar').style.width = Math.round((remaining / 120) * 100) + '%';
+          if (remaining <= 0) {
+            clearInterval(tickTimer);
+            loadCard();
+          }
+        }, 1000);
+      } catch (err) {
+        msg.textContent = err.message || 'Unable to load VIP card.';
+        msg.className = 'msg show err';
+      }
+    }
+
+    document.getElementById('walletBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('walletBtn');
+      const msg = document.getElementById('cardMsg');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/v1/public/card/' + encodeURIComponent(CARD_CODE) + '/wallet-link');
+        const json = await res.json();
+        if (!res.ok || !json.ok) throw new Error(json.error?.message || 'Unable to prepare Google Wallet pass');
+        const w = json.data;
+        if (w.mode === 'live_signed' && w.saveUrl) {
+          msg.textContent = 'Opening Google Wallet pass with geofenced lockscreen alerts...';
+          msg.className = 'msg show ok';
+          window.open(w.saveUrl, '_blank', 'noopener');
+        } else {
+          msg.textContent = 'Geofenced VIP pass ready (' + w.geofence.radiusMeters + 'm lockscreen radius). Add to Home Screen now or activate Google Wallet Issuer secrets for direct one-tap Wallet save.';
+          msg.className = 'msg show ok';
+        }
+      } catch (err) {
+        msg.textContent = err.message || 'Unable to load Google Wallet pass right now.';
+        msg.className = 'msg show err';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    loadCard();
+  </script>`;
+
+  return baseShell(tenant, `VIP Pass ${cleanCode}`, body, script, 'card');
+}
+
+export function renderClientPayHtml(tenant: PublicTenantRow): string {
+  const body = `
+    <section class="card">
+      <h2>Pay-First M-Pesa Checkout</h2>
+      <p class="muted">Station tickets route automatically to Kitchen &amp; Bar the instant M-Pesa confirms full payment.</p>
+
+      <div id="orderBox" style="margin-top:14px;">
+        <p class="muted">Enter an Order ID or place an order from the <a href="/" style="color:var(--gold);text-decoration:underline;">Table Menu</a>.</p>
+      </div>
+
+      <form id="stkForm" style="margin-top:14px;display:none;">
+        <label for="mpesaPhone">M-Pesa Phone Number</label>
+        <input id="mpesaPhone" required inputmode="tel" placeholder="0712 345 678" />
+        <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;">
+          <button id="stkBtn" class="btn btn-gold" type="submit">Send M-Pesa STK Prompt</button>
+          <button id="refreshBtn" class="btn btn-ghost" type="button">Check Payment Status</button>
+        </div>
+      </form>
+
+      <div id="ticketsBox" style="margin-top:16px;display:none;" class="card">
+        <h3>Live Station Dispatch Status</h3>
+        <div id="ticketsList" class="grid" style="margin-top:8px;"></div>
+      </div>
+
+      <div id="payMsg" class="msg"></div>
+    </section>
+  `;
+
+  const script = `<script>
+    const qs = new URLSearchParams(location.search);
+    const orderId = qs.get('order') || '';
+    const presetPhone = qs.get('phone') || '';
+    if (presetPhone) document.getElementById('mpesaPhone').value = presetPhone;
+    let pollHandle = null;
+
+    function showPayMsg(text, ok) {
+      const el = document.getElementById('payMsg');
+      el.textContent = text;
+      el.className = 'msg show ' + (ok ? 'ok' : 'err');
+    }
+
+    async function refreshOrder() {
+      if (!orderId) return;
+      try {
+        const res = await fetch('/v1/public/orders/' + encodeURIComponent(orderId));
+        const json = await res.json();
+        if (!res.ok || !json.ok) throw new Error(json.error?.message || 'Order not found');
+        const { order, items, tickets } = json.data;
+        const badgeCls = order.status === 'paid' || order.status === 'dispatched' ? 'ok' : 'warn';
+        const lines = (items || []).map(i =>
+          '<div class="menu-row"><span>' + i.quantity + 'x ' + i.item_name.replace(/</g, '&lt;') + '</span><strong>KES ' + Number(i.line_total_kes).toLocaleString() + '</strong></div>'
+        ).join('');
+        document.getElementById('orderBox').innerHTML =
+          '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">' +
+            '<div><strong>' + order.order_ref + '</strong> &bull; Table ' + order.table_label.replace(/</g, '&lt;') + ' &bull; ' + order.guest_name.replace(/</g, '&lt;') + '</div>' +
+            '<span class="badge ' + badgeCls + '">' + String(order.status).toUpperCase() + '</span>' +
+          '</div>' +
+          '<div class="grid">' + lines + '</div>' +
+          '<div style="margin-top:12px;font-size:1.25rem;font-weight:900;color:var(--gold);">Total Due: KES ' + Number(order.total_kes).toLocaleString() +
+          (order.mpesa_receipt ? ' &bull; Receipt: ' + order.mpesa_receipt : '') + '</div>';
+
+        document.getElementById('stkForm').style.display = order.status === 'pending_payment' ? 'block' : 'none';
+
+        if (tickets && tickets.length) {
+          document.getElementById('ticketsBox').style.display = 'block';
+          document.getElementById('ticketsList').innerHTML = tickets.map(t =>
+            '<div class="menu-row"><div><strong>' + String(t.station).toUpperCase() + ' #' + t.fifo_seq + '</strong><div class="muted">' + t.items_summary.replace(/</g, '&lt;') + '</div></div><span class="badge ok">' + String(t.status).toUpperCase() + '</span></div>'
+          ).join('');
+          if (pollHandle) { clearInterval(pollHandle); pollHandle = null; }
+          showPayMsg('Payment verified! Your order is live at the stations.', true);
+        }
+      } catch (err) {
+        showPayMsg(err.message || 'Unable to load order', false);
+      }
+    }
+
+    document.getElementById('stkForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('stkBtn');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/v1/public/orders/' + encodeURIComponent(orderId) + '/mpesa-stk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone: document.getElementById('mpesaPhone').value.trim() })
+        });
+        const json = await res.json();
+        if (!res.ok || !json.ok) throw new Error(json.error?.message || 'STK initiation failed');
+        showPayMsg(json.data.message + ' (CheckoutRef: ' + json.data.checkoutRequestId + ')', true);
+        if (!pollHandle) pollHandle = setInterval(refreshOrder, 3500);
+      } catch (err) {
+        showPayMsg(err.message || 'STK failed', false);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('refreshBtn').addEventListener('click', refreshOrder);
+    refreshOrder();
+  </script>`;
+
+  return baseShell(tenant, 'Pay-First Checkout', body, script, 'pay');
+}
+
+export function renderClientOpsHtml(tenant: PublicTenantRow): string {
+  const origin = getTenantClientOrigin(tenant);
+  const body = `
+    <section class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div>
+          <h2>${esc(tenant.business_name)} — Staff Operations Console</h2>
+          <p class="muted">Tenant-isolated staff portal bound exclusively to <code>${esc(tenant.slug)}</code> on <code>${esc(origin.replace(/^https:\/\//, ''))}</code>.</p>
+        </div>
+        <span class="badge ok" id="opsAuthBadge">Not Signed In</span>
+      </div>
+
+      <form id="opsLoginForm" class="grid grid-3" style="margin-top:14px;">
+        <div>
+          <label>Username</label>
+          <input id="opsUser" placeholder="owner / cashier / kitchen / gate" required />
+        </div>
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <label for="opsPass">Password</label>
+            <a href="https://app.7starlabs.com/os/?action=forgot&amp;tenant=${encodeURIComponent(tenant.slug)}" style="font-size:12px;color:#34d399;text-decoration:none;font-weight:600;">Forgot password?</a>
+          </div>
+          <input id="opsPass" type="password" placeholder="Staff password" required />
+        </div>
+        <div style="display:flex;align-items:flex-end;gap:8px;">
+          <button class="btn btn-gold" type="submit" style="width:100%;">Sign In</button>
+        </div>
+      </form>
+      <div id="opsMsg" class="msg"></div>
+    </section>
+
+    <section id="opsWorkspace" style="display:none;">
+      <div class="grid grid-3" id="opsKpis" style="margin-bottom:14px;"></div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <h3>Dedicated Client-Subdomain QR Studio</h3>
+          <button id="opsLogoutBtn" class="btn btn-ghost" type="button">Log Out</button>
+        </div>
+        <p class="muted" style="margin-bottom:12px;">Every QR code points strictly to <strong>${esc(origin)}</strong> (never the 7Star Labs main domain).</p>
+        <div class="grid grid-2" id="qrStudioGrid"></div>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>Active FIFO Station Tickets</h3>
+          <div id="opsTickets" class="grid" style="margin-top:10px;"><p class="muted">Loading...</p></div>
+        </div>
+        <div class="card">
+          <h3>Anti-Fraud Door Scanner</h3>
+          <label>Scan or Paste Rotating VIP / Pass QR URL</label>
+          <input id="doorScanInput" placeholder="https://${esc(origin.replace(/^https:\/\//, ''))}/door?code=..." />
+          <button id="doorVerifyBtn" class="btn" type="button" style="margin-top:10px;">Verify &amp; Admit</button>
+          <div id="doorResult" class="msg"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <h3>M-Pesa Reconciliation &amp; Outbox Processor</h3>
+          <button id="drainOutboxBtn" class="btn btn-gold" type="button">Process Outbox Now</button>
+        </div>
+        <div id="opsIntegrations" class="muted" style="margin-top:10px;"></div>
+        <div id="opsAttempts" class="grid" style="margin-top:12px;"></div>
+      </div>
+    </section>
+  `;
+
+  const script = `<script>
+    const TENANT_SLUG = ${JSON.stringify(tenant.slug)};
+    const CLIENT_ORIGIN = ${JSON.stringify(origin)};
+    let token = sessionStorage.getItem('7star_ops_token_' + TENANT_SLUG) || '';
+
+    function showOpsMsg(text, ok) {
+      const el = document.getElementById('opsMsg');
+      el.textContent = text;
+      el.className = 'msg show ' + (ok ? 'ok' : 'err');
+    }
+
+    async function api(path, opts = {}) {
+      const headers = { ...(opts.headers || {}) };
+      if (token) headers.Authorization = 'Bearer ' + token;
+      if (opts.body) headers['Content-Type'] = 'application/json';
+      const res = await fetch(path, { ...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
+      const json = await res.json().catch(() => ({ ok: false }));
+      if (!res.ok || !json.ok) throw new Error(json.error?.message || ('HTTP ' + res.status));
+      return json.data;
+    }
+
+    function renderQrStudio() {
+      const links = [
+        { label: 'Gate VIP Registration QR', url: CLIENT_ORIGIN + '/join' },
+        { label: 'Table VIP + Order QR (VIP-1)', url: CLIENT_ORIGIN + '/join?table=VIP-1' },
+        { label: 'Table Menu & Pay-First Hub', url: CLIENT_ORIGIN + '/?table=VIP-1' },
+        { label: 'Pay-First Checkout Portal', url: CLIENT_ORIGIN + '/pay' },
+      ];
+      document.getElementById('qrStudioGrid').innerHTML = links.map(l =>
+        '<div class="menu-row" style="align-items:center;">' +
+          '<div><strong>' + l.label + '</strong><div class="muted" style="word-break:break-all;font-size:0.78rem;">' + l.url + '</div></div>' +
+          '<img width="74" height="74" style="background:#fff;padding:4px;border-radius:8px;" src="https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=' + encodeURIComponent(l.url) + '" alt="' + l.label + '" />' +
+        '</div>'
+      ).join('');
+    }
+
+    async function loadWorkspace() {
+      try {
+        const me = await api('/v1/auth/me');
+        document.getElementById('opsAuthBadge').textContent = me.staff.username + ' (' + me.staff.role + ')';
+        document.getElementById('opsLoginForm').style.display = 'none';
+        document.getElementById('opsWorkspace').style.display = 'block';
+        renderQrStudio();
+
+        try {
+          const dash = await api('/v1/dashboard');
+          document.getElementById('opsKpis').innerHTML =
+            '<div class="card"><h4>Settled Revenue</h4><div style="font-size:1.4rem;font-weight:900;color:var(--gold);">KES ' + Number(dash.revenue?.settled_revenue_kes || 0).toLocaleString() + '</div></div>' +
+            '<div class="card"><h4>Open FIFO Tickets</h4><div style="font-size:1.4rem;font-weight:900;">' + (dash.tickets?.open_tickets || 0) + '</div></div>' +
+            '<div class="card"><h4>24h Door Admissions</h4><div style="font-size:1.4rem;font-weight:900;color:var(--green);">' + (dash.door?.admissions_24h || 0) + ' (' + (dash.door?.fraud_blocks_24h || 0) + ' blocked)</div></div>';
+        } catch {}
+
+        try {
+          const tData = await api('/v1/stations/tickets?status=active');
+          const list = tData.tickets || [];
+          document.getElementById('opsTickets').innerHTML = list.length
+            ? list.map(t =>
+                '<div class="menu-row"><div><strong>' + String(t.station).toUpperCase() + ' #' + t.fifo_seq + ' (' + t.table_label + ')</strong><div class="muted">' + t.items_summary.replace(/</g, '&lt;') + '</div></div>' +
+                '<button class="btn btn-ghost" data-tid="' + t.id + '">Dispatch</button></div>'
+              ).join('')
+            : '<p class="muted">All stations caught up — 0 open tickets.</p>';
+          document.querySelectorAll('[data-tid]').forEach(b => {
+            b.addEventListener('click', async () => {
+              await api('/v1/stations/tickets/' + b.getAttribute('data-tid'), { method: 'PATCH', body: { status: 'dispatched' } });
+              loadWorkspace();
+            });
+          });
+        } catch {
+          document.getElementById('opsTickets').innerHTML = '<p class="muted">Station queue restricted for your role.</p>';
+        }
+
+        try {
+          const integ = await api('/v1/tenant/integrations');
+          document.getElementById('opsIntegrations').innerHTML =
+            'M-Pesa Daraja Callback: <code>' + integ.mpesa.callbackEndpoint + '</code> &bull; Shortcode: <strong>' + (integ.mpesa.shortcode || 'Unset') + '</strong> &bull; Mode: <strong>' + integ.mpesa.darajaEnv + '</strong>';
+        } catch {}
+
+        try {
+          const att = await api('/v1/payments/attempts');
+          const rows = (att.attempts || []).slice(0, 8);
+          document.getElementById('opsAttempts').innerHTML = rows.length
+            ? rows.map(a =>
+                '<div class="menu-row"><div><strong>' + (a.order_ref || a.order_id) + '</strong> &bull; KES ' + a.expected_amount_kes + '<div class="muted">' + a.checkout_request_id + '</div></div><span class="badge ' + (a.status === 'settled' ? 'ok' : 'warn') + '">' + String(a.status).toUpperCase() + '</span></div>'
+              ).join('')
+            : '<p class="muted">No M-Pesa STK attempts recorded yet.</p>';
+        } catch {}
+      } catch (err) {
+        token = '';
+        sessionStorage.removeItem('7star_ops_token_' + TENANT_SLUG);
+        document.getElementById('opsLoginForm').style.display = 'grid';
+        document.getElementById('opsWorkspace').style.display = 'none';
+      }
+    }
+
+    document.getElementById('opsLoginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const data = await api('/v1/auth/login', {
+          method: 'POST',
+          body: {
+            tenantSlug: TENANT_SLUG,
+            username: document.getElementById('opsUser').value.trim(),
+            password: document.getElementById('opsPass').value,
+            deviceLabel: 'client-subdomain-ops'
+          }
+        });
+        token = data.accessToken;
+        sessionStorage.setItem('7star_ops_token_' + TENANT_SLUG, token);
+        showOpsMsg('Signed in securely to ' + TENANT_SLUG, true);
+        loadWorkspace();
+      } catch (err) {
+        showOpsMsg(err.message || 'Sign-in failed', false);
+      }
+    });
+
+    document.getElementById('opsLogoutBtn').addEventListener('click', async () => {
+      try { await api('/v1/auth/logout', { method: 'POST' }); } catch {}
+      token = '';
+      sessionStorage.removeItem('7star_ops_token_' + TENANT_SLUG);
+      location.reload();
+    });
+
+    document.getElementById('doorVerifyBtn').addEventListener('click', async () => {
+      const box = document.getElementById('doorResult');
+      try {
+        const res = await api('/v1/door/verify', {
+          method: 'POST',
+          body: { raw: document.getElementById('doorScanInput').value.trim() }
+        });
+        box.textContent = (res.admitted ? 'ADMITTED: ' : 'BLOCKED: ') + res.verificationStatus + (res.guestName ? ' — ' + res.guestName : '');
+        box.className = 'msg show ' + (res.admitted ? 'ok' : 'err');
+      } catch (err) {
+        box.textContent = err.message;
+        box.className = 'msg show err';
+      }
+    });
+
+    document.getElementById('drainOutboxBtn').addEventListener('click', async () => {
+      try {
+        const res = await api('/v1/ops/outbox/process', { method: 'POST' });
+        showOpsMsg('Outbox processed: ' + res.processed + ' checked, ' + res.delivered + ' delivered, ' + res.deadLettered + ' dead-letter.', true);
+      } catch (err) {
+        showOpsMsg(err.message || 'Outbox process failed', false);
+      }
+    });
+
+    if (token) loadWorkspace();
+  </script>`;
+
+  return baseShell(tenant, 'Staff Ops Console', body, script, 'ops');
+}
+
+export function renderClientReserveHtml(tenant: PublicTenantRow): string {
+  const todayIso = new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+  const body = `
+    <section class="card">
+      <h2>Reserve a VIP Booth or Table</h2>
+      <p class="muted">Lock in your section at ${esc(tenant.business_name)}. Once confirmed by our host desk, a single-use cryptographic VIP Door Pass is issued automatically.</p>
+
+      <form id="reserveForm" style="margin-top:14px;">
+        <div class="grid grid-2">
+          <div>
+            <label for="rName">Full Name *</label>
+            <input id="rName" required placeholder="e.g. Brian Ochieng" />
+          </div>
+          <div>
+            <label for="rPhone">Mobile Number (WhatsApp / M-Pesa) *</label>
+            <input id="rPhone" required inputmode="tel" placeholder="0712 345 678" />
+          </div>
+          <div>
+            <label for="rZone">VIP Section / Zone *</label>
+            <select id="rZone"><option value="VIP Lounge">VIP Lounge</option></select>
+          </div>
+          <div>
+            <label for="rTable">Preferred Table / Booth (Optional)</label>
+            <select id="rTable"><option value="">Any Best Available Table</option></select>
+          </div>
+          <div>
+            <label for="rDate">Date *</label>
+            <input id="rDate" type="date" required value="${todayIso}" />
+          </div>
+          <div>
+            <label for="rTime">Arrival Time *</label>
+            <select id="rTime">
+              <option value="18:00">6:00 PM</option>
+              <option value="19:30">7:30 PM</option>
+              <option value="20:30" selected>8:30 PM</option>
+              <option value="21:30">9:30 PM</option>
+              <option value="22:30">10:30 PM</option>
+              <option value="23:30">11:30 PM</option>
+            </select>
+          </div>
+          <div>
+            <label for="rParty">Party Size *</label>
+            <input id="rParty" type="number" min="1" max="40" value="4" required />
+          </div>
+          <div>
+            <label for="rBottle">Bottle Package / Pre-Order Note (Optional)</label>
+            <input id="rBottle" placeholder="e.g. Hennessy VSOP + Chasers" />
+          </div>
+        </div>
+        <label for="rNotes">Special Requests (Birthday / Celebration / Seating)</label>
+        <input id="rNotes" placeholder="e.g. Birthday table setup" />
+        <div style="margin-top:16px;">
+          <button id="reserveBtn" class="btn btn-gold" type="submit">Request VIP Booth Reservation</button>
+        </div>
+      </form>
+      <div id="reserveMsg" class="msg"></div>
+      <div id="reserveResult" class="card" style="display:none;margin-top:14px;background:var(--bg2);">
+        <span class="badge ok">RESERVATION LOGGED</span>
+        <h3 id="resCodeTitle" style="margin-top:8px;"></h3>
+        <p id="resSummary" class="muted" style="margin:6px 0 12px;"></p>
+        <a class="btn btn-ghost" href="/join">Claim Digital VIP Card While You Wait &rarr;</a>
+      </div>
+    </section>
+  `;
+
+  const script = `<script>
+    let venueZones = [];
+    async function loadZones() {
+      try {
+        const res = await fetch('/v1/public/venue');
+        const json = await res.json();
+        if (!res.ok || !json.ok) return;
+        venueZones = json.data.zones || [];
+        const zoneSel = document.getElementById('rZone');
+        if (venueZones.length) {
+          zoneSel.innerHTML = venueZones.map(z =>
+            '<option value="' + z.name.replace(/"/g, '&quot;') + '">' + z.name.replace(/</g, '&lt;') + ' (up to ' + z.capacity + ' guests)</option>'
+          ).join('');
+          syncTables();
+        }
+      } catch {}
+    }
+
+    function syncTables() {
+      const zoneName = document.getElementById('rZone').value;
+      const z = venueZones.find(v => v.name === zoneName);
+      const tSel = document.getElementById('rTable');
+      const tables = z ? String(z.tables_csv || '').split(',').map(s => s.trim()).filter(Boolean) : [];
+      tSel.innerHTML = '<option value="">Any Best Available Table</option>' +
+        tables.map(t => '<option value="' + t.replace(/"/g, '&quot;') + '">' + t.replace(/</g, '&lt;') + '</option>').join('');
+    }
+
+    document.getElementById('rZone').addEventListener('change', syncTables);
+
+    document.getElementById('reserveForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('reserveBtn');
+      const msg = document.getElementById('reserveMsg');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/v1/public/reservations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            guestName: document.getElementById('rName').value.trim(),
+            guestPhone: document.getElementById('rPhone').value.trim(),
+            zoneName: document.getElementById('rZone').value,
+            tableLabel: document.getElementById('rTable').value,
+            reservationDate: document.getElementById('rDate').value,
+            timeSlot: document.getElementById('rTime').value,
+            partySize: Number(document.getElementById('rParty').value) || 2,
+            bottlePackage: document.getElementById('rBottle').value.trim(),
+            specialRequests: document.getElementById('rNotes').value.trim(),
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok || !json.ok) throw new Error(json.error?.message || 'Reservation request failed');
+        const r = json.data.reservation;
+        document.getElementById('resCodeTitle').textContent = 'Booking Ref: ' + r.reservation_code;
+        document.getElementById('resSummary').textContent =
+          r.zone_name + (r.table_label ? ' (' + r.table_label + ')' : '') + ' • ' +
+          r.reservation_date + ' at ' + r.time_slot + ' • Party of ' + r.party_size + ' • Status: ' + String(r.status).toUpperCase();
+        document.getElementById('reserveResult').style.display = 'block';
+        msg.textContent = 'VIP booth request received! Our host desk will confirm and send your door pass.';
+        msg.className = 'msg show ok';
+      } catch (err) {
+        msg.textContent = err.message || 'Unable to submit booking right now.';
+        msg.className = 'msg show err';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    loadZones();
+  </script>`;
+
+  return baseShell(tenant, 'Reserve VIP Booth', body, script, 'reserve');
+}
