@@ -42,7 +42,7 @@ Before writing code in any phase, the matching installed Google and platform ski
 ## 5. Weekly 7-Day Build Schedule Tracker
 
 - [x] **Day 1:** Monorepo foundation, 9-folder portfolio registry, `@7star/contracts`, `@7star/vault`, and `@7star/db` unified PostgreSQL + RLS schema.
-- [ ] **Day 2:** `@7star/auth` (JWT, TOTP 2FA, RBAC, password recovery) & Company HQ Control Plane API (`hq.clients`, `hq.leads`, `hq.subscriptions`, atomic provisioning).
+- [x] **Day 2:** `@7star/auth` (JWT, TOTP 2FA, RBAC, password recovery) & Company HQ Control Plane API (`hq.clients`, `hq.leads`, `hq.subscriptions`, Pay-First retainer invoicing, atomic multi-product provisioning).
 - [ ] **Day 3:** `@7star/payments` (Pay-First Daraja OAuth/STK/Callbacks + double-entry ledger for HQ retainers & venue orders) + Hospitality POS, FIFO KDS, Reservations & Wallet Passes.
 - [ ] **Day 4:** `apps/edge-gateway` + `@7star/whatsapp-ai` (Meta v26 HMAC, Prompt-Injection Shield, typed TypeScript AI Concierge tool loop, Human Takeover Inbox & VIP Broadcasts).
 - [ ] **Day 5:** Modular TypeScript Frontends (`apps/hq-site`, `apps/hq-console`, `apps/hospitality-pwa` with offline queue & VAPID lockscreen push).

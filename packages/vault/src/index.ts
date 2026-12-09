@@ -10,7 +10,8 @@ export type VaultSecretKind =
   | 'daraja_consumer_key'
   | 'daraja_consumer_secret'
   | 'daraja_passkey'
-  | 'stripe_webhook_secret';
+  | 'stripe_webhook_secret'
+  | 'totp_mfa_secret';
 
 export interface VaultKeyConfig {
   readonly masterKey: string;

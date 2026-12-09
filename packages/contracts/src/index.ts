@@ -254,6 +254,97 @@ export const UpdateTenantQuotaGovernanceSchema = z.object({
 });
 export type UpdateTenantQuotaGovernanceInput = z.infer<typeof UpdateTenantQuotaGovernanceSchema>;
 
+export const UpdateTenantStatusSchema = z.object({
+  status: z.enum(['active', 'suspended', 'archived']),
+  reason: z.string().trim().max(240).default(''),
+});
+export type UpdateTenantStatusInput = z.infer<typeof UpdateTenantStatusSchema>;
+
+export const VaultSecretKindEnum = z.enum([
+  'meta_whatsapp_token',
+  'meta_app_secret',
+  'daraja_consumer_key',
+  'daraja_consumer_secret',
+  'daraja_passkey',
+  'stripe_webhook_secret',
+]);
+export type VaultSecretKindContract = z.infer<typeof VaultSecretKindEnum>;
+
+export const SealTenantCredentialSchema = z.object({
+  productSlug: ProductSlugEnum,
+  secretKind: VaultSecretKindEnum,
+  plaintextSecret: z.string().trim().min(8).max(2_048),
+});
+export type SealTenantCredentialInput = z.infer<typeof SealTenantCredentialSchema>;
+
+export const IssueHqInvoiceSchema = z.object({
+  clientId: z.string().trim().min(4).max(64),
+  subscriptionId: z.string().trim().min(4).max(64).optional(),
+  invoiceKind: z.enum(['setup_pilot', 'monthly_retainer', 'addon']),
+  totalAmountKes: z.number().int().min(100).max(50_000_000),
+  dueInDays: z.number().int().min(0).max(90).default(7),
+});
+export type IssueHqInvoiceInput = z.infer<typeof IssueHqInvoiceSchema>;
+
+export const SettleHqInvoiceSchema = z.object({
+  idempotencyKey: z.string().trim().min(8).max(96),
+  paymentMethod: z.enum(['mpesa_stk', 'mpesa_c2b', 'card', 'bank_transfer']),
+  paidAmountKes: z.number().int().positive(),
+  providerReceipt: z.string().trim().min(4).max(64),
+  providerResultCode: z.literal(0),
+});
+export type SettleHqInvoiceInput = z.infer<typeof SettleHqInvoiceSchema>;
+
+// ---------------------------------------------------------------------------
+// 4B. Day 2 Authentication, TOTP 2FA & Self-Service Password Recovery Schemas
+// ---------------------------------------------------------------------------
+export const LoginRequestSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().email().max(160).optional(),
+    tenantSlug: z.string().trim().toLowerCase().min(2).max(40).optional(),
+    username: z.string().trim().toLowerCase().min(2).max(40).optional(),
+    password: z.string().min(1).max(128),
+    deviceLabel: z.string().trim().max(100).default('Web Console'),
+  })
+  .refine((d) => Boolean(d.email) || Boolean(d.tenantSlug && d.username), {
+    message: 'Provide either email (for HQ login) or tenantSlug + username (for product tenant login).',
+  });
+export type LoginRequestInput = z.infer<typeof LoginRequestSchema>;
+
+export const VerifyMfaLoginSchema = z.object({
+  mfaChallengeToken: z.string().trim().min(20).max(2_048),
+  code: z.string().trim().min(6).max(16),
+  deviceLabel: z.string().trim().max(100).default('Web Console'),
+});
+export type VerifyMfaLoginInput = z.infer<typeof VerifyMfaLoginSchema>;
+
+export const RefreshTokenRequestSchema = z.object({
+  refreshToken: z.string().trim().min(32).max(256),
+});
+export type RefreshTokenRequestInput = z.infer<typeof RefreshTokenRequestSchema>;
+
+export const ActivateTotpRequestSchema = z.object({
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter a 6-digit authenticator code.'),
+});
+
+export const ChangePasswordRequestSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z.string().min(10).max(128),
+});
+export type ChangePasswordRequestInput = z.infer<typeof ChangePasswordRequestSchema>;
+
+export const PasswordResetRequestSchema = z.object({
+  identifier: z.string().trim().min(3).max(160),
+});
+export type PasswordResetRequestInput = z.infer<typeof PasswordResetRequestSchema>;
+
+export const PasswordResetConfirmSchema = z.object({
+  identifier: z.string().trim().min(3).max(160),
+  otpCode: z.string().trim().regex(/^\d{6}$/, 'OTP must be a 6-digit code.'),
+  newPassword: z.string().min(10).max(128),
+});
+export type PasswordResetConfirmInput = z.infer<typeof PasswordResetConfirmSchema>;
+
 // ---------------------------------------------------------------------------
 // 5. Hospitality OS (Product #1) RBAC, Pay-First Orders, KDS & WhatsApp AI
 // ---------------------------------------------------------------------------
