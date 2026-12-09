@@ -1,0 +1,7 @@
+{
+  "name": "@7star/kadi-loyalty",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts"
+}

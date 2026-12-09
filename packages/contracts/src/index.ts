@@ -1,0 +1,383 @@
+import { z } from 'zod';
+
+// ---------------------------------------------------------------------------
+// 1. Branded Identifiers & Structured Domain Errors
+// ---------------------------------------------------------------------------
+export type Brand<T, B extends string> = T & { readonly __brand: B };
+
+export type ClientId = Brand<string, 'ClientId'>;
+export type TenantId = Brand<string, 'TenantId'>;
+export type PrincipalId = Brand<string, 'PrincipalId'>;
+export type SubscriptionId = Brand<string, 'SubscriptionId'>;
+export type OrderId = Brand<string, 'OrderId'>;
+
+export const asClientId = (id: string): ClientId => id.trim() as ClientId;
+export const asTenantId = (id: string): TenantId => id.trim() as TenantId;
+export const asPrincipalId = (id: string): PrincipalId => id.trim() as PrincipalId;
+export const asSubscriptionId = (id: string): SubscriptionId => id.trim() as SubscriptionId;
+export const asOrderId = (id: string): OrderId => id.trim() as OrderId;
+
+export class DomainError extends Error {
+  public readonly statusCode: number;
+  public readonly code: string;
+
+  constructor(statusCode: number, code: string, message: string) {
+    super(message);
+    this.name = 'DomainError';
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
+
+export const ApiErrorEnvelopeSchema = z.object({
+  ok: z.literal(false),
+  error: z.object({
+    code: z.string().min(1),
+    message: z.string().min(1),
+    requestId: z.string().optional(),
+  }),
+});
+
+// ---------------------------------------------------------------------------
+// 2. 7Star Labs Parent Company HQ — Multi-Product Portfolio & Billing
+// ---------------------------------------------------------------------------
+export const ProductSlugEnum = z.enum([
+  'hospitality_os',
+  'kadi_loyalty',
+  'marketing_os',
+  'media_studio',
+]);
+export type ProductSlug = z.infer<typeof ProductSlugEnum>;
+
+export interface ProductDefinition {
+  readonly slug: ProductSlug;
+  readonly displayName: string;
+  readonly category: 'vertical_saas' | 'loyalty_fintech' | 'ai_growth' | 'creative_ai';
+  readonly defaultSetupFeeKes: number;
+  readonly monthlyRetainerByTierKes: Readonly<Record<PlanTier, number>>;
+}
+
+export const PlanTierEnum = z.enum(['starter', 'growth', 'enterprise']);
+export type PlanTier = z.infer<typeof PlanTierEnum>;
+
+export interface PlanQuotaSpec {
+  readonly maxAiTurnsPerMin: number;
+  readonly maxAiTurnsPerDay: number;
+  readonly dailyBroadcastLimit: number;
+  readonly maxActiveStaff: number;
+}
+
+export const PLAN_TIER_QUOTAS: Readonly<Record<PlanTier, PlanQuotaSpec>> = {
+  starter: {
+    maxAiTurnsPerMin: 30,
+    maxAiTurnsPerDay: 3_000,
+    dailyBroadcastLimit: 2,
+    maxActiveStaff: 10,
+  },
+  growth: {
+    maxAiTurnsPerMin: 60,
+    maxAiTurnsPerDay: 10_000,
+    dailyBroadcastLimit: 5,
+    maxActiveStaff: 35,
+  },
+  enterprise: {
+    maxAiTurnsPerMin: 180,
+    maxAiTurnsPerDay: 50_000,
+    dailyBroadcastLimit: 20,
+    maxActiveStaff: 200,
+  },
+} as const;
+
+export const PRODUCT_CATALOG: Readonly<Record<ProductSlug, ProductDefinition>> = {
+  hospitality_os: {
+    slug: 'hospitality_os',
+    displayName: '7Star Hospitality & WhatsApp Concierge OS',
+    category: 'vertical_saas',
+    defaultSetupFeeKes: 35_000,
+    monthlyRetainerByTierKes: { starter: 15_000, growth: 30_000, enterprise: 65_000 },
+  },
+  kadi_loyalty: {
+    slug: 'kadi_loyalty',
+    displayName: 'Kadi Digital Wallet & Loyalty OS',
+    category: 'loyalty_fintech',
+    defaultSetupFeeKes: 15_000,
+    monthlyRetainerByTierKes: { starter: 7_500, growth: 15_000, enterprise: 35_000 },
+  },
+  marketing_os: {
+    slug: 'marketing_os',
+    displayName: '7Star Autonomous AI Marketing OS',
+    category: 'ai_growth',
+    defaultSetupFeeKes: 25_000,
+    monthlyRetainerByTierKes: { starter: 20_000, growth: 45_000, enterprise: 95_000 },
+  },
+  media_studio: {
+    slug: 'media_studio',
+    displayName: '7Star Hookforge & AI Film Studio',
+    category: 'creative_ai',
+    defaultSetupFeeKes: 20_000,
+    monthlyRetainerByTierKes: { starter: 12_000, growth: 25_000, enterprise: 60_000 },
+  },
+} as const;
+
+// ---------------------------------------------------------------------------
+// 3. Strict Platform vs. Client Hostname Isolation (Zero Brand Bleed)
+// ---------------------------------------------------------------------------
+export const RESERVED_PLATFORM_HOSTNAMES = new Set<string>([
+  '7starlabs.com',
+  'www.7starlabs.com',
+  'hq.7starlabs.com',
+  'app.7starlabs.com',
+  'api.7starlabs.com',
+  'n8n.7starlabs.com',
+  'auth.7starlabs.com',
+  'docs.7starlabs.com',
+  'status.7starlabs.com',
+]);
+
+export const RESERVED_TENANT_SLUGS = new Set<string>([
+  '7star',
+  '7starlabs',
+  '7star_platform',
+  'hq',
+  'www',
+  'app',
+  'api',
+  'admin',
+  'n8n',
+  'auth',
+  'status',
+]);
+
+export function normalizeHostname(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '')
+    .replace(/:\d+$/, '')
+    .replace(/\.$/, '');
+}
+
+export function isReservedPlatformHostname(hostname: string): boolean {
+  return RESERVED_PLATFORM_HOSTNAMES.has(normalizeHostname(hostname));
+}
+
+export function buildClientSubdomain(slug: string, baseDomain = '7starlabs.com'): string {
+  const cleanLabel = slug
+    .trim()
+    .toLowerCase()
+    .replace(/_/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/^-+|-+$/g, '');
+  if (!cleanLabel || RESERVED_TENANT_SLUGS.has(cleanLabel) || RESERVED_TENANT_SLUGS.has(slug.trim().toLowerCase())) {
+    throw new DomainError(422, 'RESERVED_TENANT_SLUG', `Tenant slug '${slug}' is reserved for 7Star Labs HQ.`);
+  }
+  return `${cleanLabel}.${normalizeHostname(baseDomain)}`;
+}
+
+export function assertValidClientHostname(rawHostname: string): string {
+  const host = normalizeHostname(rawHostname);
+  if (!host || !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host)) {
+    throw new DomainError(400, 'INVALID_CLIENT_HOSTNAME', `Hostname '${rawHostname}' is not a valid DNS hostname.`);
+  }
+  if (isReservedPlatformHostname(host)) {
+    throw new DomainError(
+      422,
+      'RESERVED_PLATFORM_HOSTNAME',
+      `Hostname '${host}' belongs exclusively to 7Star Labs HQ and cannot be assigned to a client tenant.`
+    );
+  }
+  return host;
+}
+
+export function normalizePhoneE164(raw: string, defaultCountryPrefix = '254'): string {
+  const digits = raw.replace(/[^0-9]/g, '');
+  if (!digits) {
+    throw new DomainError(400, 'INVALID_PHONE', 'Phone number must contain digits.');
+  }
+  if (digits.startsWith('0') && digits.length === 10) {
+    return `${defaultCountryPrefix}${digits.slice(1)}`;
+  }
+  if (digits.length === 9 && (digits.startsWith('7') || digits.startsWith('1'))) {
+    return `${defaultCountryPrefix}${digits}`;
+  }
+  if (digits.length < 10 || digits.length > 15) {
+    throw new DomainError(400, 'INVALID_PHONE', `Phone number '${raw}' is outside E.164 length bounds.`);
+  }
+  return digits;
+}
+
+// ---------------------------------------------------------------------------
+// 4. HQ Company Schemas (Leads, Clients, Subscriptions, Retainers, Provisioning)
+// ---------------------------------------------------------------------------
+export const CreateLeadDealSchema = z.object({
+  companyName: z.string().trim().min(2).max(120),
+  contactName: z.string().trim().min(2).max(100),
+  contactPhone: z.string().trim().min(9).max(20).transform((v) => normalizePhoneE164(v)),
+  contactEmail: z.string().trim().email().max(160).optional(),
+  interestedProduct: ProductSlugEnum,
+  targetTier: PlanTierEnum.default('growth'),
+  estimatedMonthlyValueKes: z.number().int().min(0).max(10_000_000).default(30_000),
+  notes: z.string().trim().max(1000).default(''),
+});
+export type CreateLeadDealInput = z.infer<typeof CreateLeadDealSchema>;
+
+export const ProvisionProductTenantSchema = z.object({
+  clientLegalName: z.string().trim().min(2).max(140),
+  productSlug: ProductSlugEnum,
+  tenantSlug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9_-]{1,38}[a-z0-9]$/, 'Slug must be 3-40 lowercase alphanumeric, hyphen, or underscore chars')
+    .refine((s) => !RESERVED_TENANT_SLUGS.has(s), 'Tenant slug is reserved for 7Star Labs HQ'),
+  businessDisplayName: z.string().trim().min(2).max(120),
+  location: z.string().trim().min(2).max(160),
+  customHostname: z.string().trim().optional(),
+  planTier: PlanTierEnum.default('growth'),
+  ownerUsername: z.string().trim().toLowerCase().min(3).max(40).default('owner'),
+  ownerFullName: z.string().trim().min(2).max(100),
+  ownerPhone: z.string().trim().min(9).max(20).transform((v) => normalizePhoneE164(v)),
+  ownerPassword: z.string().min(12).max(128),
+  mpesaShortcode: z.string().trim().regex(/^[0-9]{5,10}$/).optional(),
+  whatsappPhoneNumberId: z.string().trim().regex(/^[0-9]{10,24}$/).optional(),
+});
+export type ProvisionProductTenantInput = z.infer<typeof ProvisionProductTenantSchema>;
+
+export const UpdateTenantQuotaGovernanceSchema = z.object({
+  planTier: PlanTierEnum.optional(),
+  maxAiTurnsPerMin: z.number().int().min(5).max(2_000).optional(),
+  maxAiTurnsPerDay: z.number().int().min(100).max(500_000).optional(),
+  dailyBroadcastLimit: z.number().int().min(0).max(100).optional(),
+  isThrottled: z.boolean().optional(),
+  throttleReason: z.string().trim().max(240).optional(),
+});
+export type UpdateTenantQuotaGovernanceInput = z.infer<typeof UpdateTenantQuotaGovernanceSchema>;
+
+// ---------------------------------------------------------------------------
+// 5. Hospitality OS (Product #1) RBAC, Pay-First Orders, KDS & WhatsApp AI
+// ---------------------------------------------------------------------------
+export const StaffRoleEnum = z.enum([
+  'founder_super_admin',
+  'company_ops',
+  'venue_owner',
+  'manager',
+  'cashier',
+  'bartender',
+  'kitchen',
+  'dj',
+  'host',
+]);
+export type StaffRole = z.infer<typeof StaffRoleEnum>;
+
+export const StationEnum = z.enum(['kitchen', 'bar', 'dj']);
+export type StationType = z.infer<typeof StationEnum>;
+
+export const PaymentMethodEnum = z.enum(['mpesa_stk', 'mpesa_c2b', 'card_pdq', 'cash']);
+export type PaymentMethod = z.infer<typeof PaymentMethodEnum>;
+
+export const CreateOrderLineSchema = z.object({
+  catalogItemId: z.string().trim().min(3).max(64),
+  quantity: z.number().int().min(1).max(50),
+  notes: z.string().trim().max(160).optional(),
+});
+
+export const CreatePayFirstOrderSchema = z.object({
+  idempotencyKey: z.string().trim().min(8).max(96),
+  tableLabel: z.string().trim().min(1).max(32),
+  guestName: z.string().trim().min(1).max(100).default('Walk-In Guest'),
+  guestPhone: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v ? normalizePhoneE164(v) : undefined)),
+  items: z.array(CreateOrderLineSchema).min(1).max(40),
+});
+export type CreatePayFirstOrderInput = z.infer<typeof CreatePayFirstOrderSchema>;
+
+export const VerifyPaymentSettlementSchema = z
+  .object({
+    orderId: z.string().trim().min(4).max(64),
+    expectedAmountKes: z.number().int().positive(),
+    paidAmountKes: z.number().int().positive(),
+    paymentMethod: PaymentMethodEnum,
+    providerReceipt: z.string().trim().min(4).max(64),
+    providerCheckoutId: z.string().trim().min(4).max(96).optional(),
+    providerResultCode: z.literal(0),
+  })
+  .refine((d) => d.paidAmountKes >= d.expectedAmountKes, {
+    message: 'PAY_FIRST_VIOLATION: Paid amount is less than expected order total; order cannot be settled or routed to KDS.',
+    path: ['paidAmountKes'],
+  });
+export type VerifyPaymentSettlementInput = z.infer<typeof VerifyPaymentSettlementSchema>;
+
+export const AiConciergeToolNameEnum = z.enum([
+  'browse_menu',
+  'create_pay_first_stk_order',
+  'check_order_payment_status',
+  'reserve_vip_booth',
+  'lookup_guest_vip_tier',
+  'escalate_to_human_manager',
+]);
+export type AiConciergeToolName = z.infer<typeof AiConciergeToolNameEnum>;
+
+// ---------------------------------------------------------------------------
+// 6. Official Google Gemini API Skill Standards (gemini-api-dev)
+//    Strictly enforces @google/genai >= 3.5.0 Interactions & Decisions APIs
+//    and forbids deprecated gemini-1.5 / gemini-2.0 / gemini-2.5 models.
+// ---------------------------------------------------------------------------
+export const ApprovedGeminiModelEnum = z.enum([
+  'gemini-4-carbon',
+  'gemini-4-neon',
+  'gemini-4-argon',
+  'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-decision-1',
+  'gemini-3.5-transcribe',
+  'gemini-3.8-flash-tts',
+  'gemini-3.8-flash-lite-tts',
+  'gemini-nano-banana-2.1',
+  'gemini-3-pro-image',
+  'gemini-omni-1.2-flash',
+  'lyria-3.5',
+  'gemini-embedding-2',
+]);
+export type ApprovedGeminiModel = z.infer<typeof ApprovedGeminiModelEnum>;
+
+export const GEMINI_PRODUCT_MODEL_ROUTING = {
+  hospitality_os: {
+    conciergeChatAndTools: 'gemini-4-hydrogen',
+    guardrailAndIntentDecision: 'gemini-decision-1',
+    voiceNoteTranscription: 'gemini-3.5-transcribe',
+    vipVoiceReplyTts: 'gemini-3.8-flash-lite-tts',
+  },
+  kadi_loyalty: {
+    rewardTriggerClassifier: 'gemini-3.5-flash-lite',
+  },
+  marketing_os: {
+    strategyAndCopy: 'gemini-4-argon',
+    campaignVisuals: 'gemini-nano-banana-2.1',
+  },
+  media_studio: {
+    videoGeneration: 'gemini-omni-1.2-flash',
+    heroVisuals: 'gemini-3-pro-image',
+    voiceoverTts: 'gemini-3.8-flash-tts',
+    musicScore: 'lyria-3.5',
+  },
+} as const;
+
+export function assertApprovedGeminiModel(modelId: string): ApprovedGeminiModel {
+  if (/^gemini-(1\.0|1\.5|2\.0|2\.5)/i.test(modelId.trim())) {
+    throw new DomainError(
+      422,
+      'DEPRECATED_GEMINI_MODEL_FORBIDDEN',
+      `Model '${modelId}' is deprecated per Google gemini-api-dev standards. Use 'gemini-4-hydrogen' or an approved current Gemini 3.5+/4 model.`
+    );
+  }
+  const parsed = ApprovedGeminiModelEnum.safeParse(modelId.trim());
+  if (!parsed.success) {
+    throw new DomainError(422, 'UNAPPROVED_GEMINI_MODEL', `Model '${modelId}' is not in the approved 7Star Gemini catalog.`);
+  }
+  return parsed.data;
+}

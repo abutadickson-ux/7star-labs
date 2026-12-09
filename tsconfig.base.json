@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "WebWorker"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "baseUrl": ".",
+    "paths": {
+      "@7star/contracts": ["packages/contracts/src/index.ts"],
+      "@7star/vault": ["packages/vault/src/index.ts"],
+      "@7star/db": ["packages/db/src/index.ts"],
+      "@7star/auth": ["packages/auth/src/index.ts"],
+      "@7star/payments": ["packages/payments/src/index.ts"],
+      "@7star/whatsapp-ai": ["packages/whatsapp-ai/src/index.ts"]
+    }
+  }
+}
