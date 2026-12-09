@@ -10,6 +10,7 @@ export default defineConfig({
       '@7star/auth': resolve(__dirname, 'packages/auth/src/index.ts'),
       '@7star/payments': resolve(__dirname, 'packages/payments/src/index.ts'),
       '@7star/whatsapp-ai': resolve(__dirname, 'packages/whatsapp-ai/src/index.ts'),
+      '@7star/ui': resolve(__dirname, 'packages/ui/src/index.ts'),
     },
   },
   test: {

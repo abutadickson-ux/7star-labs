@@ -3,7 +3,7 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2022", "WebWorker"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
@@ -22,7 +22,8 @@
       "@7star/db": ["packages/db/src/index.ts"],
       "@7star/auth": ["packages/auth/src/index.ts"],
       "@7star/payments": ["packages/payments/src/index.ts"],
-      "@7star/whatsapp-ai": ["packages/whatsapp-ai/src/index.ts"]
+      "@7star/whatsapp-ai": ["packages/whatsapp-ai/src/index.ts"],
+      "@7star/ui": ["packages/ui/src/index.ts"]
     }
   }
 }

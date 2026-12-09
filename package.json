@@ -16,7 +16,8 @@
     "test:watch": "vitest",
     "build:edge": "esbuild apps/edge-gateway/src/index.ts --bundle --format=esm --target=es2022 --platform=neutral --conditions=workerd --outfile=dist/edge-gateway/worker.js --sourcemap",
     "build:core": "esbuild apps/core-api/src/index.ts --bundle --format=esm --target=node22 --platform=node --packages=external --outfile=dist/core-api/server.js --sourcemap",
-    "verify": "npm run security:scan && npm run typecheck && npm run test && npm run build:edge && npm run build:core"
+    "build:web": "node scripts/build-frontends.mjs",
+    "verify": "npm run security:scan && npm run typecheck && npm run test && npm run build:edge && npm run build:core && npm run build:web"
   },
   "dependencies": {
     "hono": "^4.7.4",
