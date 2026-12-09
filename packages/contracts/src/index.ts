@@ -272,6 +272,7 @@ export const VaultSecretKindEnum = z.enum([
   'paypal_client_secret',
   'paypal_webhook_id',
   'google_wallet_service_account_json',
+  'gemini_api_key',
 ]);
 export type VaultSecretKindContract = z.infer<typeof VaultSecretKindEnum>;
 
@@ -540,6 +541,53 @@ export const AiConciergeToolNameEnum = z.enum([
   'escalate_to_human_manager',
 ]);
 export type AiConciergeToolName = z.infer<typeof AiConciergeToolNameEnum>;
+
+// ---------------------------------------------------------------------------
+// 5B. Day 4 Zero-Trust WhatsApp Webhook, Human Takeover Inbox & VIP Broadcasts
+// ---------------------------------------------------------------------------
+export const HumanTakeoverToggleSchema = z.object({
+  pausedMinutes: z.number().int().min(0).max(1_440).default(120),
+  reason: z.string().trim().max(240).default('Manager takeover'),
+});
+export type HumanTakeoverToggleInput = z.infer<typeof HumanTakeoverToggleSchema>;
+
+export const SendHumanInboxReplySchema = z
+  .object({
+    text: z.string().trim().min(1).max(1_500).optional(),
+    templateName: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9_]{2,64}$/)
+      .optional(),
+    languageCode: z.string().trim().min(2).max(10).default('en'),
+    templateBodyParams: z.array(z.string().trim().max(160)).max(10).default([]),
+    pauseAiMinutes: z.number().int().min(0).max(1_440).default(60),
+  })
+  .refine((d) => Boolean(d.text) || Boolean(d.templateName), {
+    message: 'Provide either text (within 24h customer window) or an approved templateName.',
+  });
+export type SendHumanInboxReplyInput = z.infer<typeof SendHumanInboxReplySchema>;
+
+export const VipBroadcastSegmentEnum = z.enum([
+  'all_opted_in',
+  'gold_plus_vip',
+  'birthday_month',
+  'winback_21d',
+]);
+export type VipBroadcastSegment = z.infer<typeof VipBroadcastSegmentEnum>;
+
+export const CreateVipBroadcastCampaignSchema = z.object({
+  name: z.string().trim().min(3).max(120),
+  templateId: z.string().trim().min(4).max(64),
+  segment: VipBroadcastSegmentEnum,
+  birthdayMonthMm: z
+    .string()
+    .trim()
+    .regex(/^(0[1-9]|1[0-2])$/)
+    .optional(),
+  dryRun: z.boolean().default(false),
+});
+export type CreateVipBroadcastCampaignInput = z.infer<typeof CreateVipBroadcastCampaignSchema>;
 
 // ---------------------------------------------------------------------------
 // 6. Official Google Gemini API Skill Standards (gemini-api-dev)

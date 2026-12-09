@@ -8,7 +8,9 @@ import {
   CreatePayFirstOrderSchema,
   CreateReservationSchema,
   CreateVenueStaffSchema,
+  CreateVipBroadcastCampaignSchema,
   DomainError,
+  HumanTakeoverToggleSchema,
   InitiateHqInvoiceCheckoutSchema,
   InitiateOrderCheckoutSchema,
   IssueHqInvoiceSchema,
@@ -20,6 +22,7 @@ import {
   ProvisionProductTenantSchema,
   RefreshTokenRequestSchema,
   SealTenantCredentialSchema,
+  SendHumanInboxReplySchema,
   SettleHqInvoiceSchema,
   StationEnum,
   UpdateCatalogInventorySchema,
@@ -46,16 +49,26 @@ import {
   HqControlPlaneService,
   type HqControlPlaneConfig,
 } from './services/hqControlPlaneService.ts';
+import {
+  WhatsAppConciergeService,
+  type WhatsAppConciergeConfig,
+} from './services/whatsappConciergeService.ts';
+import {
+  EDGE_SIGNATURE_HEADER,
+  EDGE_TIMESTAMP_HEADER,
+} from '@7star/whatsapp-ai';
 
 export type { PlatformPaymentRailsConfig } from './services/paymentRailsConfig.ts';
 export type { HospitalityOpsConfig } from './services/hospitalityOpsService.ts';
 export type { HqControlPlaneConfig } from './services/hqControlPlaneService.ts';
+export type { WhatsAppConciergeConfig } from './services/whatsappConciergeService.ts';
 
 export interface CoreApiDependencies {
   readonly pool: DbPoolLike;
   readonly authConfig: AuthRuntimeConfig;
   readonly hqConfig: HqControlPlaneConfig;
   readonly hospitalityConfig?: HospitalityOpsConfig | undefined;
+  readonly whatsappConfig?: WhatsAppConciergeConfig | undefined;
 }
 
 type AppVariables = {
@@ -100,12 +113,23 @@ export function createCoreApiApp(deps?: CoreApiDependencies) {
         }
       )
     : null;
+  const whatsappService =
+    deps && hospitalityService
+      ? new WhatsAppConciergeService(
+          deps.pool,
+          hospitalityService,
+          deps.whatsappConfig ?? {
+            vault: deps.hqConfig.vault,
+            fetchImpl: deps.hqConfig.paymentRails?.fetchImpl,
+          }
+        )
+      : null;
 
   const requireDeps = () => {
-    if (!authService || !hqService || !hospitalityService) {
+    if (!authService || !hqService || !hospitalityService || !whatsappService) {
       throw new DomainError(503, 'DB_POOL_UNBOUND', 'Database pool is not bound in this runtime.');
     }
-    return { authService, hqService, hospitalityService };
+    return { authService, hqService, hospitalityService, whatsappService };
   };
 
   app.use('*', async (c, next) => {
@@ -185,9 +209,10 @@ export function createCoreApiApp(deps?: CoreApiDependencies) {
       ok: true,
       company: '7Star Labs',
       service: '7star-core-api',
-      version: '2.1.0-day3',
+      version: '2.2.0-day4',
       architecture: 'single-postgres-rls-typescript',
       paymentRails: ['daraja_mpesa', 'stripe_visa_card', 'paypal_orders_v2', 'visa_card_pdq', 'cash'],
+      aiConcierge: 'gemini-4-hydrogen+gemini-decision-1',
     });
   });
 
@@ -653,6 +678,109 @@ export function createCoreApiApp(deps?: CoreApiDependencies) {
       meta: c.get('auditMeta'),
     });
     return c.json({ ok: true, pass });
+  });
+
+  // -------------------------------------------------------------------------
+  // Day 4: Zero-Trust Meta WhatsApp v26 Webhook, Human Takeover Inbox & VIP Broadcasts
+  // -------------------------------------------------------------------------
+  app.get('/v1/webhooks/whatsapp', async (c) => {
+    const { whatsappService: wa } = requireDeps();
+    const challenge = await wa.verifyWebhookChallenge({
+      mode: c.req.query('hub.mode') ?? '',
+      verifyToken: c.req.query('hub.verify_token') ?? '',
+      challenge: c.req.query('hub.challenge') ?? '',
+      tenantIdHint: c.req.query('tenantId'),
+    });
+    return c.text(challenge, 200);
+  });
+
+  app.post('/v1/webhooks/whatsapp', async (c) => {
+    const { whatsappService: wa } = requireDeps();
+    const rawBody = await c.req.text();
+    const result = await wa.handleWebhookIngress({
+      rawBody,
+      metaSignatureHeader: c.req.header('x-hub-signature-256') ?? '',
+      edgeTimestampHeader: c.req.header(EDGE_TIMESTAMP_HEADER),
+      edgeSignatureHeader: c.req.header(EDGE_SIGNATURE_HEADER),
+      pathname: '/v1/webhooks/whatsapp',
+      meta: c.get('auditMeta'),
+    });
+    return c.json({ ok: true, ...result });
+  });
+
+  app.get('/v1/venues/:tenantId/inbox/threads', requireAuth, async (c) => {
+    const { whatsappService: wa } = requireDeps();
+    const threads = await wa.listInboxThreads(
+      c.get('session'),
+      c.req.param('tenantId') ?? ''
+    );
+    return c.json({ ok: true, threads });
+  });
+
+  app.get('/v1/venues/:tenantId/inbox/threads/:threadId/messages', requireAuth, async (c) => {
+    const { whatsappService: wa } = requireDeps();
+    const messages = await wa.getThreadMessages(
+      c.get('session'),
+      c.req.param('tenantId') ?? '',
+      c.req.param('threadId') ?? ''
+    );
+    return c.json({ ok: true, messages });
+  });
+
+  app.post('/v1/venues/:tenantId/inbox/threads/:threadId/takeover', requireAuth, async (c) => {
+    const { whatsappService: wa } = requireDeps();
+    const body = parseZodOrThrow(
+      HumanTakeoverToggleSchema,
+      await c.req.json().catch(() => null)
+    );
+    const takeover = await wa.toggleHumanTakeover({
+      session: c.get('session'),
+      rawTenantId: c.req.param('tenantId') ?? '',
+      threadId: c.req.param('threadId') ?? '',
+      input: body,
+      meta: c.get('auditMeta'),
+    });
+    return c.json({ ok: true, takeover });
+  });
+
+  app.post('/v1/venues/:tenantId/inbox/threads/:threadId/reply', requireAuth, async (c) => {
+    const { whatsappService: wa } = requireDeps();
+    const body = parseZodOrThrow(
+      SendHumanInboxReplySchema,
+      await c.req.json().catch(() => null)
+    );
+    const reply = await wa.sendHumanInboxReply({
+      session: c.get('session'),
+      rawTenantId: c.req.param('tenantId') ?? '',
+      threadId: c.req.param('threadId') ?? '',
+      input: body,
+      meta: c.get('auditMeta'),
+    });
+    return c.json({ ok: true, reply }, 201);
+  });
+
+  app.get('/v1/venues/:tenantId/whatsapp/templates', requireAuth, async (c) => {
+    const { whatsappService: wa } = requireDeps();
+    const templates = await wa.listTemplates(
+      c.get('session'),
+      c.req.param('tenantId') ?? ''
+    );
+    return c.json({ ok: true, templates });
+  });
+
+  app.post('/v1/venues/:tenantId/broadcasts', requireAuth, async (c) => {
+    const { whatsappService: wa } = requireDeps();
+    const body = parseZodOrThrow(
+      CreateVipBroadcastCampaignSchema,
+      await c.req.json().catch(() => null)
+    );
+    const broadcast = await wa.createAndSendVipBroadcast({
+      session: c.get('session'),
+      rawTenantId: c.req.param('tenantId') ?? '',
+      input: body,
+      meta: c.get('auditMeta'),
+    });
+    return c.json({ ok: true, broadcast }, body.dryRun ? 200 : 201);
   });
 
   return app;

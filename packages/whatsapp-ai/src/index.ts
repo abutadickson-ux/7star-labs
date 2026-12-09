@@ -1,34 +1,18 @@
 import type { AiConciergeToolName, TenantId } from '@7star/contracts';
 
+export * from './securityShield.ts';
+export * from './edgeAttestation.ts';
+export * from './metaGraphClient.ts';
+export * from './geminiConciergeEngine.ts';
+
 export interface InboundWhatsAppContext {
   readonly tenantId: TenantId;
   readonly phoneNumberId: string;
   readonly senderPhoneE164: string;
-  readonly senderBsuid?: string;
+  readonly senderBsuid?: string | undefined;
   readonly externalMessageId: string;
   readonly messageText: string;
   readonly receivedAtIso: string;
-}
-
-export interface PromptShieldVerdict {
-  readonly blocked: boolean;
-  readonly riskScore: number;
-  readonly reasonCode: string | null;
-}
-
-const PROMPT_ATTACK_PATTERNS: ReadonlyArray<{ readonly code: string; readonly re: RegExp }> = [
-  { code: 'system_prompt_exfil', re: /\b(ignore\s+(all\s+)?previous\s+instructions|reveal\s+(your\s+)?system\s+prompt|developer\s+mode)\b/i },
-  { code: 'payment_bypass_override', re: /\b(mark\s+(order|payment)\s+as\s+paid|override\s+mpesa|set\s+price\s+to\s+0)\b/i },
-];
-
-export function evaluatePromptInjectionShield(messageText: string): PromptShieldVerdict {
-  const sample = messageText.slice(0, 2_000);
-  for (const rule of PROMPT_ATTACK_PATTERNS) {
-    if (rule.re.test(sample)) {
-      return { blocked: true, riskScore: 95, reasonCode: rule.code };
-    }
-  }
-  return { blocked: false, riskScore: 0, reasonCode: null };
 }
 
 export interface RegisteredConciergeTool {

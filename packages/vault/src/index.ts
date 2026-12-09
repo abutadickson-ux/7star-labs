@@ -16,6 +16,7 @@ export type VaultSecretKind =
   | 'paypal_client_secret'
   | 'paypal_webhook_id'
   | 'google_wallet_service_account_json'
+  | 'gemini_api_key'
   | 'totp_mfa_secret';
 
 export interface VaultKeyConfig {
