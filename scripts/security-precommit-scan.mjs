@@ -17,7 +17,7 @@ const FORBIDDEN_FILENAMES = new Set(['.env', '.env.local', '.env.production', '.
 const FORBIDDEN_EXTENSIONS = new Set(['.key', '.pem', '.p12', '.pfx', '.dump', '.enc', '.sqlite', '.sqlite3', '.db']);
 
 const SECRET_PATTERNS = [
-  { id: 'PRIVATE_KEY_BLOCK', re: /-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/ },
+  { id: 'PRIVATE_KEY_BLOCK', re: /-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----[\r\n]+[A-Za-z0-9+/=\r\n]{40,}/ },
   { id: 'META_GRAPH_TOKEN', re: /\bEAA[A-Za-z0-9]{28,}\b/ },
   { id: 'GOOGLE_API_KEY', re: /\bAIza[0-9A-Za-z_-]{35}\b/ },
   { id: 'GITHUB_PAT', re: /\b(?:ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{50,})\b/ },
