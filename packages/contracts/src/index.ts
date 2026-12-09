@@ -266,7 +266,12 @@ export const VaultSecretKindEnum = z.enum([
   'daraja_consumer_key',
   'daraja_consumer_secret',
   'daraja_passkey',
+  'stripe_secret_key',
   'stripe_webhook_secret',
+  'paypal_client_id',
+  'paypal_client_secret',
+  'paypal_webhook_id',
+  'google_wallet_service_account_json',
 ]);
 export type VaultSecretKindContract = z.infer<typeof VaultSecretKindEnum>;
 
@@ -288,12 +293,39 @@ export type IssueHqInvoiceInput = z.infer<typeof IssueHqInvoiceSchema>;
 
 export const SettleHqInvoiceSchema = z.object({
   idempotencyKey: z.string().trim().min(8).max(96),
-  paymentMethod: z.enum(['mpesa_stk', 'mpesa_c2b', 'card', 'bank_transfer']),
+  paymentMethod: z.enum([
+    'mpesa_stk',
+    'mpesa_c2b',
+    'stripe_card',
+    'paypal_order',
+    'visa_card_pdq',
+    'card',
+    'bank_transfer',
+  ]),
   paidAmountKes: z.number().int().positive(),
+  currency: z.enum(['KES', 'USD', 'EUR', 'GBP']).default('KES'),
+  paidMinorUnits: z.number().int().positive().optional(),
+  cardBrand: z.string().trim().min(2).max(32).optional(),
+  cardLast4: z.string().trim().regex(/^\d{4}$/).optional(),
   providerReceipt: z.string().trim().min(4).max(64),
   providerResultCode: z.literal(0),
 });
 export type SettleHqInvoiceInput = z.infer<typeof SettleHqInvoiceSchema>;
+
+export const InitiateHqInvoiceCheckoutSchema = z.object({
+  paymentMethod: z.enum(['mpesa_stk', 'stripe_card', 'paypal_order']),
+  currency: z.enum(['KES', 'USD', 'EUR', 'GBP']).default('KES'),
+  customerPhone: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v ? normalizePhoneE164(v) : undefined)),
+  customerEmail: z.string().trim().email().max(160).optional(),
+  successReturnUrl: z.string().trim().url().max(400).optional(),
+  cancelReturnUrl: z.string().trim().url().max(400).optional(),
+  stripeMode: z.enum(['checkout_session', 'payment_intent']).default('checkout_session'),
+});
+export type InitiateHqInvoiceCheckoutInput = z.infer<typeof InitiateHqInvoiceCheckoutSchema>;
 
 // ---------------------------------------------------------------------------
 // 4B. Day 2 Authentication, TOTP 2FA & Self-Service Password Recovery Schemas
@@ -364,8 +396,105 @@ export type StaffRole = z.infer<typeof StaffRoleEnum>;
 export const StationEnum = z.enum(['kitchen', 'bar', 'dj']);
 export type StationType = z.infer<typeof StationEnum>;
 
-export const PaymentMethodEnum = z.enum(['mpesa_stk', 'mpesa_c2b', 'card_pdq', 'cash']);
+export const PaymentCurrencyEnum = z.enum(['KES', 'USD', 'EUR', 'GBP']);
+export type PaymentCurrency = z.infer<typeof PaymentCurrencyEnum>;
+
+export const PaymentProviderEnum = z.enum(['daraja', 'stripe', 'paypal', 'manual_pos']);
+export type PaymentProvider = z.infer<typeof PaymentProviderEnum>;
+
+export const PaymentMethodEnum = z.enum([
+  'mpesa_stk',
+  'mpesa_c2b',
+  'stripe_card',
+  'paypal_order',
+  'visa_card_pdq',
+  'card_pdq',
+  'cash',
+]);
 export type PaymentMethod = z.infer<typeof PaymentMethodEnum>;
+
+export const VenueStaffRoleEnum = z.enum([
+  'venue_owner',
+  'manager',
+  'cashier',
+  'bartender',
+  'kitchen',
+  'dj',
+  'host',
+]);
+export type VenueStaffRole = z.infer<typeof VenueStaffRoleEnum>;
+
+export const CreateVenueStaffSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9._-]{1,38}[a-z0-9]$/, 'Username must be 3-40 lowercase alphanumeric characters.'),
+  fullName: z.string().trim().min(2).max(100),
+  phone: z.string().trim().min(9).max(20).transform((v) => normalizePhoneE164(v)),
+  password: z.string().min(10).max(128),
+  role: VenueStaffRoleEnum,
+  stationScope: StationEnum.nullable().optional(),
+});
+export type CreateVenueStaffInput = z.infer<typeof CreateVenueStaffSchema>;
+
+export const UpsertCatalogItemSchema = z.object({
+  sku: z.string().trim().toUpperCase().min(2).max(40),
+  name: z.string().trim().min(2).max(120),
+  category: z.string().trim().min(2).max(60),
+  station: StationEnum,
+  priceKes: z.number().int().min(1).max(5_000_000),
+  stockQty: z.number().int().min(0).max(100_000).nullable().optional(),
+  available: z.boolean().default(true),
+});
+export type UpsertCatalogItemInput = z.infer<typeof UpsertCatalogItemSchema>;
+
+export const UpdateCatalogInventorySchema = z.object({
+  available: z.boolean().optional(),
+  stockQty: z.number().int().min(0).max(100_000).nullable().optional(),
+});
+export type UpdateCatalogInventoryInput = z.infer<typeof UpdateCatalogInventorySchema>;
+
+export const InitiateOrderCheckoutSchema = z.object({
+  paymentMethod: z.enum(['mpesa_stk', 'stripe_card', 'paypal_order']),
+  currency: PaymentCurrencyEnum.default('KES'),
+  customerPhone: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v ? normalizePhoneE164(v) : undefined)),
+  customerEmail: z.string().trim().email().max(160).optional(),
+  successReturnUrl: z.string().trim().url().max(400).optional(),
+  cancelReturnUrl: z.string().trim().url().max(400).optional(),
+  stripeMode: z.enum(['checkout_session', 'payment_intent']).default('checkout_session'),
+});
+export type InitiateOrderCheckoutInput = z.infer<typeof InitiateOrderCheckoutSchema>;
+
+export const CounterPosSettleOrderSchema = z.object({
+  idempotencyKey: z.string().trim().min(8).max(96),
+  paymentMethod: z.enum(['visa_card_pdq', 'cash', 'mpesa_c2b']),
+  paidAmountKes: z.number().int().positive(),
+  providerReceipt: z.string().trim().min(4).max(64),
+  cardBrand: z.enum(['visa', 'mastercard', 'amex', 'other']).optional(),
+  cardLast4: z.string().trim().regex(/^\d{4}$/).optional(),
+});
+export type CounterPosSettleOrderInput = z.infer<typeof CounterPosSettleOrderSchema>;
+
+export const AdvanceStationTicketSchema = z.object({
+  nextStatus: z.enum(['preparing', 'ready', 'dispatched']),
+  managerOverrideFifo: z.boolean().default(false),
+});
+export type AdvanceStationTicketInput = z.infer<typeof AdvanceStationTicketSchema>;
+
+export const CreateReservationSchema = z.object({
+  zoneId: z.string().trim().min(4).max(64),
+  guestName: z.string().trim().min(2).max(100),
+  guestPhone: z.string().trim().min(9).max(20).transform((v) => normalizePhoneE164(v)),
+  partySize: z.number().int().min(1).max(50),
+  reservationDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format.'),
+  timeSlot: z.string().trim().regex(/^\d{2}:\d{2}$/, 'Use HH:MM 24h time format.'),
+});
+export type CreateReservationInput = z.infer<typeof CreateReservationSchema>;
 
 export const CreateOrderLineSchema = z.object({
   catalogItemId: z.string().trim().min(3).max(64),

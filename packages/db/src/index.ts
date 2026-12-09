@@ -62,7 +62,9 @@ export async function withTenantTransaction<T>(
   try {
     await client.query('BEGIN');
     await client.query(
-      `SELECT set_config('app.tenant_id', $1, true), set_config('app.is_hq_admin', 'false', true)`,
+      `SELECT set_config('app.tenant_id', $1, true),
+              set_config('app.is_hq_admin', 'false', true),
+              set_config('role', 'sevenstar_tenant_app', true)`,
       [cleanTenant]
     );
     const result = await fn(client);

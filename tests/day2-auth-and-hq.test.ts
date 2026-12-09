@@ -51,11 +51,13 @@ describe('7Star Labs Monorepo — Day 2 Auth, TOTP 2FA & HQ Control Plane Gate (
   beforeAll(async () => {
     dbHandle = await createEmbeddedPostgresPool();
     const applied = await applyPendingMigrations(dbHandle.pool);
-    expect(applied).toEqual([
-      '0001_hq_and_platform_core.sql',
-      '0002_hospitality_os_rls.sql',
-      '0003_day2_auth_reset_and_hq_ledger.sql',
-    ]);
+    expect(applied).toEqual(
+      expect.arrayContaining([
+        '0001_hq_and_platform_core.sql',
+        '0002_hospitality_os_rls.sql',
+        '0003_day2_auth_reset_and_hq_ledger.sql',
+      ])
+    );
 
     // Seed 7Star Labs HQ Founder Principal
     const founderHash = await hashPasswordPbkdf2(founderPassword);

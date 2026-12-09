@@ -10,7 +10,12 @@ export type VaultSecretKind =
   | 'daraja_consumer_key'
   | 'daraja_consumer_secret'
   | 'daraja_passkey'
+  | 'stripe_secret_key'
   | 'stripe_webhook_secret'
+  | 'paypal_client_id'
+  | 'paypal_client_secret'
+  | 'paypal_webhook_id'
+  | 'google_wallet_service_account_json'
   | 'totp_mfa_secret';
 
 export interface VaultKeyConfig {

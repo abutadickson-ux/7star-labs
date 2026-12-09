@@ -6,7 +6,9 @@ import {
   PLAN_TIER_QUOTAS,
   PRODUCT_CATALOG,
   type CreateLeadDealInput,
+  type InitiateHqInvoiceCheckoutInput,
   type IssueHqInvoiceInput,
+  type PaymentCurrency,
   type PlanTier,
   type ProductSlug,
   type ProvisionProductTenantInput,
@@ -26,11 +28,40 @@ import {
   type RequestAuditMeta,
 } from '@7star/auth';
 import { withHqAdminTransaction, type DbPoolLike } from '@7star/db';
+import {
+  captureAndVerifyPayPalOrder,
+  createPayPalOrder,
+  createStripeCardCheckout,
+  extractStripeSettlementFromEvent,
+  initiateDarajaStkPush,
+  quoteMinorUnitsFromKes,
+  verifyStripeWebhookSignature,
+} from '@7star/payments';
 import { sealVaultSecret, type VaultKeyConfig } from '@7star/vault';
+import type { PlatformPaymentRailsConfig } from './paymentRailsConfig.ts';
 
 export interface HqControlPlaneConfig {
-  readonly platformBaseDomain?: string;
+  readonly platformBaseDomain?: string | undefined;
   readonly vault: VaultKeyConfig;
+  readonly paymentRails?: PlatformPaymentRailsConfig | undefined;
+}
+
+function mapHqPaymentMethodToProvider(
+  method: SettleHqInvoiceInput['paymentMethod']
+): 'daraja' | 'stripe' | 'paypal' | 'manual_pos' | 'bank' {
+  switch (method) {
+    case 'mpesa_stk':
+    case 'mpesa_c2b':
+      return 'daraja';
+    case 'stripe_card':
+      return 'stripe';
+    case 'paypal_order':
+      return 'paypal';
+    case 'bank_transfer':
+      return 'bank';
+    default:
+      return 'manual_pos';
+  }
 }
 
 export class HqControlPlaneService {
@@ -551,18 +582,28 @@ export class HqControlPlaneService {
       }
 
       const ledgerId = `hql_${randomHex(12)}`;
+      const provider = mapHqPaymentMethodToProvider(input.paymentMethod);
+      const currency: PaymentCurrency = input.currency ?? 'KES';
+      const paidMinorUnits = input.paidMinorUnits ?? input.paidAmountKes * 100;
+
       await tx.query(
         `INSERT INTO hq.payment_ledger (
-           id, client_id, invoice_id, idempotency_key, payment_method, amount_kes, provider_receipt
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+           id, client_id, invoice_id, idempotency_key, provider, payment_method,
+           currency, amount_kes, paid_minor_units, provider_receipt, card_brand, card_last4
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
         [
           ledgerId,
           inv.client_id,
           inv.id,
           input.idempotencyKey,
+          provider,
           input.paymentMethod,
+          currency,
           input.paidAmountKes,
+          paidMinorUnits,
           input.providerReceipt,
+          input.cardBrand ?? null,
+          input.cardLast4 ?? null,
         ]
       );
 
@@ -616,11 +657,478 @@ export class HqControlPlaneService {
         invoiceId: inv.id,
         invoiceNumber: inv.invoice_number,
         status: 'paid' as const,
+        provider,
+        paymentMethod: input.paymentMethod,
+        currency,
         paidAmountKes: input.paidAmountKes,
+        paidMinorUnits,
         providerReceipt: input.providerReceipt,
+        cardBrand: input.cardBrand ?? null,
+        cardLast4: input.cardLast4 ?? null,
         idempotentReplay: false,
       };
     });
+  }
+
+  /**
+   * 3-Phase Short-Transaction Multi-Rail HQ Invoice Checkout:
+   * Supports Safaricom M-Pesa Daraja STK, Stripe Visa/Mastercard (Checkout Session
+   * or embedded PaymentIntent), and PayPal Orders v2 without holding DB locks over HTTP.
+   */
+  public async initiateInvoiceCheckout(
+    session: AuthenticatedSession,
+    invoiceId: string,
+    input: InitiateHqInvoiceCheckoutInput,
+    meta: RequestAuditMeta
+  ) {
+    assertHqFounderAccess(session);
+    const rails = this.cfg.paymentRails;
+    const apiBase = (rails?.publicApiBaseUrl ?? `https://api.${this.baseDomain}`).replace(/\/+$/, '');
+    const appBase = (rails?.publicAppBaseUrl ?? `https://hq.${this.baseDomain}`).replace(/\/+$/, '');
+
+    // Phase A: Short DB transaction to validate pending invoice and compute server FX quote
+    const phaseA = await withHqAdminTransaction(this.pool, session.principalId, async (tx) => {
+      const invRes = await tx.query<{
+        id: string;
+        client_id: string;
+        invoice_number: string;
+        invoice_kind: string;
+        total_amount_kes: number;
+        status: string;
+        primary_contact_phone: string;
+        primary_contact_email: string | null;
+      }>(
+        `SELECT i.id, i.client_id, i.invoice_number, i.invoice_kind, i.total_amount_kes, i.status,
+                c.primary_contact_phone, c.primary_contact_email
+         FROM hq.invoices i
+         JOIN hq.clients c ON c.id = i.client_id
+         WHERE i.id = $1
+         LIMIT 1`,
+        [invoiceId]
+      );
+      const inv = invRes.rows[0];
+      if (!inv) {
+        throw new DomainError(404, 'INVOICE_NOT_FOUND', `HQ invoice '${invoiceId}' was not found.`);
+      }
+      if (inv.status !== 'pending') {
+        throw new DomainError(409, 'INVOICE_NOT_PAYABLE', `HQ invoice '${inv.invoice_number}' has status '${inv.status}'.`);
+      }
+      return inv;
+    });
+
+    const quote = quoteMinorUnitsFromKes(Number(phaseA.total_amount_kes), input.currency, {
+      forPayPal: input.paymentMethod === 'paypal_order',
+      ...(rails?.fxRates ? { fxRates: rails.fxRates } : {}),
+    });
+
+    const attemptId = `hqpay_${randomHex(12)}`;
+    let provider: 'daraja' | 'stripe' | 'paypal';
+    let providerCheckoutId: string;
+    let checkoutUrl: string | null = null;
+    let clientSecret: string | null = null;
+    const customerPhone = input.customerPhone ?? phaseA.primary_contact_phone;
+    const customerEmail = input.customerEmail ?? phaseA.primary_contact_email ?? undefined;
+
+    // Phase B: External Payment Gateway HTTP call OUTSIDE PostgreSQL transaction
+    if (input.paymentMethod === 'mpesa_stk') {
+      if (input.currency !== 'KES') {
+        throw new DomainError(422, 'MPESA_REQUIRES_KES', 'M-Pesa Daraja STK Push settles strictly in KES.');
+      }
+      if (!rails?.daraja) {
+        throw new DomainError(503, 'HQ_DARAJA_UNCONFIGURED', '7Star Labs HQ Daraja credentials are not configured.');
+      }
+      provider = 'daraja';
+      const stk = await initiateDarajaStkPush({
+        credentials: {
+          ...rails.daraja,
+          callbackUrl: `${apiBase}/v1/webhooks/daraja/hq`,
+        },
+        phoneE164: customerPhone,
+        amountKes: Number(phaseA.total_amount_kes),
+        accountReference: phaseA.invoice_number,
+        transactionDesc: `7Star ${phaseA.invoice_kind}`,
+        fetchImpl: rails.fetchImpl,
+      });
+      providerCheckoutId = stk.checkoutRequestId;
+    } else if (input.paymentMethod === 'stripe_card') {
+      if (!rails?.stripe?.secretKey) {
+        throw new DomainError(503, 'HQ_STRIPE_UNCONFIGURED', '7Star Labs HQ Stripe secret key is not configured.');
+      }
+      provider = 'stripe';
+      const created = await createStripeCardCheckout({
+        secretKey: rails.stripe.secretKey,
+        idempotencyKey: attemptId,
+        mode: input.stripeMode,
+        orderId: phaseA.id,
+        tenantId: 'hq_7star_labs',
+        productLabel: `7Star Labs Invoice ${phaseA.invoice_number}`,
+        currency: quote.currency,
+        expectedMinorUnits: quote.expectedMinorUnits,
+        customerEmail,
+        successUrl: input.successReturnUrl ?? `${appBase}/billing/success?invoice=${phaseA.id}`,
+        cancelUrl: input.cancelReturnUrl ?? `${appBase}/billing/cancel?invoice=${phaseA.id}`,
+        fetchImpl: rails.fetchImpl,
+      });
+      providerCheckoutId = created.providerCheckoutId;
+      checkoutUrl = created.checkoutUrl;
+      clientSecret = created.clientSecret;
+    } else {
+      if (!rails?.paypal) {
+        throw new DomainError(503, 'HQ_PAYPAL_UNCONFIGURED', '7Star Labs HQ PayPal credentials are not configured.');
+      }
+      provider = 'paypal';
+      const created = await createPayPalOrder({
+        credentials: rails.paypal,
+        idempotencyKey: attemptId,
+        orderId: phaseA.id,
+        tenantId: 'hq_7star_labs',
+        description: `7Star Labs Invoice ${phaseA.invoice_number}`,
+        currency: quote.currency,
+        expectedMinorUnits: quote.expectedMinorUnits,
+        returnUrl: input.successReturnUrl ?? `${appBase}/billing/paypal/return?invoice=${phaseA.id}`,
+        cancelUrl: input.cancelReturnUrl ?? `${appBase}/billing/paypal/cancel?invoice=${phaseA.id}`,
+        fetchImpl: rails.fetchImpl,
+      });
+      providerCheckoutId = created.paypalOrderId;
+      checkoutUrl = created.approveUrl;
+    }
+
+    // Phase C: Short DB transaction to record initiated HQ payment attempt
+    return withHqAdminTransaction(this.pool, session.principalId, async (tx) => {
+      await tx.query(
+        `INSERT INTO hq.payment_attempts (
+           id, client_id, invoice_id, provider, payment_method, currency,
+           expected_amount_kes, expected_minor_units, phone_e164,
+           provider_checkout_id, checkout_url, client_secret, status
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'initiated')`,
+        [
+          attemptId,
+          phaseA.client_id,
+          phaseA.id,
+          provider,
+          input.paymentMethod,
+          quote.currency,
+          Number(phaseA.total_amount_kes),
+          quote.expectedMinorUnits,
+          customerPhone ?? null,
+          providerCheckoutId,
+          checkoutUrl,
+          clientSecret,
+        ]
+      );
+
+      await recordAuditLog(tx, {
+        productSlug: null,
+        tenantId: null,
+        actorPrincipalId: session.principalId,
+        actorRole: session.role,
+        action: 'hq.invoice_checkout_initiated',
+        resourceType: 'invoice',
+        resourceId: phaseA.id,
+        meta,
+        details: {
+          attemptId,
+          provider,
+          paymentMethod: input.paymentMethod,
+          currency: quote.currency,
+          expectedMinorUnits: quote.expectedMinorUnits,
+          providerCheckoutId,
+        },
+      });
+
+      return {
+        attemptId,
+        invoiceId: phaseA.id,
+        invoiceNumber: phaseA.invoice_number,
+        provider,
+        paymentMethod: input.paymentMethod,
+        currency: quote.currency,
+        expectedAmountKes: Number(phaseA.total_amount_kes),
+        expectedMinorUnits: quote.expectedMinorUnits,
+        decimalAmount: quote.decimalValue,
+        providerCheckoutId,
+        checkoutUrl,
+        clientSecret,
+      };
+    });
+  }
+
+  public async handleHqStripeWebhook(
+    rawBody: string,
+    stripeSignatureHeader: string,
+    meta: RequestAuditMeta
+  ) {
+    const webhookSecret = this.cfg.paymentRails?.stripe?.webhookSecret;
+    if (!webhookSecret) {
+      throw new DomainError(503, 'HQ_STRIPE_WEBHOOK_UNCONFIGURED', 'HQ Stripe webhook secret is not configured.');
+    }
+
+    await verifyStripeWebhookSignature({
+      rawBody,
+      stripeSignatureHeader,
+      webhookSecret,
+    });
+
+    const extracted = extractStripeSettlementFromEvent(rawBody);
+    if (!extracted.actionable) {
+      return { processed: false as const, reason: extracted.reason };
+    }
+
+    return this.finalizeHqGatewayAttempt({
+      provider: 'stripe',
+      paymentMethod: 'stripe_card',
+      eventId: extracted.eventId,
+      eventType: extracted.eventType,
+      providerCheckoutId: extracted.providerCheckoutId,
+      fallbackInvoiceId: extracted.orderId,
+      providerReceipt: extracted.providerReceipt,
+      currency: extracted.currency,
+      paidMinorUnits: extracted.paidMinorUnits,
+      cardBrand: extracted.cardBrand,
+      cardLast4: extracted.cardLast4,
+      meta,
+    });
+  }
+
+  public async captureHqPayPalInvoice(
+    session: AuthenticatedSession,
+    paypalOrderId: string,
+    idempotencyKey: string,
+    meta: RequestAuditMeta
+  ) {
+    assertHqFounderAccess(session);
+    const paypalCreds = this.cfg.paymentRails?.paypal;
+    if (!paypalCreds) {
+      throw new DomainError(503, 'HQ_PAYPAL_UNCONFIGURED', '7Star Labs HQ PayPal credentials are not configured.');
+    }
+
+    const captured = await captureAndVerifyPayPalOrder({
+      credentials: paypalCreds,
+      paypalOrderId,
+      idempotencyKey,
+      fetchImpl: this.cfg.paymentRails?.fetchImpl,
+    });
+
+    return this.finalizeHqGatewayAttempt({
+      provider: 'paypal',
+      paymentMethod: 'paypal_order',
+      eventId: captured.captureId,
+      eventType: 'paypal.order.captured',
+      providerCheckoutId: captured.paypalOrderId,
+      fallbackInvoiceId: captured.orderId,
+      providerReceipt: captured.captureId,
+      currency: captured.currency,
+      paidMinorUnits: captured.paidMinorUnits,
+      cardBrand: captured.cardBrand,
+      cardLast4: captured.cardLast4,
+      meta,
+    });
+  }
+
+  private async finalizeHqGatewayAttempt(params: {
+    provider: 'stripe' | 'paypal';
+    paymentMethod: 'stripe_card' | 'paypal_order';
+    eventId: string;
+    eventType: string;
+    providerCheckoutId: string;
+    fallbackInvoiceId: string | null;
+    providerReceipt: string;
+    currency: PaymentCurrency;
+    paidMinorUnits: number;
+    cardBrand: string | null;
+    cardLast4: string | null;
+    meta: RequestAuditMeta;
+  }) {
+    const systemActor = ('hq_gateway_' + params.provider) as AuthenticatedSession['principalId'];
+
+    const outcome = await withHqAdminTransaction(this.pool, systemActor, async (tx) => {
+      const seenEvt = await tx.query<{ event_id: string }>(
+        `SELECT event_id FROM platform.processed_webhook_events WHERE provider = $1 AND event_id = $2 LIMIT 1`,
+        [params.provider, params.eventId]
+      );
+      if (seenEvt.rows[0]) {
+        return { kind: 'replay' as const };
+      }
+
+      const attRes = await tx.query<{
+        id: string;
+        client_id: string;
+        invoice_id: string;
+        currency: PaymentCurrency;
+        expected_amount_kes: number;
+        expected_minor_units: string;
+        status: string;
+      }>(
+        `SELECT id, client_id, invoice_id, currency, expected_amount_kes, expected_minor_units::text, status
+         FROM hq.payment_attempts
+         WHERE provider_checkout_id = $1
+            OR ($2::text IS NOT NULL AND invoice_id = $2 AND provider = $3)
+         ORDER BY created_at DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [params.providerCheckoutId, params.fallbackInvoiceId, params.provider]
+      );
+      const attempt = attRes.rows[0];
+      if (!attempt) {
+        throw new DomainError(404, 'HQ_PAYMENT_ATTEMPT_NOT_FOUND', 'Matching HQ payment attempt was not found.');
+      }
+
+      const expectedMinor = Number(attempt.expected_minor_units);
+      if (params.currency !== attempt.currency || params.paidMinorUnits < expectedMinor) {
+        await tx.query(
+          `UPDATE hq.payment_attempts
+           SET status = 'underpaid_rejected',
+               paid_minor_units = $1,
+               provider_event_id = $2,
+               updated_at = NOW()
+           WHERE id = $3`,
+          [params.paidMinorUnits, params.eventId, attempt.id]
+        );
+        return {
+          kind: 'underpaid' as const,
+          expectedCurrency: attempt.currency,
+          expectedMinor,
+        };
+      }
+
+      const invRes = await tx.query<{
+        id: string;
+        client_id: string;
+        subscription_id: string | null;
+        invoice_number: string;
+        invoice_kind: string;
+        total_amount_kes: number;
+        status: string;
+      }>(
+        `SELECT id, client_id, subscription_id, invoice_number, invoice_kind, total_amount_kes, status
+         FROM hq.invoices
+         WHERE id = $1
+         FOR UPDATE`,
+        [attempt.invoice_id]
+      );
+      const inv = invRes.rows[0]!;
+
+      await tx.query(
+        `INSERT INTO platform.processed_webhook_events (provider, event_id, tenant_id, object_id, event_type)
+         VALUES ($1, $2, NULL, $3, $4)
+         ON CONFLICT (provider, event_id) DO NOTHING`,
+        [params.provider, params.eventId, params.providerCheckoutId, params.eventType]
+      );
+
+      if (inv.status === 'paid') {
+        return {
+          kind: 'already_paid' as const,
+          invoiceId: inv.id,
+          invoiceNumber: inv.invoice_number,
+        };
+      }
+
+      await tx.query(
+        `UPDATE hq.payment_attempts
+         SET status = 'settled',
+             paid_minor_units = $1,
+             provider_receipt = $2,
+             provider_event_id = $3,
+             card_brand = $4,
+             card_last4 = $5,
+             updated_at = NOW()
+         WHERE id = $6`,
+        [params.paidMinorUnits, params.providerReceipt, params.eventId, params.cardBrand, params.cardLast4, attempt.id]
+      );
+
+      const ledgerId = `hql_${randomHex(12)}`;
+      await tx.query(
+        `INSERT INTO hq.payment_ledger (
+           id, client_id, invoice_id, idempotency_key, provider, payment_method,
+           currency, amount_kes, paid_minor_units, provider_receipt, card_brand, card_last4
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+        [
+          ledgerId,
+          inv.client_id,
+          inv.id,
+          `hq_evt_${params.provider}_${params.eventId}`,
+          params.provider,
+          params.paymentMethod,
+          params.currency,
+          Number(inv.total_amount_kes),
+          params.paidMinorUnits,
+          params.providerReceipt,
+          params.cardBrand,
+          params.cardLast4,
+        ]
+      );
+
+      await tx.query(
+        `UPDATE hq.invoices
+         SET status = 'paid',
+             paid_amount_kes = total_amount_kes,
+             provider_receipt = $1,
+             paid_at = NOW()
+         WHERE id = $2`,
+        [params.providerReceipt, inv.id]
+      );
+
+      await tx.query(
+        `UPDATE hq.clients
+         SET status = 'active', updated_at = NOW()
+         WHERE id = $1 AND status IN ('onboarding', 'past_due')`,
+        [inv.client_id]
+      );
+
+      if (inv.subscription_id) {
+        await tx.query(
+          `UPDATE hq.subscriptions
+           SET billing_status = 'active',
+               current_period_start = CASE WHEN $2 = 'monthly_retainer' THEN NOW() ELSE current_period_start END,
+               current_period_end = CASE WHEN $2 = 'monthly_retainer' THEN NOW() + INTERVAL '30 days' ELSE current_period_end END,
+               updated_at = NOW()
+           WHERE id = $1`,
+          [inv.subscription_id, inv.invoice_kind]
+        );
+      }
+
+      await recordAuditLog(tx, {
+        productSlug: null,
+        tenantId: null,
+        actorPrincipalId: null,
+        actorRole: 'founder_super_admin',
+        action: 'hq.invoice_settled_gateway_pay_first',
+        resourceType: 'invoice',
+        resourceId: inv.id,
+        meta: params.meta,
+        details: {
+          provider: params.provider,
+          paymentMethod: params.paymentMethod,
+          currency: params.currency,
+          paidMinorUnits: params.paidMinorUnits,
+          providerReceipt: params.providerReceipt,
+          cardBrand: params.cardBrand,
+          cardLast4: params.cardLast4,
+        },
+      });
+
+      return {
+        kind: 'settled' as const,
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoice_number,
+        paidAmountKes: Number(inv.total_amount_kes),
+        paidMinorUnits: params.paidMinorUnits,
+        currency: params.currency,
+        providerReceipt: params.providerReceipt,
+      };
+    });
+
+    if (outcome.kind === 'underpaid') {
+      throw new DomainError(
+        422,
+        'PAY_FIRST_HQ_INVOICE_UNDERPAID',
+        `Gateway payment (${params.currency} ${params.paidMinorUnits}) is less than required ${outcome.expectedCurrency} ${outcome.expectedMinor}.`
+      );
+    }
+    if (outcome.kind === 'replay' || outcome.kind === 'already_paid') {
+      return { processed: true as const, idempotentReplay: true as const };
+    }
+    return { processed: true as const, idempotentReplay: false as const, ...outcome };
   }
 
   public async updateTenantQuotaGovernance(
