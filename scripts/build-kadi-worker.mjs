@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const VENDOR = join(ROOT, 'apps/kadi-loyalty/vendor');
@@ -15,7 +15,9 @@ const OUT_DIR = join(ROOT, 'dist/kadi-worker');
 async function main() {
   mkdirSync(OUT_DIR, { recursive: true });
 
-  const qrcodeJs = readFileSync(join(VENDOR, 'qrcode.js'), 'utf8');
+  const rawQr = readFileSync(join(VENDOR, 'qrcode.js'), 'utf8');
+  const minQr = (await transform(rawQr, { loader: 'js', minify: true })).code;
+  const qrcodeJs = minQr;
   const privacyHtml = readFileSync(join(VENDOR, 'privacy.html'), 'utf8');
   const termsHtml = readFileSync(join(VENDOR, 'terms.html'), 'utf8');
   const iconSvg = readFileSync(join(VENDOR, 'icon.svg'), 'utf8');
