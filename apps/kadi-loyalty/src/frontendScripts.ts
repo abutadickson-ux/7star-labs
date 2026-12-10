@@ -205,7 +205,7 @@ $("#demoPills").addEventListener("click", (e) => {
 drawDemo("stamp");`;
 
 export const KADI_DASHBOARD_JS = `(() => {
-  let programs = [], cur = null, tab = "overview", draft = null;
+  let programs = [], cur = null, tab = "overview", draft = null, authed = false;
   const DEFAULTS = {
     name: "", tagline: "", c1: "#214660", c2: "#e275a0", fg: "#faf5ed", kind: "stamp", currency: "£",
     stamp_goal: 10, stamp_min_spend: 0, spend_per_point: 10, point_goal: 100, silver_at: 500, gold_at: 1500,
@@ -224,10 +224,78 @@ export const KADI_DASHBOARD_JS = `(() => {
     auto_stamp_enabled: true, auto_stamp_cooldown_min: 30, require_phone_on_join: true
   };
 
+  function renderAuthGate() {
+    authed = false;
+    draft = { ...DEFAULTS, name: "Shoreditch Roast", tagline: "Specialty Coffee & Bakery" };
+    renderPreview();
+    $("#who").textContent = "Guest mode";
+    $("#logout").textContent = "Sign in below";
+    $("#logout").onclick = () => { const el = $("#dEmail"); if (el) el.focus(); };
+    let authMode = "login";
+    $("#content").innerHTML =
+      '<div class="card-box">' +
+        '<span class="badge-pill" style="margin-bottom:10px">Merchant Studio · 14-Day Free Trial</span>' +
+        '<h2>Sign in or launch your digital loyalty card</h2>' +
+        '<p class="muted">Log in to manage your existing loyalty cards, Auto-Stamp table QRs, and Tap-to-Review inbox — or start a new 14-day trial in 15 seconds.</p>' +
+        '<div class="seg" style="grid-template-columns:1fr 1fr;margin:14px 0 8px">' +
+          '<button type="button" id="dTabLogin" class="on">Log in to existing account</button>' +
+          '<button type="button" id="dTabSignup">Create new business account</button>' +
+        '</div>' +
+        '<form id="dAuthF" autocomplete="on">' +
+          '<label for="dEmail">Business Email</label>' +
+          '<input id="dEmail" type="email" autocomplete="email" placeholder="you@yourbusiness.com" required>' +
+          '<label for="dPass">Password (8+ characters)</label>' +
+          '<input id="dPass" type="password" minlength="8" autocomplete="current-password" required>' +
+          '<div class="err" id="dErr" role="alert"></div>' +
+          '<button class="btn brand" style="width:100%;margin-top:6px" id="dBtn">Open Merchant Studio</button>' +
+        '</form>' +
+        '<div id="dKeyBox" hidden style="margin-top:14px"></div>' +
+      '</div>';
+
+    const syncMode = (m) => {
+      authMode = m;
+      $("#dTabLogin").classList.toggle("on", m === "login");
+      $("#dTabSignup").classList.toggle("on", m === "signup");
+      $("#dBtn").textContent = m === "login" ? "Open Merchant Studio" : "Create Account & Launch Studio";
+      $("#dPass").autocomplete = m === "login" ? "current-password" : "new-password";
+      $("#dErr").textContent = "";
+    };
+    $("#dTabLogin").onclick = () => syncMode("login");
+    $("#dTabSignup").onclick = () => syncMode("signup");
+    $("#dAuthF").onsubmit = async (e) => {
+      e.preventDefault();
+      $("#dBtn").disabled = true;
+      $("#dErr").textContent = "";
+      try {
+        const r = await api("/api/auth/" + authMode, { method: "POST", body: { email: $("#dEmail").value, password: $("#dPass").value } });
+        if (r.recoveryKey) {
+          $("#dAuthF").hidden = true;
+          const kb = $("#dKeyBox");
+          kb.hidden = false;
+          kb.innerHTML =
+            "<h3>Save your emergency recovery key</h3>" +
+            '<p class="muted">Save this recovery key now — it resets your password instantly without waiting on email links.</p>' +
+            '<div class="card-box" style="text-align:center;font:700 18px ui-monospace,Consolas,monospace;background:#FFF8E7">' + esc(r.recoveryKey) + "</div>" +
+            '<button type="button" class="btn brand" id="dContinue" style="width:100%;margin-top:12px">Continue to Merchant Studio →</button>';
+          $("#dContinue").onclick = () => init();
+        } else {
+          await init();
+        }
+      } catch (err) {
+        $("#dErr").textContent = err.message;
+        $("#dBtn").disabled = false;
+      }
+    };
+  }
+
   async function init() {
-    try { $("#who").textContent = (await api("/api/me")).email; }
-    catch (e) {
-      if (e.status === 401) { location.href = "/"; return; }
+    try {
+      $("#who").textContent = (await api("/api/me")).email;
+      authed = true;
+      $("#logout").textContent = "Log out";
+      $("#logout").onclick = async () => { await api("/api/auth/logout", { method: "POST" }); renderAuthGate(); };
+    } catch (e) {
+      if (e.status === 401) { renderAuthGate(); return; }
       $("#content").innerHTML = '<div class="netbar">📡 Offline. Reconnect to manage programmes.</div>';
       addEventListener("online", () => location.reload());
       return;
@@ -252,10 +320,14 @@ export const KADI_DASHBOARD_JS = `(() => {
     render();
   }
 
-  $("#logout").onclick = async () => { await api("/api/auth/logout", { method: "POST" }); location.href = "/"; };
   $("#tabs").onclick = (e) => {
     const b = e.target.closest("button[data-t]");
     if (!b) return;
+    if (!authed) {
+      toast("Sign in below first to manage your loyalty cards", true);
+      const el = $("#dEmail"); if (el) el.focus();
+      return;
+    }
     if (!cur && b.dataset.t !== "settings" && b.dataset.t !== "account") return toast("Create your first loyalty card first", true);
     tab = b.dataset.t; render();
   };
@@ -574,7 +646,7 @@ export const KADI_DASHBOARD_JS = `(() => {
       '<div class="card-box" style="margin-top:14px"><h3>3. PIN-Locked Staff Scanner Terminal (Backup &amp; Reward Redemption)</h3><p class="muted">Open on any iPad, Android tablet, or barista phone at the till to redeem unlocked free rewards or stamp cash guests offline.</p>' +
         '<div class="linkbox"><input readonly aria-label="Staff scanner URL" value="' + esc(staff) + '" id="sl"><button type="button" class="btn" data-copy="sl">Copy</button></div>' +
         '<a class="btn" style="margin-top:10px" target="_blank" href="/staff/' + esc(cur.slug) + '">Open Staff Scanner</a></div>' +
-      '<div class="card-box" style="margin-top:14px"><h3>4. Automatic Payment Webhook (M-Pesa Daraja C2B / Stripe / Hospitality POS)</h3><p class="muted">Connect your payment gateway or 7Star Hospitality OS to auto-tick stamps by matching the guest\'s registered phone number or 8-char card code (HMAC-SHA256 header <code>x-kadi-webhook-signature</code>).</p>' +
+      '<div class="card-box" style="margin-top:14px"><h3>4. Automatic Payment Webhook (M-Pesa Daraja C2B / Stripe / Hospitality POS)</h3><p class="muted">Connect your payment gateway or 7Star Hospitality OS to auto-tick stamps by matching the guest&#39;s registered phone number or 8-char card code (HMAC-SHA256 header <code>x-kadi-webhook-signature</code>).</p>' +
         '<div class="linkbox"><input readonly aria-label="Auto-stamp webhook URL" value="' + esc(autoHook) + '" id="whl"><button type="button" class="btn" data-copy="whl">Copy</button></div></div>';
     const tblIn = $("#tblQrIn");
     tblIn.oninput = () => {

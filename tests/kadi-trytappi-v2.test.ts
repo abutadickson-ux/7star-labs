@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import {
   createKadiWorkerHandler,
@@ -87,6 +88,25 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       if ((r.headers.get('content-type') ?? '').includes('text/html')) {
         expect(r.headers.get('content-security-policy')).toContain("script-src 'self'");
       }
+    }
+
+    // Parse-check EVERY served browser JS bundle via node:vm so client-side SyntaxErrors can NEVER ship
+    for (const jsRoute of [
+      '/qrcode.js',
+      '/lib.js',
+      '/index.js',
+      '/dashboard.js',
+      '/join.js',
+      '/cardpage.js',
+      '/review.js',
+      '/staff.js',
+      '/poster.js',
+      '/sw.js',
+    ]) {
+      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=23`), env);
+      expect(jsRes.status, `Expected 200 on ${jsRoute}`).toBe(200);
+      const jsSource = await jsRes.text();
+      expect(() => new vm.Script(jsSource, { filename: jsRoute }), `SyntaxError in ${jsRoute}`).not.toThrow();
     }
 
     // Merchant 14-day trial self-signup

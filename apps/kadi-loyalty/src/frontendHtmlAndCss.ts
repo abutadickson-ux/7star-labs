@@ -236,11 +236,11 @@ export const KADI_DASHBOARD_HTML = `<!DOCTYPE html>
     <button type="button" data-t="account">Account</button>
   </div>
   <div class="dash">
-    <div id="content"></div>
+    <div id="content"><div class="card-box"><p class="muted" style="margin:0">Loading Merchant Studio…</p></div></div>
     <aside><div style="position:sticky;top:16px"><p class="muted" style="margin-top:0;font-weight:600">Live preview of your customer's pass</p><div id="preview"></div></div></aside>
   </div>
 </div>
-<script src="/qrcode.js"></script><script src="/lib.js"></script><script src="/dashboard.js"></script>
+<script src="/qrcode.js?v=23"></script><script src="/lib.js?v=23"></script><script src="/dashboard.js?v=23"></script>
 </body></html>`;
 
 export const KADI_JOIN_HTML = `<!DOCTYPE html>
@@ -439,7 +439,7 @@ export const KADI_POSTER_HTML = `<!DOCTYPE html>
 <script src="/qrcode.js"></script><script src="/lib.js"></script><script src="/poster.js"></script>
 </body></html>`;
 
-export const KADI_SW_JS = `const CACHE = "kadi-trytappi-v2.2-editorial-linen";
+export const KADI_SW_JS = `const CACHE = "kadi-trytappi-v2.3-studio-fix";
 const SHELL = [
   "/", "/dashboard", "/card", "/join", "/review", "/staff", "/poster", "/privacy", "/terms",
   "/style.css", "/lib.js", "/qrcode.js", "/index.js", "/dashboard.js", "/cardpage.js", "/join.js", "/review.js", "/staff.js", "/poster.js",
