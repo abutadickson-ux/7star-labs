@@ -17,7 +17,7 @@ export function renderMediaStudioPortalDocument(options?: { readonly apiOrigin?:
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${meta.displayName} — 7Star Labs Command Console</title>
-  <style>${buildSevenStarCriticalCss('#F59E0B')}</style>
+  <style>${buildSevenStarCriticalCss('#F4B860')}</style>
 </head>
 <body data-api-origin="${apiOrigin}">
   <a href="#main-content" class="skip-link">Skip to main content</a>

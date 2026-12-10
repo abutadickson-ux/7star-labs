@@ -17,7 +17,7 @@ export function renderMarketingOsPortalDocument(options?: { readonly apiOrigin?:
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${meta.displayName} — 7Star Labs Command Console</title>
-  <style>${buildSevenStarCriticalCss('#38BDF8')}</style>
+  <style>${buildSevenStarCriticalCss('#F28FB2')}</style>
 </head>
 <body data-api-origin="${apiOrigin}">
   <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -25,7 +25,7 @@ export function renderMarketingOsPortalDocument(options?: { readonly apiOrigin?:
     <header class="topbar" role="banner">
       <div class="brand-badge">
         <span>7STAR MARKETING OS</span>
-        <span class="pill pill-emerald">META TEMPLATES &amp; VIP RETENTION</span>
+        <span class="pill pill-rose">META TEMPLATES &amp; VIP RETENTION</span>
       </div>
       <div class="nav-tabs" role="navigation" aria-label="7Star Labs Suite">
         <a class="btn btn-secondary" href="https://hq.7starlabs.com/">7Star HQ</a>

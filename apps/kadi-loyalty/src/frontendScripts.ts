@@ -184,7 +184,7 @@ $("#resetForm").onsubmit = async (e) => {
 api("/api/me").then(() => { $("#navLogin").textContent = "Open Studio →"; $("#navLogin").href = "/dashboard"; $("#navLogin").onclick = null; }).catch(() => {});
 
 const DEMOS = {
-  stamp: { p: { name: "Shoreditch Roast", tagline: "Specialty Coffee & Bakery", c1: "#1f2e28", c2: "#f4a823", fg: "#fff8eb", kind: "stamp", stamp_goal: 8, stamp_min_spend: 0, currency: "£", reward: "Free Flat White + Croissant" }, c: { name: "Amelia Clarke", code: "ROAST842", stamps: 6, points: 0, lifetime_points: 0, rewards_available: 0 } },
+  stamp: { p: { name: "Shoreditch Roast", tagline: "Specialty Coffee & Bakery", c1: "#214660", c2: "#e275a0", fg: "#faf5ed", kind: "stamp", stamp_goal: 8, stamp_min_spend: 0, currency: "£", reward: "Free Flat White + Croissant" }, c: { name: "Amelia Clarke", code: "ROAST842", stamps: 6, points: 0, lifetime_points: 0, rewards_available: 0 } },
   points: { p: { name: "Mayfair Bistro", tagline: "All-Day Dining", c1: "#2a1829", c2: "#f59e0b", fg: "#ffffff", kind: "points", point_goal: 150, spend_per_point: 1, currency: "£", reward: "£15 Dining Voucher" }, c: { name: "Oliver Grant", code: "BIST4419", stamps: 0, points: 110, lifetime_points: 110, rewards_available: 0 } },
   tier: { p: { name: "Velvet Cocktail Club", tagline: "Members & Late Lounge", c1: "#0f172a", c2: "#eab308", fg: "#f8fafc", kind: "tier", spend_per_point: 1, silver_at: 250, gold_at: 750, currency: "£", reward: "Priority Table & Complimentary Signature Serve" }, c: { name: "Sophie Patel", code: "VELV9921", stamps: 0, points: 410, lifetime_points: 820, rewards_available: 1 } },
   prepaid: { p: { name: "Camden Espresso Bar", tagline: "Prepaid Coffee Wallet", c1: "#3b2314", c2: "#34d399", fg: "#ffffff", kind: "prepaid", prepaid_topup_price: 25, prepaid_bonus_pct: 15, currency: "£", reward: "+15% Bonus Coffee Credit on Every Top-Up" }, c: { name: "Liam Davies", code: "PREP5530", prepaid_balance: 28, rewards_available: 0 } },
@@ -207,7 +207,7 @@ drawDemo("stamp");`;
 export const KADI_DASHBOARD_JS = `(() => {
   let programs = [], cur = null, tab = "overview", draft = null;
   const DEFAULTS = {
-    name: "", tagline: "", c1: "#1f2e28", c2: "#f4a823", fg: "#ffffff", kind: "stamp", currency: "£",
+    name: "", tagline: "", c1: "#214660", c2: "#e275a0", fg: "#faf5ed", kind: "stamp", currency: "£",
     stamp_goal: 10, stamp_min_spend: 0, spend_per_point: 10, point_goal: 100, silver_at: 500, gold_at: 1500,
     reward: "Free artisan coffee", welcome_stamps: 1,
     prepaid_topup_price: 20, prepaid_bonus_pct: 10,

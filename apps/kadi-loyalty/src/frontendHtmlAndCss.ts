@@ -3,30 +3,31 @@
  * Zero inline event handlers (`onclick=`), strict CSP (`script-src 'self'`), full offline PWA support.
  */
 
-export const KADI_STYLE_CSS = `:root{--ink:#161816;--mute:#5f5b53;--line:#e2dcd2;--bg:#f6f3ee;--brand:#0f766e;--brand-dark:#0b5852;--gold:#f4a823;--danger:#b42318;--ok:#067647}
+export const KADI_STYLE_CSS = `:root{--ink:#122636;--mute:#455B6D;--line:#DDD1BE;--linen:#ECE1D0;--bg:#F5EFE6;--brand:#214660;--brand-dark:#153147;--rose:#C83E76;--rose-soft:#FCEEF4;--gold:#E5A93C;--danger:#BE123C;--ok:#1E8E5A}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
-body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.48}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background-color:var(--bg);background-image:radial-gradient(ellipse 70% 42% at 14% -4%,rgba(217,91,143,.12),transparent 62%),radial-gradient(ellipse 52% 38% at 88% 10%,rgba(33,70,96,.10),transparent 60%);color:var(--ink);line-height:1.5}
 a{color:var(--brand)}
-h1,h2,h3{line-height:1.15;margin:0 0 .5em}
+h1,h2,h3{line-height:1.15;margin:0 0 .5em;color:var(--ink)}
 .wrap{max-width:1160px;margin:0 auto;padding:0 20px}
 .nav{display:flex;align-items:center;justify-content:space-between;padding:18px 0;gap:12px;flex-wrap:wrap}
 .logo{font-weight:900;font-size:23px;letter-spacing:-.03em;text-decoration:none;color:var(--ink);display:inline-flex;align-items:center;gap:8px}
-.logo span{color:var(--brand)}
-.badge-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:700;background:#e6f4f1;color:var(--brand);border:1px solid #bce3dc}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 18px;border-radius:11px;border:1px solid var(--line);background:#fff;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;color:var(--ink);transition:transform .12s,background .12s}
-.btn:hover{background:#faf8f5}
-.btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
-.btn.primary:hover{background:#292c29}
-.btn.brand{background:var(--brand);color:#fff;border-color:var(--brand)}
-.btn.brand:hover{background:var(--brand-dark)}
+.logo span{color:var(--rose)}
+.badge-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:700;background:var(--rose-soft);color:#A6295C;border:1px solid #F3C4D8}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 18px;border-radius:11px;border:1px solid var(--line);background:#FFFDF9;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;color:var(--ink);transition:transform .12s,background .12s,border-color .12s}
+.btn:hover{background:var(--linen);border-color:rgba(33,70,96,.32)}
+.btn.primary{background:var(--brand);color:#FFFDF9;border-color:var(--brand)}
+.btn.primary:hover{background:var(--brand-dark)}
+.btn.brand{background:linear-gradient(135deg,#214660 0%,#163348 58%,#C83E76 140%);color:#FFFDF9;border-color:var(--brand);box-shadow:0 10px 24px rgba(33,70,96,.20)}
+.btn.brand:hover{filter:brightness(1.06)}
 .btn.small{padding:7px 12px;font-size:13px;border-radius:8px}
 .btn:disabled{opacity:.5;cursor:default}
-input,select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff;color:var(--ink)}
+input,select,textarea{width:100%;padding:10px 12px;border:1px solid rgba(33,70,96,.24);border-radius:10px;font:inherit;background:#FFFFFF;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--rose);box-shadow:0 0 0 3px rgba(200,62,118,.14)}
 input[type=color]{padding:2px;height:42px}
-label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
-.card-box{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 2px 10px rgba(22,24,22,.03)}
+label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px;color:var(--brand)}
+.card-box{background:#FFFDF9;border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:0 12px 32px rgba(18,38,54,.06)}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
 .muted{color:var(--mute);font-size:14px}
@@ -35,15 +36,15 @@ label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
 .hero h1{font-size:clamp(32px,4.8vw,52px);letter-spacing:-.035em}
 .hero p.lead{font-size:18px;color:var(--mute);max-width:540px}
 .demo-pills{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:14px}
-.demo-pills button{padding:6px 11px;border-radius:99px;border:1px solid var(--line);background:#fff;font:600 12px system-ui,sans-serif;cursor:pointer;color:var(--mute)}
-.demo-pills button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.demo-pills button{padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:#FFFDF9;font:600 12px system-ui,sans-serif;cursor:pointer;color:var(--mute)}
+.demo-pills button.on{background:var(--brand);color:#FFFDF9;border-color:var(--brand)}
 .features{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:16px;padding-bottom:46px}
 .features .card-box h3{font-size:17px}
-.compare-strip{background:#161816;color:#fff;border-radius:22px;padding:28px;margin-bottom:48px}
-.compare-strip h2{color:#fff;font-size:24px}
+.compare-strip{background:linear-gradient(155deg,#17354B 0%,#0C1C2B 100%);color:#FAF6F0;border-radius:22px;padding:28px;margin-bottom:48px;box-shadow:0 22px 52px rgba(18,38,54,.20)}
+.compare-strip h2{color:#FAF6F0;font-size:24px}
 .compare-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-top:18px}
-.compare-item{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:16px}
-.compare-item b{display:block;color:#5eead4;margin-bottom:4px}
+.compare-item{background:rgba(255,253,249,.07);border:1px solid rgba(236,225,208,.16);border-radius:14px;padding:16px}
+.compare-item b{display:block;color:#F28FB2;margin-bottom:4px}
 @media(max-width:860px){.hero{grid-template-columns:1fr}.row,.row3{grid-template-columns:1fr}}
 footer{padding:30px 0;color:var(--mute);font-size:13px;text-align:center;border-top:1px solid var(--line)}
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;opacity:0;pointer-events:none;transition:.2s;z-index:50;max-width:90vw;font-weight:600}
@@ -84,15 +85,15 @@ footer{padding:30px 0;color:var(--mute);font-size:13px;text-align:center;border-
 .dash{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:22px;padding-bottom:50px}
 @media(max-width:960px){.dash{grid-template-columns:1fr}}
 .tabs{display:flex;gap:6px;margin:10px 0 16px;flex-wrap:wrap}
-.tabs button{padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:#fff;font:inherit;font-weight:600;cursor:pointer;font-size:13.5px}
-.tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tabs button{padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:#FFFDF9;font:inherit;font-weight:600;cursor:pointer;font-size:13.5px;color:var(--ink)}
+.tabs button.on{background:var(--brand);color:#FFFDF9;border-color:var(--brand)}
 .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
-.stat{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px}.stat b{display:block;font-size:24px}.stat span{font-size:12px;color:var(--mute)}
-table{width:100%;border-collapse:collapse;font-size:13.5px}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}th{font-size:11.5px;color:var(--mute);text-transform:uppercase;letter-spacing:.05em}
+.stat{background:#FFFDF9;border:1px solid var(--line);border-radius:14px;padding:14px}.stat b{display:block;font-size:24px;color:var(--brand)}.stat span{font-size:12px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:13.5px}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}th{font-size:11.5px;color:var(--brand);text-transform:uppercase;letter-spacing:.05em}
 .table-wrap{overflow-x:auto}
 .seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:6px}
-.seg button{padding:10px 8px;border:1px solid var(--line);background:#fff;border-radius:10px;cursor:pointer;font:600 13px system-ui,sans-serif}
-.seg button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.seg button{padding:10px 8px;border:1px solid var(--line);background:#FFFDF9;border-radius:10px;cursor:pointer;font:600 13px system-ui,sans-serif;color:var(--ink)}
+.seg button.on{background:var(--brand);color:#FFFDF9;border-color:var(--brand)}
 .linkbox{display:flex;gap:6px}.linkbox input{font-size:13px}
 .spark{display:flex;align-items:flex-end;gap:4px;height:70px;margin-top:6px}.spark div{flex:1;background:var(--brand);border-radius:4px 4px 0 0;min-height:3px}
 
@@ -129,7 +130,7 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
 <title>Kadi by 7Star Labs — Digital Wallet Loyalty Cards &amp; Tap-to-Review for Hospitality &amp; Retail</title>
 <meta name="description" content="No-app digital loyalty cards for Apple Wallet &amp; Google Wallet, lock-screen geofence push notifications, 0%-commission prepaid passes, and Tap-to-Review stands.">
 <link rel="stylesheet" href="/style.css">
-<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head>
 <body>
 <div class="wrap">
@@ -219,7 +220,7 @@ export const KADI_DASHBOARD_HTML = `<!DOCTYPE html>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Merchant Studio · Kadi Loyalty &amp; Reviews</title><meta name="robots" content="noindex">
 <link rel="stylesheet" href="/style.css">
-<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head><body>
 <div class="wrap">
   <nav class="nav"><a class="logo" href="/">Kadi<span>.</span> <span class="badge-pill">Merchant Studio</span></a>
@@ -281,7 +282,7 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>My Digital Wallet Card</title><meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#0f766e" id="theme">
+<meta name="theme-color" content="#214660" id="theme">
 <link rel="stylesheet" href="/style.css">
 </head><body>
 <div class="center"><div class="panel">
@@ -438,7 +439,7 @@ export const KADI_POSTER_HTML = `<!DOCTYPE html>
 <script src="/qrcode.js"></script><script src="/lib.js"></script><script src="/poster.js"></script>
 </body></html>`;
 
-export const KADI_SW_JS = `const CACHE = "kadi-trytappi-v2.1-autostamp";
+export const KADI_SW_JS = `const CACHE = "kadi-trytappi-v2.2-editorial-linen";
 const SHELL = [
   "/", "/dashboard", "/card", "/join", "/review", "/staff", "/poster", "/privacy", "/terms",
   "/style.css", "/lib.js", "/qrcode.js", "/index.js", "/dashboard.js", "/cardpage.js", "/join.js", "/review.js", "/staff.js", "/poster.js",

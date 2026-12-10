@@ -4,7 +4,7 @@ import {
   type ProductDefinition,
 } from '@7star/contracts';
 import {
-  buildSevenStarCriticalCss,
+  buildEditorialLinenCriticalCss,
   joinSafeHtml,
   renderToHtmlString,
   safeHtml,
@@ -71,7 +71,7 @@ export function renderHqFlagshipDocument(props?: HqSiteRenderProps): string {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="7Star Labs — Enterprise Multi-Product AI, Pay-First Financial Guardrails, and Autonomous Operations Platforms." />
   <title>7Star Labs — Enterprise AI &amp; Pay-First Operations Platforms</title>
-  <style>${buildSevenStarCriticalCss()}</style>
+  <style>${buildEditorialLinenCriticalCss()}</style>
 </head>
 <body data-api-origin="${props?.apiOrigin ?? 'https://api.7starlabs.com'}">
   <a href="#main-content" class="skip-link">Skip to main content</a>
