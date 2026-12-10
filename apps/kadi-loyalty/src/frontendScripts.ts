@@ -223,7 +223,7 @@ drawDemo("stamp");
 const KADI_PLANS = {
   monthly: {
     duka: { price: "KSh 1,500 <small>/ month</small>", sub: "14-Day Free Trial · Pay via M-Pesa or KES Card" },
-    biashara: { price: "KSh 4,500 <small>/ month</small>", sub: "~30% Less Than Tappi Growth · Zero FX Fees" },
+    biashara: { price: "KSh 4,500 <small>/ month</small>", sub: "All 7 Card Formats + M-Pesa Auto-Stamp · 0% Commission" },
     enterprise: { price: "KSh 9,500 <small>/ month</small>", sub: "Extra branches +KSh 1,200/mo · Dedicated Nairobi Desk" }
   },
   annual: {
@@ -491,7 +491,7 @@ export const KADI_DASHBOARD_JS = `(() => {
     const f = (id, label, type = "text", extra = "") => '<label for="' + id + '">' + label + '</label><input id="' + id + '" type="' + type + '" value="' + esc(d[id] ?? "") + '" ' + extra + ">";
     $("#content").innerHTML = '<form id="sf" class="card-box">' +
       "<h3>" + (creating ? "Create your digital wallet card" : "Card Design, 7 Formats & 0%-Commission Payments") + "</h3>" +
-      "<label>Choose 1 of 7 TryTappi-grade formats</label>" +
+      "<label>Choose 1 of 7 Kadi Digital Wallet Formats</label>" +
       '<div class="seg" id="kindSeg">' +
         '<button type="button" data-k="stamp">Stamps</button>' +
         '<button type="button" data-k="points">Points</button>' +

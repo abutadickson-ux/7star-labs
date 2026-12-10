@@ -104,7 +104,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       '/poster.js',
       '/sw.js',
     ]) {
-      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=26`), env);
+      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=27`), env);
       expect(jsRes.status, `Expected 200 on ${jsRoute}`).toBe(200);
       const jsSource = await jsRes.text();
       expect(() => new vm.Script(jsSource, { filename: jsRoute }), `SyntaxError in ${jsRoute}`).not.toThrow();
@@ -114,15 +114,16 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     }
 
     // Verify both Merchant Studio (/dashboard.js) and Staff PWA (/staff) emit valid [0-9]{4,8} PIN patterns
-    const dashJs = await (await worker.fetch(new Request(`${ORIGIN}/dashboard.js?v=26`), env)).text();
+    const dashJs = await (await worker.fetch(new Request(`${ORIGIN}/dashboard.js?v=27`), env)).text();
     const staffHtml = await (await worker.fetch(new Request(`${ORIGIN}/staff`), env)).text();
     const landingHtml = await (await worker.fetch(new Request(`${ORIGIN}/`), env)).text();
     expect(dashJs).toContain('pattern="[0-9]{4,8}"');
+    expect(dashJs.toLowerCase()).not.toContain('tappi');
     expect(staffHtml).toContain('pattern="[0-9]{4,8}"');
     expect(landingHtml).toContain('KSh 1,500');
     expect(landingHtml).toContain('KSh 4,500');
     expect(landingHtml).toContain('KSh 9,500');
-    expect(landingHtml).toContain('Tappi');
+    expect(landingHtml.toLowerCase()).not.toContain('tappi');
     expect(landingHtml).not.toContain('£');
     expect(landingHtml).not.toContain('$');
     const html5PinRegex = new RegExp('^(?:[0-9]{4,8})$');
