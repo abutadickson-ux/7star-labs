@@ -200,6 +200,21 @@ export const KadiStaffActSchema = z.object({
   force: z.coerce.boolean().optional(),
 });
 
+/**
+ * Staff PWA Single-Scan ("Scans Once") Reward Redemption Contract:
+ * Accepts either an opaque Staff-Only signed token (`KADI-RWD1:<code8>:<nonce>:<sig16>`)
+ * OR a zero-camera 6-character Single-Use Claim Token (`claimCode`) shown only when a reward is unlocked.
+ */
+export const KadiStaffRedeemOnceSchema = z
+  .object({
+    tokenOrCode: z.string().trim().min(6, 'Scan a reward token or enter the 6-character claim code').max(140),
+    clientId: z
+      .string()
+      .trim()
+      .regex(/^[\w-]{8,48}$/)
+      .optional(),
+  });
+
 export const KadiTapReviewSubmitSchema = z.object({
   rating: z.coerce.number().int().min(1).max(5),
   guestName: z.string().trim().min(1, 'Enter your name').max(60),

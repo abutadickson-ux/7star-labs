@@ -13,6 +13,7 @@ import {
   KadiResolveReviewSchema,
   KadiSendPushCampaignSchema,
   KadiStaffActSchema,
+  KadiStaffRedeemOnceSchema,
   KadiTableCheckinSchema,
   KadiTapReviewSubmitSchema,
   KadiVerifyCheckoutWebhookSchema,
@@ -282,6 +283,7 @@ interface CustomerRow {
   phone_norm?: string;
   active_table?: string;
   last_auto_stamp_at?: number;
+  reward_nonce?: string;
 }
 
 const getIter = (env: KadiWorkerEnv): number =>
@@ -397,7 +399,10 @@ export function serializePublicProgram(p: ProgramRow) {
   };
 }
 
-export function serializePublicCustomer(c: CustomerRow) {
+export function serializePublicCustomer(
+  c: CustomerRow,
+  rewardTokens?: { singleUseQr: string | null; singleUseClaimCode: string | null }
+) {
   const activeMembership = (c.membership_until ?? 0) > nowSec();
   return {
     name: c.name,
@@ -413,7 +418,50 @@ export function serializePublicCustomer(c: CustomerRow) {
     membership_until: c.membership_until ?? 0,
     membership_active: activeMembership,
     active_table: c.active_table ?? '',
+    single_use_qr: rewardTokens?.singleUseQr ?? null,
+    single_use_claim_code: rewardTokens?.singleUseClaimCode ?? null,
   };
+}
+
+async function deriveSingleUseRewardSecrets(
+  p: ProgramRow,
+  c: { id: number; code: string },
+  nonce: string
+): Promise<{ sig16: string; claim6: string; qrPayload: string }> {
+  const signingKey = `${p.staff_pin_hash}:${p.staff_pin_salt}:${p.id}`;
+  const macHex = await hmacSha256Hex(signingKey, `KADI-RWD1:${c.id}:${c.code}:${nonce}`);
+  const sig16 = macHex.slice(0, 16).toUpperCase();
+  let claim6 = '';
+  for (let i = 0; i < 6; i++) {
+    const byte = Number.parseInt(macHex.slice(16 + i * 2, 18 + i * 2), 16);
+    claim6 += ALPHABET[byte % ALPHABET.length]!;
+  }
+  return {
+    sig16,
+    claim6,
+    qrPayload: `KADI-RWD1:${c.code}:${nonce}:${sig16}`,
+  };
+}
+
+async function serializeCustomerWithSingleUseReward(
+  env: KadiWorkerEnv,
+  p: ProgramRow,
+  c: CustomerRow
+) {
+  if (c.rewards_available < 1) {
+    return serializePublicCustomer(c, { singleUseQr: null, singleUseClaimCode: null });
+  }
+  let nonce = (c.reward_nonce ?? '').trim();
+  if (nonce.length < 10) {
+    nonce = randomCode(14);
+    await env.DB.prepare('UPDATE customers SET reward_nonce=? WHERE id=?').bind(nonce, c.id).run();
+    c = { ...c, reward_nonce: nonce };
+  }
+  const derived = await deriveSingleUseRewardSecrets(p, c, nonce);
+  return serializePublicCustomer(c, {
+    singleUseQr: derived.qrPayload,
+    singleUseClaimCode: `${derived.claim6.slice(0, 3)}-${derived.claim6.slice(3)}`,
+  });
 }
 
 const tierOf = (p: ProgramRow, lifetime: number): 'Bronze' | 'Silver' | 'Gold' =>
@@ -1359,6 +1407,7 @@ export async function handleKadiApiRequest(
     const mid = await requireMerchant(env, req);
     const p = await ownedProgram(env, mid, Number(match[1]));
     const cid = Number(match[2]);
+    await env.DB.prepare('DELETE FROM used_reward_nonces WHERE customer_id=? AND program_id=?').bind(cid, p.id).run();
     await env.DB.prepare('DELETE FROM push_subscriptions WHERE customer_id=? AND program_id=?').bind(cid, p.id).run();
     await env.DB.prepare('DELETE FROM payment_checkouts WHERE customer_id=? AND program_id=?').bind(cid, p.id).run();
     await env.DB.prepare('DELETE FROM transactions WHERE customer_id=? AND program_id=?').bind(cid, p.id).run();
@@ -1761,6 +1810,7 @@ export async function handleKadiApiRequest(
       .bind(match[1])
       .first<{ id: number }>();
     if (!c) throw new KadiHttpError(404, 'Card not found');
+    await env.DB.prepare('DELETE FROM used_reward_nonces WHERE customer_id=?').bind(c.id).run();
     await env.DB.prepare('DELETE FROM push_subscriptions WHERE customer_id=?').bind(c.id).run();
     await env.DB.prepare('DELETE FROM payment_checkouts WHERE customer_id=?').bind(c.id).run();
     await env.DB.prepare('DELETE FROM transactions WHERE customer_id=?').bind(c.id).run();
@@ -1800,12 +1850,14 @@ export async function handleKadiApiRequest(
       googleWalletSaveUrl = signed.saveUrl;
     }
 
+    const cardCustomer = await serializeCustomerWithSingleUseReward(env, p, c);
     return jsonResp({
       ok: true,
       googleWalletSaveUrl,
       applePassDescriptorUrl: `/api/card/${c.token}/apple-pass`,
       pwaInstallSupported: true,
-      qrValue: `KADI:${c.code}`,
+      qrValue: cardCustomer.single_use_qr,
+      singleUseClaimCode: cardCustomer.single_use_claim_code,
     });
   }
 
@@ -1831,9 +1883,12 @@ export async function handleKadiApiRequest(
       labelColor: p.c2,
       barcode: {
         format: 'PKBarcodeFormatQR',
-        message: `KADI:${c.code}`,
+        message:
+          c.rewards_available > 0 && c.reward_nonce
+            ? (await deriveSingleUseRewardSecrets(p, c, c.reward_nonce)).qrPayload
+            : `KADI-PASS:${c.code.slice(0, 4)}`,
         messageEncoding: 'iso-8859-1',
-        altText: c.code,
+        altText: c.rewards_available > 0 ? 'STAFF-ONLY SINGLE-SCAN REWARD' : 'AUTO-STAMP ACTIVE',
       },
       storeCard: {
         headerFields: [{ key: 'tier', label: 'STATUS', value: tierOf(p, c.lifetime_points) }],
@@ -2026,9 +2081,10 @@ export async function handleKadiApiRequest(
       .bind(c.id)
       .all();
 
+    const cardCustomer = await serializeCustomerWithSingleUseReward(env, p, c);
     return jsonResp({
       program: serializePublicProgram(p),
-      customer: serializePublicCustomer(c),
+      customer: cardCustomer,
       tier: tierOf(p, c.lifetime_points),
       pendingCheckouts: pendingCheckouts.results,
     });
@@ -2069,6 +2125,233 @@ export async function handleKadiApiRequest(
     return jsonResp({ program: serializePublicProgram(p) });
   }
 
+  if (path === '/api/staff/redemptions' && method === 'GET') {
+    const pid = await requireStaff(env, req);
+    const p = await env.DB.prepare('SELECT * FROM programs WHERE id=?').bind(pid).first<ProgramRow>();
+    if (!p) throw new KadiHttpError(404, 'Programme not found');
+    const { results } = await env.DB.prepare(
+      `SELECT t.id, t.created_at, t.undone, c.name, c.code, c.rewards_available, c.rewards_redeemed
+       FROM transactions t
+       JOIN customers c ON c.id = t.customer_id
+       WHERE t.program_id = ? AND t.type = 'redeem'
+       ORDER BY t.id DESC LIMIT 15`
+    )
+      .bind(pid)
+      .all();
+    return jsonResp({ ok: true, rewardTitle: p.reward, redemptions: results });
+  }
+
+  // Staff PWA One-Scan ("Scans Once") Single-Use Reward Redemption (Blocks Generic Cameras & Screenshot Replay)
+  if (path === '/api/staff/redeem-once' && method === 'POST') {
+    const pid = await requireStaff(env, req);
+    const p = await env.DB.prepare('SELECT * FROM programs WHERE id=?').bind(pid).first<ProgramRow>();
+    if (!p) throw new KadiHttpError(404, 'Programme not found');
+    const input = parseZod(KadiStaffRedeemOnceSchema, await readBoundedJson(req));
+    const t = nowSec();
+
+    if (input.clientId) {
+      const dup = await env.DB.prepare('SELECT id, customer_id FROM transactions WHERE program_id=? AND client_id=?')
+        .bind(pid, input.clientId)
+        .first<{ id: number; customer_id: number }>();
+      if (dup) {
+        const existingCust = await env.DB.prepare('SELECT * FROM customers WHERE id=?')
+          .bind(dup.customer_id)
+          .first<CustomerRow>();
+        return jsonResp({
+          ok: true,
+          duplicate: true,
+          singleScanVerified: true,
+          rewardTitle: p.reward,
+          message: 'Reward already recorded from offline sync',
+          customer: existingCust ? await serializeCustomerWithSingleUseReward(env, p, existingCust) : null,
+        });
+      }
+    }
+
+    const raw = input.tokenOrCode.trim();
+    let matchedCustomer: CustomerRow | null = null;
+    let verifiedNonce = '';
+    let verifiedClaim6 = '';
+
+    if (/^KADI-RWD1:/i.test(raw)) {
+      const parts = raw.split(':');
+      if (parts.length !== 4) {
+        throw new KadiHttpError(400, 'Malformed Staff-Only reward token');
+      }
+      const codePart = (parts[1] ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const givenNonce = (parts[2] ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const givenSig = (parts[3] ?? '').toUpperCase().replace(/[^A-F0-9]/g, '');
+      if (codePart.length !== 8 || givenNonce.length < 10 || givenSig.length !== 16) {
+        throw new KadiHttpError(400, 'Invalid Staff-Only reward token format');
+      }
+
+      const cust = await env.DB.prepare('SELECT * FROM customers WHERE program_id=? AND code=?')
+        .bind(pid, codePart)
+        .first<CustomerRow>();
+      if (!cust) {
+        throw new KadiHttpError(404, 'Reward token belongs to another venue or unknown card');
+      }
+
+      // 1. Check cryptographically first so forged random strings return 401
+      const expectedForGiven = await deriveSingleUseRewardSecrets(p, cust, givenNonce);
+      if (!safeEqual(givenSig.toLowerCase(), expectedForGiven.sig16.toLowerCase())) {
+        throw new KadiHttpError(401, 'Forged or invalid reward token signature');
+      }
+
+      // 2. Check immutable burned-nonce ledger ("Scans Once" anti-replay guard)
+      const givenNonceHash = await sha256Hex(`${pid}:${cust.id}:${givenNonce}`);
+      const alreadyUsed = await env.DB.prepare(
+        'SELECT redeemed_at FROM used_reward_nonces WHERE nonce_hash=?'
+      )
+        .bind(givenNonceHash)
+        .first<{ redeemed_at: number }>();
+      if (alreadyUsed) {
+        throw new KadiHttpError(
+          409,
+          '⛔ ALREADY SCANNED & REDEEMED — This single-use reward QR was already used once and cannot be scanned again.'
+        );
+      }
+
+      if (cust.rewards_available < 1) {
+        throw new KadiHttpError(409, 'No unlocked reward available on this card');
+      }
+
+      // Ensure active nonce matches
+      let activeNonce = (cust.reward_nonce ?? '').trim();
+      if (activeNonce.length < 10) {
+        throw new KadiHttpError(409, '⛔ EXPIRED REWARD QR — Ask guest to refresh their live card');
+      }
+      if (!safeEqual(givenNonce, activeNonce)) {
+        throw new KadiHttpError(
+          409,
+          '⛔ EXPIRED OR ALREADY USED QR — This single-use reward token has already rotated.'
+        );
+      }
+
+      matchedCustomer = cust;
+      verifiedNonce = activeNonce;
+      verifiedClaim6 = expectedForGiven.claim6;
+    } else {
+      // Zero-Camera 6-Character Single-Use Claim Code
+      const cleanClaim = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (cleanClaim.length !== 6) {
+        throw new KadiHttpError(
+          400,
+          'Static QR codes cannot redeem rewards — scan the live Staff-Only Single-Use Reward QR or enter the 6-character One-Time Claim Code'
+        );
+      }
+
+      const claimHash = await sha256Hex(`${pid}:claim:${cleanClaim}`);
+      const alreadyClaimed = await env.DB.prepare(
+        'SELECT redeemed_at FROM used_reward_nonces WHERE program_id=? AND claim_code_hash=?'
+      )
+        .bind(pid, claimHash)
+        .first<{ redeemed_at: number }>();
+      if (alreadyClaimed) {
+        throw new KadiHttpError(
+          409,
+          '⛔ ALREADY REDEEMED — This 6-character single-use reward code was already used once and is permanently expired.'
+        );
+      }
+
+      const { results: eligible } = await env.DB.prepare(
+        'SELECT * FROM customers WHERE program_id=? AND rewards_available > 0'
+      )
+        .bind(pid)
+        .all<CustomerRow>();
+
+      for (const cand of eligible) {
+        let candNonce = (cand.reward_nonce ?? '').trim();
+        if (candNonce.length < 10) {
+          candNonce = randomCode(14);
+          await env.DB.prepare('UPDATE customers SET reward_nonce=? WHERE id=?')
+            .bind(candNonce, cand.id)
+            .run();
+        }
+        const derived = await deriveSingleUseRewardSecrets(p, cand, candNonce);
+        if (safeEqual(cleanClaim, derived.claim6)) {
+          matchedCustomer = { ...cand, reward_nonce: candNonce };
+          verifiedNonce = candNonce;
+          verifiedClaim6 = derived.claim6;
+          break;
+        }
+      }
+
+      if (!matchedCustomer) {
+        throw new KadiHttpError(404, 'Invalid or expired 6-character single-use reward code');
+      }
+    }
+
+    const c = matchedCustomer;
+    const nonceHash = await sha256Hex(`${pid}:${c.id}:${verifiedNonce}`);
+    const claimHash = await sha256Hex(`${pid}:claim:${verifiedClaim6}`);
+
+    try {
+      await env.DB.prepare(
+        'INSERT INTO used_reward_nonces(program_id,customer_id,nonce_hash,claim_code_hash,redeemed_at) VALUES(?,?,?,?,?)'
+      )
+        .bind(pid, c.id, nonceHash, claimHash, t)
+        .run();
+    } catch (err) {
+      if (String(err).includes('UNIQUE')) {
+        throw new KadiHttpError(
+          409,
+          '⛔ ALREADY SCANNED & REDEEMED — Single-use reward token was already used.'
+        );
+      }
+      throw err;
+    }
+
+    const snap = [
+      c.stamps,
+      c.points,
+      c.lifetime_points,
+      c.rewards_available,
+      c.rewards_redeemed,
+      c.visits,
+      c.last_visit,
+      c.prepaid_balance ?? 0,
+      c.pass_remaining ?? 0,
+      c.membership_until ?? 0,
+    ] as const;
+
+    const remainingAfter = c.rewards_available - 1;
+    const rotatedNonce = remainingAfter > 0 ? randomCode(14) : '';
+
+    await env.DB.prepare(
+      `UPDATE customers
+       SET rewards_available = rewards_available - 1,
+           rewards_redeemed = rewards_redeemed + 1,
+           reward_nonce = ?,
+           visits = CASE WHEN ? = 'coupon' THEN visits + 1 ELSE visits END,
+           last_visit = CASE WHEN ? = 'coupon' THEN ? ELSE last_visit END
+       WHERE id = ?`
+    )
+      .bind(rotatedNonce, p.kind, p.kind, t, c.id)
+      .run();
+
+    await env.DB.prepare(
+      `INSERT INTO transactions(program_id,customer_id,type,amount,prev_stamps,prev_points,prev_lifetime,prev_rewards,prev_redeemed,prev_visits,prev_last_visit,prev_prepaid,prev_pass,prev_membership_until,created_at,client_id)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    )
+      .bind(pid, c.id, 'redeem', 1, ...snap, t, input.clientId ?? null)
+      .run();
+
+    const fresh = await env.DB.prepare('SELECT * FROM customers WHERE id=?').bind(c.id).first<CustomerRow>();
+    if (!fresh) throw new KadiHttpError(404, 'Customer missing');
+
+    return jsonResp({
+      ok: true,
+      singleScanVerified: true,
+      burnedOnce: true,
+      rewardTitle: p.reward,
+      redeemedAt: t,
+      message: `✓ Single-Use Reward Redeemed for ${fresh.name}: ${p.reward}`,
+      customer: await serializeCustomerWithSingleUseReward(env, p, fresh),
+      tier: tierOf(p, fresh.lifetime_points),
+    });
+  }
+
   if (path === '/api/staff/lookup' && method === 'GET') {
     const pid = await requireStaff(env, req);
     const p = await env.DB.prepare('SELECT * FROM programs WHERE id=?').bind(pid).first<ProgramRow>();
@@ -2079,9 +2362,10 @@ export async function handleKadiApiRequest(
     )
       .bind(c.id)
       .all();
+    const cardCustomer = await serializeCustomerWithSingleUseReward(env, p, c);
     return jsonResp({
       program: serializePublicProgram(p),
-      customer: serializePublicCustomer(c),
+      customer: cardCustomer,
       tier: tierOf(p, c.lifetime_points),
       pendingCheckouts: pendingCheckouts.results,
     });
@@ -2219,10 +2503,11 @@ export async function handleKadiApiRequest(
       msg = `Active VIP member checked in (${p.reward})`;
     } else if (input.action === 'redeem') {
       if (c.rewards_available < 1) throw new KadiHttpError(400, 'No reward available to redeem');
+      const nextNonce = c.rewards_available - 1 > 0 ? randomCode(14) : '';
       await env.DB.prepare(
-        'UPDATE customers SET rewards_available=rewards_available-1, rewards_redeemed=rewards_redeemed+1, visits=CASE WHEN ?=\'coupon\' THEN visits+1 ELSE visits END, last_visit=CASE WHEN ?=\'coupon\' THEN ? ELSE last_visit END WHERE id=?'
+        'UPDATE customers SET rewards_available=rewards_available-1, rewards_redeemed=rewards_redeemed+1, reward_nonce=?, visits=CASE WHEN ?=\'coupon\' THEN visits+1 ELSE visits END, last_visit=CASE WHEN ?=\'coupon\' THEN ? ELSE last_visit END WHERE id=?'
       )
-        .bind(p.kind, p.kind, t, c.id)
+        .bind(nextNonce, p.kind, p.kind, t, c.id)
         .run();
       await env.DB.prepare(
         `INSERT INTO transactions(program_id,customer_id,type,amount,prev_stamps,prev_points,prev_lifetime,prev_rewards,prev_redeemed,prev_visits,prev_last_visit,prev_prepaid,prev_pass,prev_membership_until,created_at,client_id)

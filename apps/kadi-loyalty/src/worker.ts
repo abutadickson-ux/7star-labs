@@ -132,6 +132,18 @@ export function createKadiWorkerHandler(vendorOverride?: Partial<KadiVendorAsset
         : '{"name":"Kadi Loyalty","short_name":"Kadi","start_url":"/","display":"standalone"}'),
   };
 
+  const staffManifestJson = JSON.stringify({
+    name: 'Kadi Staff Rewards Scanner',
+    short_name: 'Kadi Staff',
+    description: 'PIN-locked single-scan customer reward verification PWA for venue staff',
+    start_url: '/staff',
+    scope: '/staff',
+    display: 'standalone',
+    background_color: '#07131E',
+    theme_color: '#0D1E2D',
+    icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
+  });
+
   const staticMap: Readonly<Record<string, { readonly body: string; readonly type: string; readonly cache: string }>> = {
     '/': { body: KADI_INDEX_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
     '/dashboard': { body: KADI_DASHBOARD_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
@@ -139,6 +151,7 @@ export function createKadiWorkerHandler(vendorOverride?: Partial<KadiVendorAsset
     '/card': { body: KADI_CARD_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
     '/review': { body: KADI_REVIEW_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
     '/staff': { body: KADI_STAFF_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
+    '/staff-manifest.webmanifest': { body: staffManifestJson, type: 'application/manifest+json; charset=utf-8', cache: 'no-cache' },
     '/poster': { body: KADI_POSTER_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
     '/privacy': { body: vendor.privacyHtml, type: 'text/html; charset=utf-8', cache: 'public, max-age=3600' },
     '/terms': { body: vendor.termsHtml, type: 'text/html; charset=utf-8', cache: 'public, max-age=3600' },

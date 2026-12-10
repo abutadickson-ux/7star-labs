@@ -112,6 +112,24 @@ table{width:100%;border-collapse:collapse;font-size:13.5px}th,td{text-align:left
 video#cam{width:100%;border-radius:14px;background:#000;max-height:280px;object-fit:cover}
 .kv{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:14.5px}
 
+/* ---- Dedicated Kadi Staff Rewards PWA (Combo 5 Deep Harbor Operator Theme) ---- */
+body.staff-pwa{background:#07131E;background-image:radial-gradient(ellipse 70% 42% at 86% 0%,rgba(217,91,143,.16),transparent 56%),radial-gradient(ellipse 60% 45% at 12% 0%,rgba(33,70,96,.44),transparent 60%);color:#FAF6F0;min-height:100vh}
+body.staff-pwa h1,body.staff-pwa h2,body.staff-pwa h3,body.staff-pwa .logo{color:#FAF6F0}
+body.staff-pwa .muted{color:#D5C8B6}
+body.staff-pwa label{color:#ECE1D0}
+body.staff-pwa .card-box,body.staff-pwa .staff-card{background:#0D1E2D;border-color:#24435E;color:#FAF6F0;box-shadow:0 18px 44px rgba(0,0,0,.38)}
+body.staff-pwa input,body.staff-pwa select{background:#091826;border-color:#24435E;color:#FAF6F0}
+body.staff-pwa input:focus,body.staff-pwa select:focus{border-color:#F28FB2;box-shadow:0 0 0 3px rgba(242,143,178,.18)}
+body.staff-pwa .btn{background:#162D42;border-color:#24435E;color:#FAF6F0}
+body.staff-pwa .btn:hover{background:#1E3B56;border-color:#F28FB2}
+body.staff-pwa .btn.brand{background:linear-gradient(135deg,#D95B8F,#B83A6E);border-color:#D95B8F;color:#FAF6F0;box-shadow:0 10px 24px rgba(217,91,143,.30)}
+body.staff-pwa .btn.primary{background:#2AB673;border-color:#2AB673;color:#051B11}
+body.staff-pwa .badge-pill{background:rgba(217,91,143,.18);border-color:rgba(242,143,178,.45);color:#F28FB2}
+body.staff-pwa .kv,body.staff-pwa th,body.staff-pwa td{border-color:#1E3850}
+body.staff-pwa th{color:#F4B860}
+.verdict-card{border-radius:18px;padding:18px;margin-top:14px;border:2px solid #2AB673;background:rgba(42,182,115,.14);color:#FAF6F0}
+.verdict-card.bad{border-color:#FB7185;background:rgba(190,18,60,.22)}
+
 /* ---- Printable A5 Counter & Table Standee ---- */
 .poster{width:148mm;min-height:210mm;margin:20px auto;background:var(--c1);color:var(--fg);border-radius:6mm;padding:14mm;text-align:center;position:relative;overflow:hidden}
 .poster::before{content:"";position:absolute;right:-40mm;top:-40mm;width:110mm;height:110mm;border-radius:50%;background:var(--c2)}
@@ -194,7 +212,7 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
     <div class="card-box"><h3>⭐ Tap-to-Review &amp; Recovery</h3><p class="muted">4–5★ ratings route straight to Google Reviews or TripAdvisor (+bonus points). 1–3★ feedback goes privately to your manager inbox so you resolve issues fast.</p></div>
     <div class="card-box"><h3>📍 Lock-Screen Push &amp; Geofence</h3><p class="muted">Send lock-screen push offers, welcome nearby guests automatically when within 150m, and trigger automated Birthday &amp; "We Miss You" rewards.</p></div>
     <div class="card-box"><h3>⚡ Auto-Stamp &amp; 0% Commission</h3><p class="muted">First table QR scan registers Name + Mobile once; every M-Pesa, Stripe, PayPal, or Till payment auto-ticks the guest's stamp automatically.</p></div>
-    <div class="card-box"><h3>📷 Offline Staff Scanner</h3><p class="muted">Baristas and cashiers scan customer QR codes on any tablet or phone with a PIN-locked terminal that works even if shop Wi-Fi drops.</p></div>
+    <div class="card-box"><h3>🔒 Single-Scan Staff Rewards PWA</h3><p class="muted">Normal phone cameras cannot open or fake reward QR tokens. Only your PIN-locked Staff PWA redeems rewards — strictly once per reward, zero screenshot replay.</p></div>
   </section>
 
   <section class="compare-strip">
@@ -209,9 +227,9 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
 
   <footer>© 2026 Kadi Loyalty OS · A 7Star Labs Product · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="https://7starlabs.com/">7starlabs.com</a></footer>
 </div>
-<script src="/qrcode.js"></script>
-<script src="/lib.js"></script>
-<script src="/index.js"></script>
+<script src="/qrcode.js?v=24"></script>
+<script src="/lib.js?v=24"></script>
+<script src="/index.js?v=24"></script>
 </body>
 </html>`;
 
@@ -240,7 +258,7 @@ export const KADI_DASHBOARD_HTML = `<!DOCTYPE html>
     <aside><div style="position:sticky;top:16px"><p class="muted" style="margin-top:0;font-weight:600">Live preview of your customer's pass</p><div id="preview"></div></div></aside>
   </div>
 </div>
-<script src="/qrcode.js?v=23"></script><script src="/lib.js?v=23"></script><script src="/dashboard.js?v=23"></script>
+<script src="/qrcode.js?v=24"></script><script src="/lib.js?v=24"></script><script src="/dashboard.js?v=24"></script>
 </body></html>`;
 
 export const KADI_JOIN_HTML = `<!DOCTYPE html>
@@ -274,7 +292,7 @@ export const KADI_JOIN_HTML = `<!DOCTYPE html>
   </div>
   <p id="missing" class="muted" hidden>This QR or NFC link is not active.</p>
 </div></div>
-<script src="/qrcode.js"></script><script src="/lib.js"></script><script src="/join.js"></script>
+<script src="/qrcode.js?v=24"></script><script src="/lib.js?v=24"></script><script src="/join.js?v=24"></script>
 </body></html>`;
 
 export const KADI_CARD_HTML = `<!DOCTYPE html>
@@ -336,7 +354,7 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
   </div>
   <p class="err" id="err" style="text-align:center"></p>
 </div></div>
-<script src="/qrcode.js"></script><script src="/lib.js"></script><script src="/cardpage.js"></script>
+<script src="/qrcode.js?v=24"></script><script src="/lib.js?v=24"></script><script src="/cardpage.js?v=24"></script>
 </body></html>`;
 
 export const KADI_REVIEW_HTML = `<!DOCTYPE html>
@@ -391,36 +409,91 @@ export const KADI_REVIEW_HTML = `<!DOCTYPE html>
 export const KADI_STAFF_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Staff Scanner &amp; Till · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css">
-</head><body>
-<div class="wrap" style="max-width:470px;padding-top:16px;padding-bottom:40px">
-  <div class="nav"><span class="logo" id="biz">Staff<span>.</span></span><button class="btn small" id="logout" hidden>Lock</button></div>
-  <div id="net" class="netbar" hidden></div><div id="queueBox"></div>
+<title>Kadi Staff Rewards PWA · Single-Scan Verification</title><meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kadi Staff">
+<meta name="theme-color" content="#0D1E2D">
+<link rel="manifest" id="staffManifest" href="/staff-manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css?v=24">
+</head><body class="staff-pwa">
+<div class="wrap" style="max-width:490px;padding-top:16px;padding-bottom:44px">
+  <div class="nav">
+    <span class="logo">Kadi<span>.</span> <span class="badge-pill" id="biz">Staff PWA</span></span>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button type="button" class="btn small brand" id="installStaffBtn">📲 Install App</button>
+      <button type="button" class="btn small" id="logout" hidden>Lock</button>
+    </div>
+  </div>
+  <div id="staffIosHint" class="netbar" hidden style="background:#162D42;color:#FAF6F0;border-color:#F28FB2;margin-bottom:12px">
+    📲 <b>Install Kadi Staff App:</b> On iPhone Safari tap <b>Share</b> → <b>Add to Home Screen</b>. On Android/Chrome tap browser menu → <b>Install App</b>.
+  </div>
+  <div id="net" class="netbar" hidden></div>
+  <div id="queueBox"></div>
 
   <form id="loginF" class="card-box" hidden>
-    <h3>Staff Till PIN</h3>
-    <label for="pin">Enter 4–8 digit venue PIN</label>
+    <span class="badge-pill" style="margin-bottom:10px">PIN-Locked Staff Terminal</span>
+    <h3>Unlock Staff Rewards PWA</h3>
+    <p class="muted" style="margin-top:4px">Only this authenticated Staff App can verify and burn customer rewards. Regular phone cameras cannot open or fake Kadi reward tokens.</p>
+    <div id="slugWrap">
+      <label for="venueSlug">Venue Code / Slug</label>
+      <input id="venueSlug" placeholder="e.g. 7star-ai-en84" maxlength="64" autocapitalize="none" autocomplete="off" required>
+    </div>
+    <label for="pin">4–8 Digit Staff PIN</label>
     <input id="pin" type="password" inputmode="numeric" pattern="\\d*" maxlength="8" autocomplete="off" placeholder="••••" required>
     <div class="err" id="loginErr" role="alert"></div>
-    <button class="btn primary" style="width:100%;margin-top:8px">Unlock Scanner</button>
+    <button class="btn brand" style="width:100%;margin-top:10px">Unlock Staff Rewards App</button>
   </form>
 
   <div id="main" hidden>
     <div class="card-box">
-      <video id="cam" playsinline muted hidden></video>
-      <label for="code" style="margin-top:0">Scan QR or enter 8-character code</label>
-      <div class="row" style="grid-template-columns:1fr auto">
-        <input id="code" placeholder="Customer code" maxlength="14" autocapitalize="characters" autocomplete="off">
-        <button type="button" class="btn primary" id="find">Find</button>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <span class="badge-pill">🔒 Single-Use Protocol · Scans Once Only</span>
+        <span class="muted" style="font-size:12px" id="rewardSummary"></span>
       </div>
-      <button type="button" class="btn" style="width:100%;margin-top:8px" id="scan">📷 Scan customer QR</button>
+      <h3 style="margin-bottom:4px">Redeem Customer Reward</h3>
+      <p class="muted" style="margin:0 0 12px;font-size:13px">Enter the guest&#39;s <b>6-character 1-Time Reward Code</b> (zero camera needed) or tap Single-Scan Reader below. Token burns immediately after 1 use.</p>
+
+      <video id="cam" playsinline muted hidden style="margin-bottom:10px;border:2px solid #F28FB2"></video>
+
+      <label for="claimIn" style="margin-top:0">1-Time Reward Claim Code (Zero-Camera) or Token</label>
+      <div class="row" style="grid-template-columns:1fr auto">
+        <input id="claimIn" placeholder="e.g. R7K-94P" maxlength="140" autocapitalize="characters" autocomplete="off" style="font:800 17px ui-monospace,Consolas,monospace;letter-spacing:.12em">
+        <button type="button" class="btn primary" id="redeemOnceBtn">✓ Redeem Once</button>
+      </div>
+
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <button type="button" class="btn" style="flex:1" id="nfcBtn" hidden>📡 Tap Guest NFC</button>
+        <button type="button" class="btn" style="flex:1" id="scanOnceBtn">🎯 In-App 1-Scan Reader</button>
+      </div>
       <div class="err" id="err" role="alert"></div>
     </div>
-    <div id="cust"></div>
+
+    <div id="verdictBox"></div>
+
+    <div class="staff-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <h3 style="margin:0;font-size:16px">Recent Single-Use Redemptions</h3>
+        <button type="button" class="btn small" id="refreshRedBtn">Refresh</button>
+      </div>
+      <div id="redemptionsBox" class="muted" style="font-size:13px">No rewards redeemed yet this shift.</div>
+    </div>
+
+    <details class="staff-card" id="manualTools">
+      <summary style="cursor:pointer;font-weight:700;color:#F4B860">Cash / Manual Till Backup Tools (Member Code Lookup)</summary>
+      <div style="margin-top:12px">
+        <label for="code" style="margin-top:0">8-Character Member ID (for cash stamps or till settlement)</label>
+        <div class="row" style="grid-template-columns:1fr auto">
+          <input id="code" placeholder="8-char Member ID" maxlength="14" autocapitalize="characters" autocomplete="off">
+          <button type="button" class="btn" id="find">Lookup</button>
+        </div>
+        <div id="cust"></div>
+      </div>
+    </details>
   </div>
 </div>
-<script src="/qrcode.js"></script><script src="/lib.js"></script><script src="/staff.js"></script>
+<script src="/qrcode.js?v=24"></script><script src="/lib.js?v=24"></script><script src="/staff.js?v=24"></script>
 </body></html>`;
 
 export const KADI_POSTER_HTML = `<!DOCTYPE html>
@@ -439,11 +512,11 @@ export const KADI_POSTER_HTML = `<!DOCTYPE html>
 <script src="/qrcode.js"></script><script src="/lib.js"></script><script src="/poster.js"></script>
 </body></html>`;
 
-export const KADI_SW_JS = `const CACHE = "kadi-trytappi-v2.3-studio-fix";
+export const KADI_SW_JS = `const CACHE = "kadi-trytappi-v2.4-staff-pwa";
 const SHELL = [
   "/", "/dashboard", "/card", "/join", "/review", "/staff", "/poster", "/privacy", "/terms",
   "/style.css", "/lib.js", "/qrcode.js", "/index.js", "/dashboard.js", "/cardpage.js", "/join.js", "/review.js", "/staff.js", "/poster.js",
-  "/icon.svg", "/manifest.webmanifest"
+  "/icon.svg", "/manifest.webmanifest", "/staff-manifest.webmanifest"
 ];
 function shellFor(path) {
   if (path.startsWith("/c/")) return "/card";

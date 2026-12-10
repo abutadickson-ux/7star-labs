@@ -16,6 +16,7 @@ function createSqliteD1Harness(): KadiD1DatabaseLike {
   db.exec(readFileSync(join(migDir, '0001_kadi_core.sql'), 'utf8'));
   db.exec(readFileSync(join(migDir, '0004_trytappi_uk_v2.sql'), 'utf8'));
   db.exec(readFileSync(join(migDir, '0005_auto_stamp_pay_first.sql'), 'utf8'));
+  db.exec(readFileSync(join(migDir, '0006_single_use_staff_pwa_rewards.sql'), 'utf8'));
 
   return {
     prepare(sql: string): KadiD1PreparedStatement {
@@ -81,7 +82,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     };
     const worker = createKadiWorkerHandler();
 
-    for (const route of ['/', '/dashboard', '/j/demo-shop', '/c/tok_demo123456', '/review/demo-shop', '/staff/demo-shop', '/poster/demo-shop', '/style.css']) {
+    for (const route of ['/', '/dashboard', '/j/demo-shop', '/c/tok_demo123456', '/review/demo-shop', '/staff', '/staff/demo-shop', '/staff-manifest.webmanifest', '/poster/demo-shop', '/style.css']) {
       const r = await worker.fetch(new Request(`${ORIGIN}${route}`), env);
       expect(r.status, `Expected 200 on ${route}`).toBe(200);
       expect(r.headers.get('strict-transport-security')).toContain('max-age=63072000');
@@ -103,7 +104,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       '/poster.js',
       '/sw.js',
     ]) {
-      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=23`), env);
+      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=24`), env);
       expect(jsRes.status, `Expected 200 on ${jsRoute}`).toBe(200);
       const jsSource = await jsRes.text();
       expect(() => new vm.Script(jsSource, { filename: jsRoute }), `SyntaxError in ${jsRoute}`).not.toThrow();
@@ -733,5 +734,264 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     expect(finalPayJson.customer.stamps).toBe(0);
     expect(finalPayJson.customer.rewards_available).toBe(1);
     expect(finalPayJson.customer.visits).toBe(2);
+  });
+
+  it('5. enforces Staff-Only Single-Use Reward Tokens & Zero-Camera 1-Time Claim Codes (hides QR when 0 rewards, burns after 1 scan, blocks replay with 409)', async () => {
+    const secret = 'whsec_kadi_single_scan_2026';
+    const env: KadiWorkerEnv = {
+      DB: createSqliteD1Harness(),
+      PBKDF2_ITERATIONS: '2000',
+      PAYMENT_WEBHOOK_SECRET: secret,
+    };
+    const worker = createKadiWorkerHandler();
+
+    const sRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/signup`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'gm@westlandsroastery.co.ke', password: 'StrongPassword123!' }),
+      }),
+      env
+    );
+    const mCookie = `kadi_m=${extractCookieValue(sRes, 'kadi_m')}`;
+
+    // Create a 2-stamp programme (0 welcome stamps -> new member starts with 0 rewards and NO QR exposed)
+    const pRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Westlands Roastery',
+          tagline: 'Specialty Coffee & Pastry',
+          reward: 'Free Single-Origin Pour Over',
+          kind: 'stamp',
+          currency: 'KSh ',
+          stamp_goal: 3,
+          stamp_min_spend: 400,
+          welcome_stamps: 1,
+          auto_stamp_enabled: true,
+          auto_stamp_cooldown_min: 0,
+          require_phone_on_join: true,
+          staffPin: '5519',
+        }),
+      }),
+      env
+    );
+    expect(pRes.status).toBe(200);
+    const prog = (await pRes.json()) as { id: number; slug: string };
+
+    // Verify dynamic Staff PWA manifest for this venue
+    const dynManifest = await worker.fetch(new Request(`${ORIGIN}/staff/${prog.slug}/manifest.webmanifest`), env);
+    expect(dynManifest.status).toBe(200);
+    const manifestJson = (await dynManifest.json()) as { display: string; start_url: string };
+    expect(manifestJson.display).toBe('standalone');
+    expect(manifestJson.start_url).toBe(`/staff/${prog.slug}`);
+
+    // Member A joins -> 0 stamps, 0 rewards -> single_use_qr MUST be null (no QR exposed to phone cameras!)
+    const jA = await worker.fetch(
+      new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'David Mwangi', phone: '+254711223344', tableLabel: 'T2' }),
+      }),
+      env
+    );
+    const memberA = (await jA.json()) as { token: string; code: string };
+
+    const cardA0 = (await (await worker.fetch(new Request(`${ORIGIN}/api/card/${memberA.token}`), env)).json()) as {
+      customer: { rewards_available: number; single_use_qr: string | null; single_use_claim_code: string | null };
+    };
+    expect(cardA0.customer.rewards_available).toBe(0);
+    expect(cardA0.customer.single_use_qr).toBeNull();
+    expect(cardA0.customer.single_use_claim_code).toBeNull();
+
+    // Auto-stamp 2 qualifying payments -> unlocks 1 reward!
+    for (const ref of ['MPESA_A_01', 'MPESA_A_02']) {
+      const payBody = JSON.stringify({
+        slug: prog.slug,
+        providerRef: ref,
+        paidAmount: 550,
+        rail: 'mpesa_stk',
+        phone: '+254711223344',
+      });
+      const payRes = await worker.fetch(
+        new Request(`${ORIGIN}/api/webhooks/auto-stamp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-kadi-webhook-signature': await hmacHex(secret, payBody),
+          },
+          body: payBody,
+        }),
+        env
+      );
+      expect(payRes.status).toBe(200);
+    }
+
+    // Card now emits an opaque non-URL HMAC-signed Staff-Only Single-Use QR + 6-char Zero-Camera Claim Code
+    const cardA1 = (await (await worker.fetch(new Request(`${ORIGIN}/api/card/${memberA.token}`), env)).json()) as {
+      customer: { rewards_available: number; single_use_qr: string | null; single_use_claim_code: string | null };
+    };
+    expect(cardA1.customer.rewards_available).toBe(1);
+    expect(cardA1.customer.single_use_qr).toMatch(/^KADI-RWD1:[A-Z0-9]{8}:[A-Z0-9]{14}:[0-9A-F]{16}$/);
+    expect(cardA1.customer.single_use_qr).not.toContain('http');
+    expect(cardA1.customer.single_use_claim_code).toMatch(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/);
+
+    const singleUseQr = cardA1.customer.single_use_qr!;
+
+    // 1. Unauthenticated caller (normal camera / outsider without Staff PIN PWA session) gets 401
+    const unauthRedeem = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/redeem-once`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tokenOrCode: singleUseQr }),
+      }),
+      env
+    );
+    expect(unauthRedeem.status).toBe(401);
+
+    // Staff logs into the Staff Rewards PWA with PIN 5519
+    const stfLogin = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/login`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug: prog.slug, pin: '5519' }),
+      }),
+      env
+    );
+    expect(stfLogin.status).toBe(200);
+    const sCookie = `kadi_s=${extractCookieValue(stfLogin, 'kadi_s')}`;
+
+    // 2. Forged signature on KADI-RWD1 token is rejected with 401
+    const forgedToken = `KADI-RWD1:${memberA.code}:NONCE123456789:DEADBEEF00112233`;
+    const forgedRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/redeem-once`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tokenOrCode: forgedToken }),
+      }),
+      env
+    );
+    expect(forgedRes.status).toBe(401);
+
+    // 3. Static KADI:<code> QR string is rejected with 400 (cannot redeem via static QR)
+    const staticQrRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/redeem-once`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tokenOrCode: `KADI:${memberA.code}` }),
+      }),
+      env
+    );
+    expect(staticQrRes.status).toBe(400);
+
+    // 4. FIRST scan in Staff PWA succeeds -> burns nonce & redeems 1 reward
+    const firstScanRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/redeem-once`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tokenOrCode: singleUseQr }),
+      }),
+      env
+    );
+    expect(firstScanRes.status).toBe(200);
+    const firstScanJson = (await firstScanRes.json()) as {
+      ok: boolean;
+      singleScanVerified: boolean;
+      burnedOnce: boolean;
+      customer: { rewards_available: number; rewards_redeemed: number; single_use_qr: string | null };
+    };
+    expect(firstScanJson.ok).toBe(true);
+    expect(firstScanJson.singleScanVerified).toBe(true);
+    expect(firstScanJson.burnedOnce).toBe(true);
+    expect(firstScanJson.customer.rewards_available).toBe(0);
+    expect(firstScanJson.customer.rewards_redeemed).toBe(1);
+    expect(firstScanJson.customer.single_use_qr).toBeNull();
+
+    // 5. SECOND scan of the exact same QR (e.g. screenshot replay) is HARD-BLOCKED with 409 Conflict!
+    const replayScanRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/redeem-once`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tokenOrCode: singleUseQr }),
+      }),
+      env
+    );
+    expect(replayScanRes.status).toBe(409);
+    const replayErr = (await replayScanRes.json()) as { error: string };
+    expect(replayErr.error).toContain('ALREADY SCANNED & REDEEMED');
+
+    // 6. Test Zero-Camera 6-Character Single-Use Claim Code flow on Member B (no camera used at all!)
+    const jB = await worker.fetch(
+      new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Grace Otieno', phone: '+254799887766', tableLabel: 'T5' }),
+      }),
+      env
+    );
+    const memberB = (await jB.json()) as { token: string; code: string };
+
+    for (const ref of ['MPESA_B_01', 'MPESA_B_02']) {
+      const payBody = JSON.stringify({
+        slug: prog.slug,
+        providerRef: ref,
+        paidAmount: 600,
+        rail: 'mpesa_stk',
+        phone: '+254799887766',
+      });
+      await worker.fetch(
+        new Request(`${ORIGIN}/api/webhooks/auto-stamp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-kadi-webhook-signature': await hmacHex(secret, payBody),
+          },
+          body: payBody,
+        }),
+        env
+      );
+    }
+
+    const cardB1 = (await (await worker.fetch(new Request(`${ORIGIN}/api/card/${memberB.token}`), env)).json()) as {
+      customer: { single_use_claim_code: string | null };
+    };
+    const claimCode6 = cardB1.customer.single_use_claim_code!;
+    expect(claimCode6).toMatch(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/);
+
+    // 1st entry of 6-character code succeeds
+    const claim1Res = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/redeem-once`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tokenOrCode: claimCode6 }),
+      }),
+      env
+    );
+    expect(claim1Res.status).toBe(200);
+
+    // 2nd entry of the same 6-character code fails with 409 ALREADY REDEEMED
+    const claim2Res = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/redeem-once`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tokenOrCode: claimCode6 }),
+      }),
+      env
+    );
+    expect(claim2Res.status).toBe(409);
+    const claim2Err = (await claim2Res.json()) as { error: string };
+    expect(claim2Err.error).toContain('ALREADY REDEEMED');
+
+    // Recent single-scan redemptions audit feed lists both verified redemptions
+    const redFeedRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/redemptions`, {
+        headers: { Cookie: sCookie },
+      }),
+      env
+    );
+    expect(redFeedRes.status).toBe(200);
+    const redFeed = (await redFeedRes.json()) as { redemptions: Array<{ customer_name: string }> };
+    expect(redFeed.redemptions.length).toBe(2);
   });
 });

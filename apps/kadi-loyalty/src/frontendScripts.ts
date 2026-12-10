@@ -105,9 +105,23 @@ function renderPass(p, c, opts = {}) {
     ? '<div class="unlocked">🎁 ' + c.rewards_available + " reward" + (c.rewards_available > 1 ? "s" : "") + " ready: " + esc(p.reward) + "</div>"
     : '<div class="goal">Perk: ' + esc(p.reward) + "</div>";
 
-  const qr = c
-    ? '<div class="qrbox">' + qrSvg("KADI:" + c.code) + '</div><div class="code">' + esc(c.code) + "</div>"
-    : '<div class="qrbox ghost">' + qrSvg("KADI:PREVIEW0") + '</div><div class="code">SCAN TO JOIN</div>';
+  let qr = "";
+  if (c && c.rewards_available > 0 && c.single_use_qr) {
+    qr = '<div class="qrbox">' + qrSvg(c.single_use_qr) + "</div>" +
+      '<div class="code" style="letter-spacing:.08em">1-TIME: ' + esc(c.single_use_claim_code || "") + "</div>" +
+      '<div style="font-size:10px;opacity:.88;margin-top:2px">🔒 Staff PWA · 1 Scan</div>';
+  } else if (c && c.single_use_qr === null) {
+    qr = '<div style="border:1.5px dashed rgba(255,255,255,.45);border-radius:12px;padding:10px 11px;text-align:center;min-width:112px;background:rgba(0,0,0,.15)">' +
+      '<div style="font-size:16px;line-height:1">⚡</div>' +
+      '<div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin-top:4px">Auto-Stamp</div>' +
+      '<div style="font-size:9.5px;opacity:.84;margin-top:2px">1-Time token unlocks with reward</div>' +
+      '<div class="code" style="font-size:10px;opacity:.75;margin-top:4px">' + esc(c.code) + "</div></div>";
+  } else {
+    qr = '<div style="border:1.5px dashed rgba(255,255,255,.45);border-radius:12px;padding:10px 11px;text-align:center;min-width:112px;background:rgba(0,0,0,.15)">' +
+      '<div style="font-size:16px;line-height:1">🔒</div>' +
+      '<div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin-top:4px">Staff PWA Only</div>' +
+      '<div style="font-size:9.5px;opacity:.84;margin-top:2px">1-Time Reward Token</div></div>';
+  }
 
   return '<div class="pass" style="' + style + '">' +
     '<div class="pass-head"><span class="format-chip">' + esc(KIND_LABELS[p.kind] || "Loyalty Card") + '</span><div class="brand">' + esc(p.name || "Your Venue") + '</div><div class="tag">' + esc(p.tagline || "") + "</div></div>" +
@@ -643,9 +657,9 @@ export const KADI_DASHBOARD_JS = `(() => {
           '<div class="muted" style="max-width:340px;font-size:13px"><b>Venue Slug:</b> <code>' + esc(cur.slug) + '</code><br>Every table QR routes returning phones straight to their saved card and tags their active table automatically.</div></div></div>' +
       '<div class="card-box" style="margin-top:14px"><h3>2. Tap-to-Review NFC / QR Stand URL</h3><p class="muted">Write this URL onto your NFC review cards or table tents to capture 5★ Google/TripAdvisor reviews and private service recovery.</p>' +
         '<div class="linkbox"><input readonly aria-label="Tap to review URL" value="' + esc(rev) + '" id="rl"><button type="button" class="btn" data-copy="rl">Copy</button></div></div>' +
-      '<div class="card-box" style="margin-top:14px"><h3>3. PIN-Locked Staff Scanner Terminal (Backup &amp; Reward Redemption)</h3><p class="muted">Open on any iPad, Android tablet, or barista phone at the till to redeem unlocked free rewards or stamp cash guests offline.</p>' +
-        '<div class="linkbox"><input readonly aria-label="Staff scanner URL" value="' + esc(staff) + '" id="sl"><button type="button" class="btn" data-copy="sl">Copy</button></div>' +
-        '<a class="btn" style="margin-top:10px" target="_blank" href="/staff/' + esc(cur.slug) + '">Open Staff Scanner</a></div>' +
+      '<div class="card-box" style="margin-top:14px"><h3>3. Installable Staff Rewards PWA (Single-Scan · Zero Generic Camera Access)</h3><p class="muted">Normal phone cameras cannot scan or open Kadi reward tokens. Install this PIN-locked Staff PWA on your counter phone — each customer reward scans or claims strictly <b>ONCE</b> and burns immediately.</p>' +
+        '<div class="linkbox"><input readonly aria-label="Staff Rewards PWA URL" value="' + esc(staff) + '" id="sl"><button type="button" class="btn" data-copy="sl">Copy</button></div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><a class="btn primary" target="_blank" href="/staff/' + esc(cur.slug) + '">📲 Open &amp; Install Staff Rewards PWA</a><a class="btn" target="_blank" href="/staff">Universal Staff App (/staff)</a></div></div>' +
       '<div class="card-box" style="margin-top:14px"><h3>4. Automatic Payment Webhook (M-Pesa Daraja C2B / Stripe / Hospitality POS)</h3><p class="muted">Connect your payment gateway or 7Star Hospitality OS to auto-tick stamps by matching the guest&#39;s registered phone number or 8-char card code (HMAC-SHA256 header <code>x-kadi-webhook-signature</code>).</p>' +
         '<div class="linkbox"><input readonly aria-label="Auto-stamp webhook URL" value="' + esc(autoHook) + '" id="whl"><button type="button" class="btn" data-copy="whl">Copy</button></div></div>';
     const tblIn = $("#tblQrIn");
@@ -942,10 +956,12 @@ export const KADI_CARDPAGE_JS = `(() => {
     } else {
       tb.hidden = true;
     }
-    if (["stamp", "points", "tier"].includes(program.kind) && Boolean(program.auto_stamp_enabled ?? true)) {
-      $("#hint").textContent = "Pay below or via M-Pesa / Till using your registered number — your stamp ticks automatically!";
+    if (customer.rewards_available > 0 && customer.single_use_claim_code) {
+      $("#hint").textContent = "🎁 Reward ready! Give staff your 1-Time Code (" + customer.single_use_claim_code + ") or scan once in the Kadi Staff App — regular phone cameras cannot scan this token.";
+    } else if (["stamp", "points", "tier"].includes(program.kind) && Boolean(program.auto_stamp_enabled ?? true)) {
+      $("#hint").textContent = "Pay below or via M-Pesa / Till using your registered number — your stamp ticks automatically (no camera scan needed)!";
     } else {
-      $("#hint").textContent = "Show this QR code to staff when you pay or redeem.";
+      $("#hint").textContent = "Your 1-Time Staff Reward Token appears automatically as soon as a reward unlocks.";
     }
     $("#btnReview").href = "/review/" + encodeURIComponent(program.slug) + "?code=" + encodeURIComponent(customer.code);
     const banner = offlineAt
@@ -1070,56 +1086,233 @@ export const KADI_REVIEW_JS = `(async () => {
 })();`;
 
 export const KADI_STAFF_JS = `(() => {
-  const slug = location.pathname.split("/")[2];
-  const KP = "kadi:staffprog:" + slug, KQ = "kadi:queue:" + slug, KF = "kadi:failed:" + slug;
-  let program = null, current = null, stream = null, scanning = false, forceNext = false, syncing = false;
+  const urlSlug = (location.pathname.split("/")[2] || "").trim().toLowerCase();
+  let slug = urlSlug || (localStorage.getItem("kadi:last_staff_slug") || "").trim().toLowerCase();
+  const keyProg = () => "kadi:staffprog:" + (slug || "default");
+  const keyQueue = () => "kadi:queue:" + (slug || "default");
+  const keyFailed = () => "kadi:failed:" + (slug || "default");
+  let program = null, current = null, stream = null, scanning = false, forceNext = false, syncing = false, deferredInstall = null;
 
   const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast("Storage full", true); } };
   const norm = (c) => String(c || "").toUpperCase().replace(/^KADI:/, "").replace(/[^A-Z0-9]/g, "");
 
-  const mf = document.createElement("link");
-  mf.rel = "manifest"; mf.href = "/staff/" + slug + "/manifest.webmanifest"; document.head.appendChild(mf);
+  function syncManifestLink(s) {
+    const mf = $("#staffManifest");
+    if (mf && s) mf.href = "/staff/" + encodeURIComponent(s) + "/manifest.webmanifest";
+  }
+  if (urlSlug) {
+    $("#slugWrap").hidden = true;
+    $("#venueSlug").value = urlSlug;
+    $("#venueSlug").required = false;
+    syncManifestLink(urlSlug);
+  } else if (slug) {
+    $("#venueSlug").value = slug;
+  }
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+  });
+  $("#installStaffBtn").onclick = async () => {
+    if (deferredInstall) {
+      deferredInstall.prompt();
+      await deferredInstall.userChoice;
+      deferredInstall = null;
+    } else {
+      const h = $("#staffIosHint");
+      h.hidden = !h.hidden;
+    }
+  };
+  if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) {
+    $("#installStaffBtn").hidden = true;
+  }
+  if ("NDEFReader" in window) {
+    $("#nfcBtn").hidden = false;
+  }
 
   async function boot() {
     try {
       const r = await api("/api/staff/me");
-      if (r.program.slug !== slug) throw Object.assign(new Error("other venue"), { status: 403 });
-      program = r.program; save(KP, program); showMain(); flush();
+      if (urlSlug && r.program.slug !== urlSlug) {
+        throw Object.assign(new Error("Locked to another venue"), { status: 403 });
+      }
+      slug = r.program.slug;
+      localStorage.setItem("kadi:last_staff_slug", slug);
+      syncManifestLink(slug);
+      program = r.program;
+      save(keyProg(), program);
+      showMain();
+      flush();
+      loadRedemptions();
     } catch (e) {
-      if (!e.status) {
-        program = load(KP, null);
+      if (!e.status && slug) {
+        program = load(keyProg(), null);
         if (program) { showMain(); return; }
-        showLogin("Offline — connect once to unlock with PIN."); return;
+        showLogin("Offline — connect once to unlock with Staff PIN.");
+        return;
       }
       showLogin("");
     }
   }
+
   function showMain() {
-    $("#loginF").hidden = true; $("#main").hidden = false; $("#logout").hidden = false;
-    $("#biz").textContent = program.name; document.title = program.name + " · Staff Scanner";
+    $("#loginF").hidden = true;
+    $("#main").hidden = false;
+    $("#logout").hidden = false;
+    $("#biz").textContent = program.name + " · Staff";
+    $("#rewardSummary").textContent = "Perk: " + program.reward;
+    document.title = program.name + " · Kadi Staff PWA";
     renderNet();
   }
+
   function showLogin(msg) {
-    $("#loginF").hidden = false; $("#main").hidden = true; $("#logout").hidden = true;
-    $("#loginErr").textContent = msg || ""; renderNet();
+    $("#loginF").hidden = false;
+    $("#main").hidden = true;
+    $("#logout").hidden = true;
+    $("#loginErr").textContent = msg || "";
+    renderNet();
   }
+
   $("#loginF").onsubmit = async (e) => {
     e.preventDefault();
+    const targetSlug = (urlSlug || $("#venueSlug").value || "").trim().toLowerCase();
+    if (!targetSlug) { $("#loginErr").textContent = "Enter your venue code / slug"; return; }
     try {
-      program = (await api("/api/staff/login", { method: "POST", body: { slug, pin: $("#pin").value } })).program;
-      save(KP, program); $("#pin").value = ""; showMain(); flush();
-    } catch (err) { $("#loginErr").textContent = err.status ? err.message : "Offline"; }
+      const res = await api("/api/staff/login", { method: "POST", body: { slug: targetSlug, pin: $("#pin").value } });
+      slug = res.program.slug;
+      localStorage.setItem("kadi:last_staff_slug", slug);
+      syncManifestLink(slug);
+      program = res.program;
+      save(keyProg(), program);
+      $("#pin").value = "";
+      showMain();
+      flush();
+      loadRedemptions();
+    } catch (err) {
+      $("#loginErr").textContent = err.status ? err.message : "Offline";
+    }
   };
-  $("#logout").onclick = async () => { stopCam(); try { await api("/api/staff/logout", { method: "POST" }); } catch {} location.reload(); };
+
+  $("#logout").onclick = async () => {
+    stopCam();
+    try { await api("/api/staff/logout", { method: "POST" }); } catch {}
+    location.reload();
+  };
+
+  function showVerdict(ok, headline, detail, customer) {
+    const box = $("#verdictBox");
+    box.innerHTML =
+      '<div class="verdict-card' + (ok ? "" : " bad") + '">' +
+        '<div style="font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:' + (ok ? "#34D399" : "#FDA4AF") + '">' +
+          (ok ? "✓ Single-Scan Verified · Token Burned" : "⛔ Single-Use Security Block") +
+        "</div>" +
+        '<h3 style="margin:6px 0 4px;font-size:19px">' + esc(headline) + "</h3>" +
+        '<p style="margin:0;font-size:14px;opacity:.92">' + esc(detail) + "</p>" +
+        (customer
+          ? '<div class="kv" style="margin-top:10px"><span>Member</span><b>' + esc(customer.name) + "</b></div>" +
+            '<div class="kv"><span>Remaining Unlocked Rewards</span><b>' + customer.rewards_available + "</b></div>" +
+            '<div class="kv"><span>Total Redeemed</span><b>' + customer.rewards_redeemed + "</b></div>"
+          : "") +
+        '<button type="button" class="btn small" id="clearVerdictBtn" style="margin-top:12px;width:100%">Ready for Next Guest</button>' +
+      "</div>";
+    const cb = $("#clearVerdictBtn");
+    if (cb) cb.onclick = () => { box.innerHTML = ""; $("#claimIn").focus(); };
+  }
+
+  async function redeemOnce(rawTokenOrCode) {
+    stopCam();
+    const cleaned = String(rawTokenOrCode || "").trim();
+    if (!cleaned) {
+      $("#err").textContent = "Enter the 6-character 1-Time Code or use the In-App 1-Scan Reader";
+      return;
+    }
+    $("#err").textContent = "";
+    $("#redeemOnceBtn").disabled = true;
+    try {
+      const r = await api("/api/staff/redeem-once", {
+        method: "POST",
+        body: { tokenOrCode: cleaned, clientId: "rwd_" + crypto.randomUUID().slice(0, 18) },
+      });
+      if (navigator.vibrate) navigator.vibrate(120);
+      $("#claimIn").value = "";
+      showVerdict(true, "Reward Approved: " + r.rewardTitle, r.message, r.customer);
+      toast("✓ Single-use reward redeemed!");
+      loadRedemptions();
+    } catch (err) {
+      if (navigator.vibrate) navigator.vibrate([80, 60, 120]);
+      showVerdict(false, err.status === 409 ? "Already Scanned or No Reward Ready" : "Verification Rejected", err.message || "Could not verify token", null);
+    } finally {
+      $("#redeemOnceBtn").disabled = false;
+    }
+  }
+
+  $("#redeemOnceBtn").onclick = () => redeemOnce($("#claimIn").value);
+  $("#claimIn").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); redeemOnce($("#claimIn").value); }
+  });
+
+  $("#nfcBtn").onclick = async () => {
+    if (!("NDEFReader" in window)) return toast("Web NFC unavailable on this device", true);
+    try {
+      const ndef = new window.NDEFReader();
+      await ndef.scan();
+      toast("📡 Hold guest phone/NFC tag near back of staff device…");
+      ndef.onreading = (ev) => {
+        for (const rec of ev.message.records) {
+          try {
+            const txt = new TextDecoder().decode(rec.data);
+            if (txt) { redeemOnce(txt); break; }
+          } catch {}
+        }
+      };
+    } catch {
+      toast("NFC permission declined or unsupported", true);
+    }
+  };
+
+  async function loadRedemptions() {
+    if (!program) return;
+    try {
+      const r = await api("/api/staff/redemptions");
+      const box = $("#redemptionsBox");
+      if (!r.redemptions || !r.redemptions.length) {
+        box.textContent = "No rewards redeemed yet this shift.";
+        return;
+      }
+      box.innerHTML =
+        '<div class="table-wrap"><table><tr><th>Guest</th><th>Time</th><th>Status</th><th></th></tr>' +
+        r.redemptions.map((x) => {
+          const tStr = new Date(x.created_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          const canUndo = !x.undone && (Date.now() / 1000 - x.created_at <= 900);
+          return "<tr><td><b>" + esc(x.name) + '</b><div class="muted" style="font-size:11px">' + esc(x.code) + "</div></td>" +
+            "<td>" + esc(tStr) + "</td>" +
+            "<td>" + (x.undone ? '<span class="muted">Undone</span>' : '<span style="color:#34D399;font-weight:700">✓ 1-Scan Burned</span>') + "</td>" +
+            "<td>" + (canUndo ? '<button type="button" class="btn small" data-undo-code="' + esc(x.code) + '" data-undo-name="' + esc(x.name) + '">Undo</button>' : "") + "</td></tr>";
+        }).join("") +
+        "</table></div>";
+    } catch {}
+  }
+
+  $("#refreshRedBtn").onclick = () => loadRedemptions();
+  $("#redemptionsBox").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-undo-code]");
+    if (!b) return;
+    if (!confirm("Undo reward redemption for " + b.dataset.undoName + "?")) return;
+    try {
+      await api("/api/staff/act", { method: "POST", body: { code: b.dataset.undoCode, action: "undo" } });
+      toast("Redemption undone");
+      loadRedemptions();
+    } catch (err) { toast(err.message, true); }
+  });
 
   function enqueue(code, action, amount) {
-    const q = load(KQ, []);
+    const q = load(keyQueue(), []);
     q.push({ id: crypto.randomUUID(), code, action, amount, at: Date.now() });
-    save(KQ, q); forceNext = false; renderNet();
+    save(keyQueue(), q); forceNext = false; renderNet();
   }
   function renderNet() {
-    const n = load(KQ, []).length, failed = load(KF, []);
+    const n = load(keyQueue(), []).length, failed = load(keyFailed(), []);
     const bar = $("#net");
     if (!navigator.onLine || n) {
       bar.hidden = false;
@@ -1131,11 +1324,11 @@ export const KADI_STAFF_JS = `(() => {
   document.addEventListener("click", (e) => {
     if (e.target.id === "syncNow") flush();
     const d = e.target.closest("[data-dis]");
-    if (d) { const f = load(KF, []); f.splice(+d.dataset.dis, 1); save(KF, f); renderNet(); }
+    if (d) { const f = load(keyFailed(), []); f.splice(+d.dataset.dis, 1); save(keyFailed(), f); renderNet(); }
   });
   async function flush() {
     if (syncing) return;
-    const q = load(KQ, []);
+    const q = load(keyQueue(), []);
     if (!q.length) return;
     syncing = true;
     try {
@@ -1146,21 +1339,21 @@ export const KADI_STAFF_JS = `(() => {
           q.shift();
         } catch (e) {
           if (!e.status || e.status === 429 || e.status >= 500) break;
-          if (e.status === 401) { showLogin("Enter PIN to sync queued stamps"); break; }
-          const f = load(KF, []); f.push({ code: it.code, reason: e.message }); save(KF, f);
+          if (e.status === 401) { showLogin("Enter PIN to sync queued actions"); break; }
+          const f = load(keyFailed(), []); f.push({ code: it.code, reason: e.message }); save(keyFailed(), f);
           q.shift();
         }
-        save(KQ, q);
+        save(keyQueue(), q);
       }
-    } finally { save(KQ, q); syncing = false; renderNet(); }
+    } finally { save(keyQueue(), q); syncing = false; renderNet(); }
   }
-  addEventListener("online", () => { renderNet(); flush(); });
+  addEventListener("online", () => { renderNet(); flush(); loadRedemptions(); });
   addEventListener("offline", renderNet);
 
   async function lookup(raw) {
     $("#err").textContent = "";
     const code = norm(raw);
-    if (code.length !== 8) { $("#err").textContent = "Enter 8-character customer code"; return; }
+    if (code.length !== 8) { $("#err").textContent = "Enter 8-character Member ID"; return; }
     try {
       current = await api("/api/staff/lookup?code=" + encodeURIComponent(code));
       forceNext = false; $("#code").value = ""; renderCust(); stopCam();
@@ -1179,9 +1372,9 @@ export const KADI_STAFF_JS = `(() => {
     const { customer: c, program: p, tier, pendingCheckouts, offline } = current;
     let controls = "";
     if (p.kind === "stamp" && !p.stamp_min_spend) {
-      controls = '<div class="actions"><button type="button" class="btn brand" data-a="stamp" data-n="1">+1 Stamp</button><button type="button" class="btn" data-a="stamp" data-n="2">+2 Stamps</button></div>';
+      controls = '<div class="actions"><button type="button" class="btn brand" data-a="stamp" data-n="1">+1 Cash Stamp</button><button type="button" class="btn" data-a="stamp" data-n="2">+2 Stamps</button></div>';
     } else if (["stamp", "points", "tier"].includes(p.kind)) {
-      controls = '<label for="amt">Bill Amount (' + esc(p.currency) + ')</label><input id="amt" type="number" inputmode="numeric" min="1" placeholder="e.g. 18"><div class="actions" style="grid-template-columns:1fr"><button type="button" class="btn brand" data-a="bill">' + (p.kind === "stamp" ? "Record Spend & Stamp" : "Add Points") + "</button></div>";
+      controls = '<label for="amt">Cash Bill Amount (' + esc(p.currency) + ')</label><input id="amt" type="number" inputmode="numeric" min="1" placeholder="e.g. 500"><div class="actions" style="grid-template-columns:1fr"><button type="button" class="btn brand" data-a="bill">' + (p.kind === "stamp" ? "Record Cash Spend & Stamp" : "Add Points") + "</button></div>";
     } else if (p.kind === "prepaid") {
       controls = '<label for="amt">Deduct Spend (' + esc(p.currency) + ')</label><input id="amt" type="number" inputmode="numeric" min="1" placeholder="e.g. 4"><div class="actions" style="grid-template-columns:1fr"><button type="button" class="btn brand" data-a="prepaid_spend">Deduct Prepaid Balance</button></div>';
     } else if (p.kind === "multivisit") {
@@ -1205,14 +1398,14 @@ export const KADI_STAFF_JS = `(() => {
     else status = c.rewards_available > 0 ? "VALID COUPON" : "REDEEMED";
 
     const pendHtml = (pendingCheckouts || []).map((pc) =>
-      '<div class="netbar" style="margin-top:10px">Pending ' + esc(pc.purchase_kind) + " (" + esc(pc.currency) + pc.expected_amount + ')<button type="button" class="btn small brand" data-settle="' + esc(pc.id) + '" data-exp="' + pc.expected_amount + '">Confirm Paid at Till</button></div>'
+      '<div class="netbar" style="margin-top:10px;background:#162D42;color:#FAF6F0;border-color:#F4B860">Pending ' + esc(pc.purchase_kind) + " (" + esc(pc.currency) + pc.expected_amount + ') <button type="button" class="btn small primary" data-settle="' + esc(pc.id) + '" data-exp="' + pc.expected_amount + '">Confirm Paid at Till</button></div>'
     ).join("");
 
-    $("#cust").innerHTML = '<div class="staff-card">' +
+    $("#cust").innerHTML = '<div class="staff-card" style="margin-top:12px">' +
       '<h3 style="margin-bottom:4px">' + esc(c.name) + "</h3>" +
       '<div class="kv"><span>Card Status</span><b>' + esc(status) + "</b></div>" +
       '<div class="kv"><span>Visits</span><b>' + c.visits + "</b></div>" +
-      (c.rewards_available > 0 ? '<div class="unlocked" style="background:#fff3cd;color:#161816;border-radius:10px;padding:10px;margin:12px 0 0;font-weight:700">🎁 ' + c.rewards_available + " ready: " + esc(p.reward) + '<button type="button" class="btn primary" style="width:100%;margin-top:8px" data-a="redeem">Redeem Now</button></div>' : "") +
+      (c.rewards_available > 0 ? '<div class="unlocked" style="background:rgba(42,182,115,.18);color:#FAF6F0;border:1px solid #2AB673;border-radius:10px;padding:10px;margin:12px 0 0;font-weight:700">🎁 ' + c.rewards_available + " ready: " + esc(p.reward) + '<button type="button" class="btn primary" style="width:100%;margin-top:8px" data-a="redeem">Redeem Once Now</button></div>' : "") +
       pendHtml + controls +
       '<button type="button" class="btn small" style="margin-top:12px" data-a="undo">Undo last action (15m)</button></div>';
   }
@@ -1235,7 +1428,7 @@ export const KADI_STAFF_JS = `(() => {
     const b = e.target.closest("button[data-a]");
     if (!b || !current) return;
     const action = b.dataset.a;
-    if (action === "redeem" && !confirm("Redeem for " + current.customer.name + "?")) return;
+    if (action === "redeem" && !confirm("Redeem reward once for " + current.customer.name + "?")) return;
     if (action === "undo" && !confirm("Undo last action for " + current.customer.name + "?")) return;
     const code = current.customer.code;
     const body = { code, action, force: forceNext };
@@ -1249,36 +1442,65 @@ export const KADI_STAFF_JS = `(() => {
     try {
       const r = await api("/api/staff/act", { method: "POST", body });
       current.customer = r.customer; current.tier = r.tier; forceNext = false;
-      toast("✓ " + r.message); renderCust();
+      toast("✓ " + r.message); renderCust(); loadRedemptions();
     } catch (err) {
       if (err.status === 409) forceNext = true;
       toast(err.message || "Connection error", true); b.disabled = false;
     }
   });
 
-  async function startCam() {
-    if (!("BarcodeDetector" in window)) { toast("Camera QR unsupported on this browser — type the 8-char code", true); return; }
-    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }); }
-    catch { toast("Camera permission denied", true); return; }
-    const v = $("#cam"); v.srcObject = stream; v.hidden = false; await v.play();
+  async function startOneScanReader() {
+    if (!("BarcodeDetector" in window)) {
+      toast("Zero-camera mode active: type the 6-character 1-Time Code shown on the guest card!", false);
+      $("#claimIn").focus();
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    } catch {
+      toast("Use the 6-character 1-Time Code above — no camera permission required!", false);
+      $("#claimIn").focus();
+      return;
+    }
+    const v = $("#cam");
+    v.srcObject = stream;
+    v.hidden = false;
+    await v.play();
     const det = new BarcodeDetector({ formats: ["qr_code"] });
-    scanning = true; $("#scan").textContent = "Stop Camera";
+    scanning = true;
+    $("#scanOnceBtn").textContent = "⏹ Stop 1-Scan Reader";
     const tick = async () => {
       if (!scanning) return;
       try {
         const found = await det.detect(v);
-        if (found.length && /^KADI:/i.test(found[0].rawValue)) { lookup(found[0].rawValue); return; }
+        if (found.length && found[0].rawValue) {
+          const val = String(found[0].rawValue).trim();
+          // Immediately halt reader after 1st frame so it NEVER double-scans!
+          stopCam();
+          if (/^KADI-RWD1:/i.test(val)) {
+            await redeemOnce(val);
+          } else {
+            showVerdict(false, "Not a Single-Use Kadi Reward Token", "Only live Kadi Staff-Only Single-Use Reward tokens are accepted here.", null);
+          }
+          return;
+        }
       } catch {}
-      setTimeout(tick, 250);
+      if (scanning) setTimeout(tick, 220);
     };
     tick();
   }
+
   function stopCam() {
     scanning = false;
     if (stream) stream.getTracks().forEach((t) => t.stop());
-    stream = null; $("#cam").hidden = true; $("#scan").textContent = "📷 Scan customer QR";
+    stream = null;
+    const v = $("#cam");
+    if (v) v.hidden = true;
+    const sb = $("#scanOnceBtn");
+    if (sb) sb.textContent = "🎯 In-App 1-Scan Reader";
   }
-  $("#scan").onclick = () => (scanning ? stopCam() : startCam());
+
+  $("#scanOnceBtn").onclick = () => (scanning ? stopCam() : startOneScanReader());
   boot();
 })();`;
 
