@@ -248,6 +248,8 @@ export async function executeFifoPointsBurn(params: {
   readonly customerId: number;
   readonly pointsToBurn: number;
   readonly clientId?: string | null | undefined;
+  readonly staffMemberId?: number | null | undefined;
+  readonly staffName?: string | undefined;
   readonly nowUnixSec?: number | undefined;
 }): Promise<{
   readonly transactionId: number;
@@ -323,8 +325,8 @@ export async function executeFifoPointsBurn(params: {
   }
 
   const txIns = await params.env.DB.prepare(
-    `INSERT INTO transactions(program_id,customer_id,type,amount,prev_stamps,prev_points,prev_lifetime,prev_rewards,prev_redeemed,prev_visits,prev_last_visit,prev_prepaid,prev_pass,prev_membership_until,created_at,client_id)
-     VALUES(?,?,'redeem_points',?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    `INSERT INTO transactions(program_id,customer_id,type,amount,prev_stamps,prev_points,prev_lifetime,prev_rewards,prev_redeemed,prev_visits,prev_last_visit,prev_prepaid,prev_pass,prev_membership_until,created_at,client_id,staff_member_id,staff_name)
+     VALUES(?,?,'redeem_points',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
   )
     .bind(
       params.programId,
@@ -341,7 +343,9 @@ export async function executeFifoPointsBurn(params: {
       cust.pass_remaining ?? 0,
       cust.membership_until ?? 0,
       now,
-      params.clientId ?? null
+      params.clientId ?? null,
+      params.staffMemberId ?? null,
+      params.staffName ?? ''
     )
     .run();
 

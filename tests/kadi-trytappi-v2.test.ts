@@ -32,6 +32,7 @@ function createSqliteD1Harness(): KadiD1DatabaseLike {
   db.exec(readFileSync(join(migDir, '0006_single_use_staff_pwa_rewards.sql'), 'utf8'));
   db.exec(readFileSync(join(migDir, '0007_sprint1_2_totp_wizard_batches.sql'), 'utf8'));
   db.exec(readFileSync(join(migDir, '0008_sprint3_fifo_expiry_pipeline.sql'), 'utf8'));
+  db.exec(readFileSync(join(migDir, '0009_sprint4_named_staff_and_billing.sql'), 'utf8'));
 
   return {
     prepare(sql: string): KadiD1PreparedStatement {
@@ -120,7 +121,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       '/poster.js',
       '/sw.js',
     ]) {
-      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=29`), env);
+      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=30`), env);
       expect(jsRes.status, `Expected 200 on ${jsRoute}`).toBe(200);
       const jsSource = await jsRes.text();
       expect(() => new vm.Script(jsSource, { filename: jsRoute }), `SyntaxError in ${jsRoute}`).not.toThrow();
@@ -2003,5 +2004,412 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       env
     );
     expect(delRes.status).toBe(200);
+  });
+
+  it('11. Sprint 4: Named Per-Cashier Staff PINs (Uniqueness, Attribution, Instant Suspension, Tier Caps) & Automated Pay-First M-Pesa STK / Ratiba SaaS Billing', async () => {
+    const whSecret = 'whsec_sprint4_staff_billing_2026';
+    const db = createSqliteD1Harness();
+    let capturedDarajaCallbackUrl = '';
+
+    const mockDarajaFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const u = String(input);
+      if (u.includes('/oauth/v1/generate')) {
+        return new Response(JSON.stringify({ access_token: 'daraja_oauth_tok_test', expires_in: '3599' }), { status: 200 });
+      }
+      if (u.includes('/mpesa/stkpush/v1/processrequest')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { CallBackURL: string; Amount: number };
+        capturedDarajaCallbackUrl = body.CallBackURL;
+        return new Response(
+          JSON.stringify({
+            MerchantRequestID: '29115-34620561-1',
+            CheckoutRequestID: 'ws_CO_10122026231500999',
+            ResponseCode: '0',
+            CustomerMessage: 'Success. Request accepted for processing',
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('ok', { status: 200 });
+    };
+
+    const env: KadiWorkerEnv = {
+      DB: db,
+      PBKDF2_ITERATIONS: '2000',
+      PAYMENT_WEBHOOK_SECRET: whSecret,
+      SAAS_BILLING_WEBHOOK_SECRET: whSecret,
+      DARAJA_CONSUMER_KEY: 'daraja_key_test',
+      DARAJA_CONSUMER_SECRET: 'daraja_sec_test',
+      DARAJA_SHORTCODE: '174379',
+      DARAJA_PASSKEY: 'bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919',
+      DARAJA_ENV: 'sandbox',
+      fetchImpl: mockDarajaFetch,
+    };
+    const worker = createKadiWorkerHandler();
+
+    // 1. Merchant signs up -> starts on trial_paylock (maxNamedStaff = 3, msgQuotaLimit = 50)
+    const sRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/signup`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'owner@nyalilounge.co.ke', password: 'StrongPassword123!' }),
+      }),
+      env
+    );
+    const mCookie = `kadi_m=${extractCookieValue(sRes, 'kadi_m')}`;
+
+    const pRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Nyali Ocean Lounge',
+          reward: 'Complimentary Coastal Cocktail',
+          kind: 'stamp',
+          currency: 'KSh ',
+          stamp_goal: 3,
+          stamp_min_spend: 0,
+          welcome_stamps: 2,
+          staffPin: '2580',
+        }),
+      }),
+      env
+    );
+    const prog = (await pRes.json()) as { id: number; slug: string };
+
+    // 2. Assigning a staff PIN identical to Master Owner PIN (2580) is rejected with 409
+    const dupMasterRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${prog.id}/staff`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Jane Wanjiku', role: 'waiter', pin: '2580' }),
+      }),
+      env
+    );
+    expect(dupMasterRes.status).toBe(409);
+
+    // 3. Create 3 named staff members (fills trial/duka 3-staff cap)
+    const stf1 = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${prog.id}/staff`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Jane Wanjiku', role: 'waiter', pin: '1414' }),
+      }),
+      env
+    );
+    expect(stf1.status).toBe(200);
+    const jane = ((await stf1.json()) as { staffMember: { id: number } }).staffMember;
+
+    // Duplicate peer PIN (1414) rejected with 409
+    const dupPeer = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${prog.id}/staff`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Brian Ochieng', role: 'barista', pin: '1414' }),
+      }),
+      env
+    );
+    expect(dupPeer.status).toBe(409);
+
+    await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${prog.id}/staff`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Brian Ochieng', role: 'barista', pin: '2828' }),
+      }),
+      env
+    );
+    await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${prog.id}/staff`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Peter Kamau', role: 'cashier', pin: '3939' }),
+      }),
+      env
+    );
+
+    // 4th named staff PIN on trial_paylock (cap 3) is blocked with 402 Upgrade Required!
+    const capBlocked = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${prog.id}/staff`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Mercy Achieng', role: 'waiter', pin: '4747' }),
+      }),
+      env
+    );
+    expect(capBlocked.status).toBe(402);
+
+    // 4. Jane Wanjiku logs into /api/staff/login with PIN 1414, stamps a guest & redeems reward -> shift audit attributes both to Jane!
+    const janeLogin = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/login`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug: prog.slug, pin: '1414' }),
+      }),
+      env
+    );
+    expect(janeLogin.status).toBe(200);
+    const janeLoginJson = (await janeLogin.json()) as { staff: { id: number; name: string } };
+    expect(janeLoginJson.staff.name).toBe('Jane Wanjiku (Waiter)');
+    const janeCookie = `kadi_s=${extractCookieValue(janeLogin, 'kadi_s')}`;
+
+    const guestJoin = await worker.fetch(
+      new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Hassan Ali', phone: '0712000111' }),
+      }),
+      env
+    );
+    const guest = (await guestJoin.json()) as { token: string; code: string };
+
+    // Jane adds 3rd stamp -> unlocks reward
+    const stampByJane = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/act`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: janeCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: guest.code, action: 'stamp', amount: 1 }),
+      }),
+      env
+    );
+    expect(stampByJane.status).toBe(200);
+
+    const guestCard = (await (await worker.fetch(new Request(`${ORIGIN}/api/card/${guest.token}`), env)).json()) as {
+      customer: { single_use_qr: string };
+    };
+
+    // Jane scans & burns the reward
+    const redeemByJane = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/redeem-once`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: janeCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tokenOrCode: guestCard.customer.single_use_qr }),
+      }),
+      env
+    );
+    expect(redeemByJane.status).toBe(200);
+    const redeemByJaneJson = (await redeemByJane.json()) as { redeemedByStaff: string };
+    expect(redeemByJaneJson.redeemedByStaff).toBe('Jane Wanjiku (Waiter)');
+
+    // Shift redemptions feed shows Jane Wanjiku (Waiter)
+    const redFeed = (await (
+      await worker.fetch(new Request(`${ORIGIN}/api/staff/redemptions`, { headers: { Cookie: janeCookie } }), env)
+    ).json()) as { redemptions: Array<{ staff_name: string }> };
+    expect(redFeed.redemptions[0]?.staff_name).toBe('Jane Wanjiku (Waiter)');
+
+    // 5. Manager suspends Jane -> Jane's active session is killed immediately (401), while her shift audit counts stay intact!
+    const suspendRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${prog.id}/staff/${jane.id}`, {
+        method: 'PATCH',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active: false }),
+      }),
+      env
+    );
+    expect(suspendRes.status).toBe(200);
+
+    const janeAfterSuspend = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/me`, { headers: { Cookie: janeCookie } }),
+      env
+    );
+    expect(janeAfterSuspend.status).toBe(401);
+
+    const staffReport = (await (
+      await worker.fetch(new Request(`${ORIGIN}/api/programs/${prog.id}/staff`, { headers: { Cookie: mCookie } }), env)
+    ).json()) as { staff: Array<{ id: number; active: boolean; stamps_and_bills: number; redemptions: number }> };
+    const janeRow = staffReport.staff.find((s) => s.id === jane.id)!;
+    expect(janeRow).toMatchObject({ active: false, stamps_and_bills: 1, redemptions: 1 });
+
+    // 6. Automated Pay-First M-Pesa STK Push Plan Upgrade to Biashara Growth (KSh 4,500/mo)
+    const chkRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/billing/checkout`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          planTier: 'biashara',
+          billingCycle: 'monthly',
+          rail: 'mpesa_stk',
+          phone: '0722 800 900',
+        }),
+      }),
+      env
+    );
+    expect(chkRes.status).toBe(200);
+    const chkJson = (await chkRes.json()) as {
+      invoiceId: string;
+      accountRef: string;
+      expectedAmountKes: number;
+      stkPushDispatched: boolean;
+      checkoutRequestId: string;
+    };
+    expect(chkJson.expectedAmountKes).toBe(4500);
+    expect(chkJson.stkPushDispatched).toBe(true);
+    expect(chkJson.checkoutRequestId).toBe('ws_CO_10122026231500999');
+    expect(capturedDarajaCallbackUrl).toContain(`invoice=${chkJson.invoiceId}`);
+    expect(capturedDarajaCallbackUrl).toContain('cb_sig=');
+
+    // STRICT PAY-FIRST: Before callback settles, planTier MUST remain trial_paylock!
+    const mePending = (await (
+      await worker.fetch(new Request(`${ORIGIN}/api/me`, { headers: { Cookie: mCookie } }), env)
+    ).json()) as { planTier: string; msgQuotaLimit: number };
+    expect(mePending.planTier).toBe('trial_paylock');
+    expect(mePending.msgQuotaLimit).toBe(50);
+
+    // Forged unsigned callback is rejected with 401
+    const forgedCb = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/saas-billing?invoice=${chkJson.invoiceId}&cb_sig=deadbeef`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ Body: { stkCallback: { ResultCode: 0 } } }),
+      }),
+      env
+    );
+    expect(forgedCb.status).toBe(401);
+
+    // Underpaid settlement (KSh 1,500 paid on a KSh 4,500 Biashara invoice) is rejected with 422!
+    const underBody = JSON.stringify({
+      invoiceId: chkJson.invoiceId,
+      providerReceipt: 'MPESA_UNDER_1500',
+      paidAmountKes: 1500,
+    });
+    const underRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/saas-billing`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-kadi-webhook-signature': await hmacHex(whSecret, underBody),
+        },
+        body: underBody,
+      }),
+      env
+    );
+    expect(underRes.status).toBe(422);
+
+    // Valid Safaricom Daraja STK Callback (ResultCode=0, Amount=4500, MpesaReceiptNumber='SJK994411M') upgrades automatically!
+    const darajaSuccessBody = JSON.stringify({
+      Body: {
+        stkCallback: {
+          MerchantRequestID: '29115-34620561-1',
+          CheckoutRequestID: 'ws_CO_10122026231500999',
+          ResultCode: 0,
+          ResultDesc: 'The service request is processed successfully.',
+          CallbackMetadata: {
+            Item: [
+              { Name: 'Amount', Value: 4500 },
+              { Name: 'MpesaReceiptNumber', Value: 'SJK994411M' },
+              { Name: 'PhoneNumber', Value: 254722800900 },
+            ],
+          },
+        },
+      },
+    });
+    const settleStk = await worker.fetch(
+      new Request(capturedDarajaCallbackUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: darajaSuccessBody,
+      }),
+      env
+    );
+    expect(settleStk.status).toBe(200);
+    const settleStkJson = (await settleStk.json()) as {
+      upgraded: boolean;
+      planTier: string;
+      msgQuotaLimit: number;
+      maxNamedStaff: number;
+    };
+    expect(settleStkJson).toMatchObject({
+      upgraded: true,
+      planTier: 'biashara',
+      msgQuotaLimit: 250,
+      maxNamedStaff: 10,
+    });
+
+    // Duplicate callback replay is 100% idempotent (does not double-extend period)
+    const replayStk = await worker.fetch(
+      new Request(capturedDarajaCallbackUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: darajaSuccessBody,
+      }),
+      env
+    );
+    expect(replayStk.status).toBe(200);
+    expect(((await replayStk.json()) as { idempotentReplay: boolean }).idempotentReplay).toBe(true);
+
+    // /api/me now reflects Biashara Growth (10 Named Staff, 250 Utility alerts), and adding extra staff PINs now succeeds!
+    const meUpgraded = (await (
+      await worker.fetch(new Request(`${ORIGIN}/api/me`, { headers: { Cookie: mCookie } }), env)
+    ).json()) as { planTier: string; msgQuotaLimit: number; maxNamedStaff: number; paidDaysLeft: number };
+    expect(meUpgraded.planTier).toBe('biashara');
+    expect(meUpgraded.msgQuotaLimit).toBe(250);
+    expect(meUpgraded.maxNamedStaff).toBe(10);
+    expect(meUpgraded.paidDaysLeft).toBeGreaterThanOrEqual(29);
+
+    // Re-activating Jane + adding Mercy (4th active staff member) now succeeds on Biashara!
+    await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${prog.id}/staff/${jane.id}`, {
+        method: 'PATCH',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active: true }),
+      }),
+      env
+    );
+    const mercyOk = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${prog.id}/staff`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Mercy Achieng', role: 'waiter', pin: '4747' }),
+      }),
+      env
+    );
+    expect(mercyOk.status).toBe(200);
+
+    // 7. Test Daraja C2B / M-Pesa Ratiba Standing Order Annual Enterprise Upgrade (KSh 95,000/yr)
+    const ratibaChk = (await (
+      await worker.fetch(
+        new Request(`${ORIGIN}/api/billing/checkout`, {
+          method: 'POST',
+          headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            planTier: 'enterprise',
+            billingCycle: 'annual',
+            rail: 'mpesa_ratiba',
+            phone: '0722 800 900',
+          }),
+        }),
+        env
+      )
+    ).json()) as { accountRef: string; expectedAmountKes: number };
+    expect(ratibaChk.expectedAmountKes).toBe(95000);
+
+    const c2bRatibaBody = JSON.stringify({
+      TransID: 'RATIBA95000K',
+      TransAmount: '95000.00',
+      BillRefNumber: ratibaChk.accountRef,
+      MSISDN: '254722800900',
+      IsRatiba: true,
+    });
+    const ratibaSettle = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/saas-billing`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-kadi-webhook-signature': await hmacHex(whSecret, c2bRatibaBody),
+        },
+        body: c2bRatibaBody,
+      }),
+      env
+    );
+    expect(ratibaSettle.status).toBe(200);
+    const meEnt = (await (
+      await worker.fetch(new Request(`${ORIGIN}/api/me`, { headers: { Cookie: mCookie } }), env)
+    ).json()) as { planTier: string; billingCycle: string; ratibaActive: boolean; msgQuotaLimit: number; maxNamedStaff: number };
+    expect(meEnt).toMatchObject({
+      planTier: 'enterprise',
+      billingCycle: 'annual',
+      ratibaActive: true,
+      msgQuotaLimit: 600,
+      maxNamedStaff: 9999,
+    });
   });
 });

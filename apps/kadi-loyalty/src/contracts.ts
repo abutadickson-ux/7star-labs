@@ -390,6 +390,88 @@ export const KadiGeofenceCheckSchema = z.object({
   longitude: z.number().min(-180).max(180),
 });
 
+// ---------------------------------------------------------------------------
+// Sprint 4A: Named Per-Cashier Staff PINs & Shift Accountability Contracts
+// ---------------------------------------------------------------------------
+export const KadiStaffRoleEnum = z.enum(['cashier', 'waiter', 'barista', 'supervisor', 'manager']);
+export type KadiStaffRole = z.infer<typeof KadiStaffRoleEnum>;
+
+export const KadiStaffMemberCreateSchema = z.object({
+  name: z.string().trim().min(2, 'Enter staff member full or first name').max(48),
+  role: KadiStaffRoleEnum.default('cashier'),
+  pin: z
+    .string()
+    .trim()
+    .regex(/^[0-9]{4,8}$/, 'Staff PIN must be 4 to 8 numbers (0–9)'),
+});
+
+export const KadiStaffMemberUpdateSchema = z
+  .object({
+    active: z.boolean().optional(),
+    role: KadiStaffRoleEnum.optional(),
+    newPin: z
+      .string()
+      .trim()
+      .default('')
+      .refine((v) => v === '' || /^[0-9]{4,8}$/.test(v), {
+        message: 'New PIN must be 4 to 8 numbers (0–9)',
+      }),
+  })
+  .refine((v) => v.active !== undefined || v.role !== undefined || v.newPin !== '', {
+    message: 'Provide active status, role, or a new 4–8 digit PIN to update',
+  });
+
+// ---------------------------------------------------------------------------
+// Sprint 4B: Automated M-Pesa STK / Ratiba / C2B / Pesapal KES SaaS Billing Contracts
+// ---------------------------------------------------------------------------
+export const KadiSaasPaidPlanEnum = z.enum(['duka', 'biashara', 'enterprise']);
+export type KadiSaasPaidPlan = z.infer<typeof KadiSaasPaidPlanEnum>;
+
+export const KadiSaasBillingCycleEnum = z.enum(['monthly', 'annual']);
+export type KadiSaasBillingCycle = z.infer<typeof KadiSaasBillingCycleEnum>;
+
+export const KadiSaasBillingRailEnum = z.enum([
+  'mpesa_stk',
+  'mpesa_ratiba',
+  'mpesa_paybill',
+  'pesapal_card',
+]);
+export type KadiSaasBillingRail = z.infer<typeof KadiSaasBillingRailEnum>;
+
+export const KadiSaasCheckoutInitiateSchema = z
+  .object({
+    planTier: KadiSaasPaidPlanEnum,
+    billingCycle: KadiSaasBillingCycleEnum.default('monthly'),
+    rail: KadiSaasBillingRailEnum.default('mpesa_stk'),
+    phone: z.string().trim().max(24).default(''),
+  })
+  .superRefine((val, ctx) => {
+    if (
+      (val.rail === 'mpesa_stk' || val.rail === 'mpesa_ratiba') &&
+      normalizePhoneMatchKey(val.phone).length !== 9
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Enter a valid Safaricom M-Pesa mobile number (e.g. 0722 000 000) for STK Push / Ratiba',
+        path: ['phone'],
+      });
+    }
+  });
+
+export const KadiSaasBillingWebhookSchema = z
+  .object({
+    invoiceId: z.string().trim().max(64).default(''),
+    accountRef: z.string().trim().max(32).default(''),
+    checkoutRequestId: z.string().trim().max(80).default(''),
+    providerReceipt: z.string().trim().min(4, 'Missing M-Pesa / payment receipt reference').max(80),
+    paidAmountKes: z.coerce.number().int().min(1, 'Paid amount must be positive').max(50_000_000),
+    ratibaActivated: z.coerce.boolean().optional(),
+  })
+  .refine(
+    (v) => Boolean(v.invoiceId || v.accountRef || v.checkoutRequestId),
+    'One of invoiceId, accountRef, or checkoutRequestId is required to match subscription invoice'
+  );
+
 export function computeHaversineMeters(
   lat1: number,
   lon1: number,

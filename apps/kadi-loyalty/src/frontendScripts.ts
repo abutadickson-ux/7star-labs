@@ -481,7 +481,7 @@ export const KADI_DASHBOARD_JS = `(() => {
       ? '<span class="badge-pill">' +
           (meInfo.planTier === "trial_paylock"
             ? ("14-Day Trial · " + (meInfo.trialDaysLeft ?? 14) + "d left")
-            : ("Plan: " + esc(meInfo.planTier))) +
+            : ("Plan: " + esc(String(meInfo.planTier).toUpperCase()) + (meInfo.paidDaysLeft !== null && meInfo.paidDaysLeft !== undefined ? " · " + meInfo.paidDaysLeft + "d" : "") + (meInfo.ratibaActive ? " · Ratiba" : ""))) +
           " · Alerts " + (meInfo.msgQuotaUsed ?? 0) + "/" + (meInfo.msgQuotaLimit ?? 50) + "</span>"
       : "";
     $("#progbar").innerHTML = programs.map((p) => '<button type="button" class="btn small ' + (cur && p.id === cur.id ? "primary" : "") + '" data-p="' + p.id + '">' + esc(p.name) + "</button>").join("") +
@@ -828,9 +828,21 @@ export const KADI_DASHBOARD_JS = `(() => {
           '<div class="muted" style="max-width:340px;font-size:13px"><b>Venue Slug:</b> <code>' + esc(cur.slug) + '</code>' + (joinCode ? ' · <b>6-Char Code:</b> <code>' + esc(joinCode) + '</code>' : '') + '<br>Error Correction Level H (30% scratch/spill recovery) with circular brand monogram badge.</div></div></div>' +
       '<div class="card-box" style="margin-top:14px"><h3>2. Tap-to-Review NFC / QR Stand URL</h3><p class="muted">Write this URL onto your NFC review cards or table tents to capture 5★ Google/TripAdvisor reviews and private service recovery.</p>' +
         '<div class="linkbox"><input readonly aria-label="Tap to review URL" value="' + esc(rev) + '" id="rl"><button type="button" class="btn" data-copy="rl">Copy</button></div></div>' +
-      '<div class="card-box" style="margin-top:14px"><h3>3. Installable Staff Rewards PWA (Single-Scan · Zero Generic Camera Access)</h3><p class="muted">Normal phone cameras cannot scan or open Kadi reward tokens. Install this PIN-locked Staff PWA on your counter phone — each customer reward scans or claims strictly <b>ONCE</b> and burns immediately.</p>' +
+      '<div class="card-box" style="margin-top:14px"><h3>3. Installable Staff Rewards PWA &amp; Named Per-Cashier PINs</h3><p class="muted">Normal phone cameras cannot scan or open Kadi reward tokens. Give each waiter, barista, or cashier their own unique 4–8 digit PIN below so every stamp, prepaid deduction, and reward scan is attributed by name.</p>' +
         '<div class="linkbox"><input readonly aria-label="Staff Rewards PWA URL" value="' + esc(staff) + '" id="sl"><button type="button" class="btn" data-copy="sl">Copy</button></div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><a class="btn primary" target="_blank" href="/staff/' + esc(cur.slug) + '">📲 Open &amp; Install Staff Rewards PWA</a><a class="btn" target="_blank" href="/staff">Universal Staff App (/staff)</a></div></div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;margin-bottom:14px"><a class="btn primary" target="_blank" href="/staff/' + esc(cur.slug) + '">📲 Open &amp; Install Staff Rewards PWA</a><a class="btn" target="_blank" href="/staff">Universal Staff App (/staff)</a></div>' +
+        '<hr style="border:0;border-top:1px solid var(--line);margin:14px 0">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin:0;font-size:16px">Named Cashier / Waiter PINs &amp; Shift Accountability</h3><span class="badge-pill" id="staffCapPill">Loading capacity…</span></div>' +
+        '<form id="addStaffF" style="margin-bottom:14px">' +
+          '<div class="row3">' +
+            '<div><label for="stfName" style="margin-top:4px">Staff Name</label><input id="stfName" maxlength="48" placeholder="e.g. Brian Ochieng" required></div>' +
+            '<div><label for="stfRole" style="margin-top:4px">Role</label><select id="stfRole"><option value="cashier">Cashier</option><option value="waiter">Waiter / Server</option><option value="barista">Barista / Bartender</option><option value="supervisor">Supervisor</option><option value="manager">Manager</option></select></div>' +
+            '<div><label for="stfPin" style="margin-top:4px">Unique 4–8 Digit PIN</label><input id="stfPin" type="text" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" placeholder="e.g. 4820" autocomplete="off" required></div>' +
+          '</div>' +
+          '<div class="err" id="stfErr" role="alert"></div>' +
+          '<button class="btn brand small" id="stfAddBtn" style="margin-top:4px">+ Assign Individual Staff PIN</button>' +
+        '</form>' +
+        '<div id="staffAuditBox" class="muted">Loading staff shift accountability…</div></div>' +
       '<div class="card-box" style="margin-top:14px"><h3>4. Automatic Payment Webhook (M-Pesa Daraja C2B / Stripe / Hospitality POS)</h3><p class="muted">Connect your payment gateway or 7Star Hospitality OS to auto-tick stamps by matching the guest&#39;s registered phone number or 8-char card code (HMAC-SHA256 header <code>x-kadi-webhook-signature</code>).</p>' +
         '<div class="linkbox"><input readonly aria-label="Auto-stamp webhook URL" value="' + esc(autoHook) + '" id="whl"><button type="button" class="btn" data-copy="whl">Copy</button></div></div>';
     const tblIn = $("#tblQrIn");
@@ -844,17 +856,174 @@ export const KADI_DASHBOARD_JS = `(() => {
     const cjBtn = $("#copyJoinCodeBtn");
     if (cjBtn && joinCode) cjBtn.onclick = () => navigator.clipboard.writeText(joinCode).then(() => toast("6-char venue code copied: " + joinCode));
     $("#content").querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => { const i = $("#" + b.dataset.copy); i.select(); navigator.clipboard.writeText(i.value).then(() => toast("Link copied")); }));
+
+    const stfPinEl = $("#stfPin");
+    if (stfPinEl) {
+      stfPinEl.addEventListener("input", () => {
+        const cleaned = stfPinEl.value.replace(/[^0-9]/g, "").slice(0, 8);
+        if (stfPinEl.value !== cleaned) stfPinEl.value = cleaned;
+      });
+    }
+
+    async function loadStaffTable() {
+      const box = $("#staffAuditBox");
+      if (!box) return;
+      try {
+        const r = await api("/api/programs/" + cur.id + "/staff");
+        const activeCnt = r.staff.filter((s) => s.active).length;
+        const capEl = $("#staffCapPill");
+        if (capEl) {
+          capEl.textContent = r.maxNamedStaff > 900
+            ? (activeCnt + " Active Named Staff (Unlimited)")
+            : (activeCnt + " / " + r.maxNamedStaff + " Active Named Staff (" + String(r.planTier).toUpperCase() + ")");
+        }
+        const masterRow =
+          '<tr style="background:rgba(33,70,96,.04)"><td><b>Owner / Master PIN</b><div class="muted" style="font-size:11px">Manager Fallback PIN</div></td>' +
+          '<td><span class="badge-pill">Master</span></td>' +
+          "<td>" + r.masterPinActivity.stamps_and_bills + "</td>" +
+          "<td>" + r.masterPinActivity.redemptions + "</td>" +
+          "<td>" + r.masterPinActivity.undos + "</td>" +
+          '<td class="muted" style="font-size:12px">Edit in Card Settings</td></tr>';
+
+        const staffRows = r.staff.map((s) => {
+          const lastStr = s.last_login_at ? new Date(s.last_login_at * 1000).toLocaleDateString("en-KE", { day: "2-digit", month: "short" }) : "Never";
+          const undoStyle = s.undos > 0 ? ' style="color:#BE123C;font-weight:800"' : "";
+          return "<tr><td><b>" + esc(s.name) + '</b><div class="muted" style="font-size:11px">' + esc(s.role.toUpperCase()) + " · Last login: " + esc(lastStr) + "</div></td>" +
+            "<td>" + (s.active ? '<span style="color:#1E8E5A;font-weight:700">● Active</span>' : '<span class="muted">Suspended</span>') + "</td>" +
+            "<td>" + s.stamps_and_bills + "</td>" +
+            "<td><b>" + s.redemptions + "</b></td>" +
+            "<td" + undoStyle + ">" + s.undos + "</td>" +
+            '<td><div style="display:flex;gap:6px;flex-wrap:wrap">' +
+              '<button type="button" class="btn small" data-stf-toggle="' + s.id + '" data-stf-act="' + (s.active ? "0" : "1") + '">' + (s.active ? "Suspend" : "Reactivate") + "</button>" +
+              '<button type="button" class="btn small" data-stf-pin="' + s.id + '" data-stf-name="' + esc(s.name) + '">Reset PIN</button>' +
+            "</div></td></tr>";
+        }).join("");
+
+        box.innerHTML =
+          '<div class="table-wrap"><table><tr><th>Staff Member</th><th>Status</th><th>Stamps/Bills</th><th>Redeemed</th><th>Undos</th><th>Actions</th></tr>' +
+          masterRow + staffRows + "</table></div>";
+      } catch (err) {
+        box.textContent = err.message || "Could not load staff PINs";
+      }
+    }
+
+    $("#addStaffF").onsubmit = async (e) => {
+      e.preventDefault();
+      const pinVal = ($("#stfPin").value || "").replace(/[^0-9]/g, "");
+      if (pinVal.length < 4 || pinVal.length > 8) {
+        $("#stfErr").textContent = "Staff PIN must be 4 to 8 numbers (0–9).";
+        return;
+      }
+      $("#stfAddBtn").disabled = true;
+      $("#stfErr").textContent = "";
+      try {
+        await api("/api/programs/" + cur.id + "/staff", {
+          method: "POST",
+          body: { name: $("#stfName").value.trim(), role: $("#stfRole").value, pin: pinVal },
+        });
+        $("#addStaffF").reset();
+        toast("✓ Individual staff PIN assigned!");
+        loadStaffTable();
+      } catch (err) {
+        $("#stfErr").textContent = err.message;
+      } finally {
+        $("#stfAddBtn").disabled = false;
+      }
+    };
+
+    $("#staffAuditBox").addEventListener("click", async (e) => {
+      const tog = e.target.closest("[data-stf-toggle]");
+      if (tog) {
+        const nextAct = tog.dataset.stfAct === "1";
+        try {
+          await api("/api/programs/" + cur.id + "/staff/" + tog.dataset.stfToggle, {
+            method: "PATCH",
+            body: { active: nextAct },
+          });
+          toast(nextAct ? "Staff PIN reactivated" : "Staff PIN suspended & live sessions locked");
+          loadStaffTable();
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
+      const rst = e.target.closest("[data-stf-pin]");
+      if (rst) {
+        const rawNew = prompt("Enter a new unique 4–8 digit PIN for " + rst.dataset.stfName + ":", "");
+        if (!rawNew) return;
+        const cleanNew = rawNew.replace(/[^0-9]/g, "");
+        if (cleanNew.length < 4 || cleanNew.length > 8) {
+          toast("PIN must be 4 to 8 numbers (0–9)", true);
+          return;
+        }
+        try {
+          await api("/api/programs/" + cur.id + "/staff/" + rst.dataset.stfPin, {
+            method: "PATCH",
+            body: { newPin: cleanNew },
+          });
+          toast("✓ New PIN saved for " + rst.dataset.stfName);
+          loadStaffTable();
+        } catch (err) { toast(err.message, true); }
+      }
+    });
+
+    loadStaffTable();
   }
 
-  function account() {
+  async function account() {
+    meInfo = await api("/api/me").catch(() => meInfo);
+    const tierNow = (meInfo && meInfo.planTier) || "trial_paylock";
+    const expDateStr = meInfo && meInfo.planExpiresAt > 0
+      ? new Date(meInfo.planExpiresAt * 1000).toLocaleDateString("en-KE", { day: "2-digit", month: "short", year: "numeric" })
+      : (meInfo && meInfo.trialEndsAt > 0 ? new Date(meInfo.trialEndsAt * 1000).toLocaleDateString("en-KE", { day: "2-digit", month: "short", year: "numeric" }) : "—");
+    let selectedPlan = tierNow === "duka" || tierNow === "enterprise" ? tierNow : "biashara";
+    let selectedCycle = (meInfo && meInfo.billingCycle === "annual") ? "annual" : "monthly";
+
+    const PLAN_META = {
+      duka: { label: "Duka Starter", monthly: 1500, annual: 15000, desc: "3 Named Staff PINs · 50 Utility Alerts/mo · Stamps & Points" },
+      biashara: { label: "Biashara Growth", monthly: 4500, annual: 45000, desc: "10 Named Staff PINs · 250 Utility Alerts/mo · All 7 Formats + M-Pesa Auto-Stamp" },
+      enterprise: { label: "Enterprise & Multi-Branch", monthly: 9500, annual: 95000, desc: "Unlimited Staff PINs · 600 Utility Alerts/mo · Webhooks + Multi-Branch" },
+    };
+
     $("#content").innerHTML =
-      '<div class="card-box"><h3>Kadi Kenya Subscription Plan (Strictly Kenyan Shillings · KES)</h3>' +
-        '<p class="muted">Your account starts on a <b>14-Day Free Trial (KSh 0)</b>. Activate any KSh monthly or annual plan below via Safaricom M-Pesa or Pesapal/Paystack KES Card (Annual saves 2 months):</p>' +
-        '<div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-top:10px">' +
-          '<div class="stat"><b>KSh 1,500<small style="font-size:12px">/mo</small></b><span>Duka Starter (3 Staff · Stamps &amp; Points)</span><a class="btn small primary" style="width:100%;margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/254758667974?text=Hi%207Star%20Labs%2C%20activate%20Kadi%20Duka%20Starter%20(KSh%201%2C500%2Fmo)%20via%20M-Pesa">Activate via M-Pesa</a></div>' +
-          '<div class="stat" style="border-color:var(--rose);background:var(--rose-soft)"><b>KSh 4,500<small style="font-size:12px">/mo</small></b><span>Biashara Growth (All 7 Formats + Auto-Stamp)</span><a class="btn small brand" style="width:100%;margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/254758667974?text=Hi%207Star%20Labs%2C%20activate%20Kadi%20Biashara%20Growth%20(KSh%204%2C500%2Fmo)%20via%20M-Pesa">Activate via M-Pesa</a></div>' +
-          '<div class="stat"><b>KSh 9,500<small style="font-size:12px">/mo</small></b><span>Enterprise (Unlimited Staff + Webhooks)</span><a class="btn small primary" style="width:100%;margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/254758667974?text=Hi%207Star%20Labs%2C%20activate%20Kadi%20Enterprise%20(KSh%209%2C500%2Fmo)%20via%20M-Pesa">Activate via M-Pesa</a></div>' +
-        '</div></div>' +
+      '<div class="card-box">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
+          '<h3 style="margin:0">Automated Kenyan Shilling (KSh) Plan &amp; M-Pesa Billing</h3>' +
+          '<span class="badge-pill">Current: ' + esc(tierNow.toUpperCase()) + (meInfo && meInfo.ratibaActive ? " · Ratiba Auto-Renew" : "") + "</span>" +
+        "</div>" +
+        '<div class="stat-grid">' +
+          '<div class="stat"><b>' + esc(tierNow === "trial_paylock" ? "14d Trial" : tierNow.toUpperCase()) + '</b><span>Valid until ' + esc(expDateStr) + '</span></div>' +
+          '<div class="stat"><b>' + ((meInfo && meInfo.msgQuotaUsed) || 0) + " / " + ((meInfo && meInfo.msgQuotaLimit) || 50) + '</b><span>Monthly Utility Alerts</span></div>' +
+          '<div class="stat"><b>' + ((meInfo && meInfo.maxNamedStaff > 900) ? "Unlimited" : ((meInfo && meInfo.maxNamedStaff) || 3)) + '</b><span>Named Staff PIN Limit</span></div>' +
+        "</div>" +
+
+        '<form id="saasBillF" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
+            '<strong style="font-size:14px;color:var(--brand)">1. Choose KSh Plan &amp; Billing Cycle</strong>' +
+            '<div class="bill-toggle" id="acctCycleToggle" style="margin:0">' +
+              '<button type="button" data-cyc="monthly" class="' + (selectedCycle === "monthly" ? "on" : "") + '">Monthly (KSh)</button>' +
+              '<button type="button" data-cyc="annual" class="' + (selectedCycle === "annual" ? "on" : "") + '">Annual (Save 17% · 2 Mo Free)</button>' +
+            "</div>" +
+          "</div>" +
+          '<div class="stat-grid" id="acctPlanCards" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))"></div>' +
+
+          '<div class="row" style="margin-top:10px">' +
+            '<div><label for="billRail" style="margin-top:0">2. Kenyan Shilling Payment Rail</label>' +
+              '<select id="billRail">' +
+                '<option value="mpesa_stk">📱 Safaricom M-Pesa Instant STK Push (Auto-Upgrades)</option>' +
+                '<option value="mpesa_ratiba">🔁 Safaricom M-Pesa Ratiba Standing Order (Auto-Renew)</option>' +
+                '<option value="mpesa_paybill">⚡ M-Pesa Paybill / Buy Goods C2B (Account Ref)</option>' +
+                '<option value="pesapal_card">💳 Pesapal / Paystack Visa &amp; Mastercard (KES)</option>' +
+              "</select></div>" +
+            '<div><label for="billPhone" style="margin-top:0">3. Safaricom M-Pesa Mobile Number</label>' +
+              '<input id="billPhone" type="tel" inputmode="tel" placeholder="e.g. 0722 000 000" value="' + esc((meInfo && (meInfo.billingPhone || meInfo.phone)) || "") + '"></div>' +
+          "</div>" +
+          '<div class="err" id="billErr" role="alert"></div>' +
+          '<button class="btn brand" id="billSubmitBtn" style="width:100%;margin-top:8px">⚡ Pay &amp; Auto-Activate Selected Plan</button>' +
+        "</form>" +
+        '<div id="billLiveNotice" class="netbar ok" hidden style="margin-top:12px"></div>' +
+      "</div>" +
+
+      '<div class="card-box" style="margin-top:14px"><h3>Subscription Invoices &amp; M-Pesa Receipts</h3><div id="billInvBox" class="muted">Loading billing history…</div></div>' +
+
       '<div class="card-box" style="margin-top:14px"><h3>Change Password</h3><form id="pwF">' +
         '<label for="pw1">Current password</label><input id="pw1" type="password" autocomplete="current-password" required>' +
         '<label for="pw2">New password (8+ characters)</label><input id="pw2" type="password" minlength="8" autocomplete="new-password" required>' +
@@ -877,6 +1046,110 @@ export const KADI_DASHBOARD_JS = `(() => {
         $("#rkOut").innerHTML = '<div class="card-box" style="text-align:center;font:700 19px ui-monospace,Consolas,monospace;background:#fffbe6">' + esc(r.recoveryKey) + '</div><p class="muted">Save this key now — shown once only.</p>';
       } catch (err) { $("#rkErr").textContent = err.message; }
     };
+
+    function renderPlanCards() {
+      const wrap = $("#acctPlanCards");
+      if (!wrap) return;
+      wrap.innerHTML = ["duka", "biashara", "enterprise"].map((k) => {
+        const m = PLAN_META[k];
+        const amt = selectedCycle === "annual" ? m.annual : m.monthly;
+        const isSel = selectedPlan === k;
+        return '<button type="button" data-pick-tier="' + k + '" class="stat" style="text-align:left;cursor:pointer;border:' +
+          (isSel ? "2px solid var(--rose);background:var(--rose-soft)" : "1px solid var(--line)") + '">' +
+          '<div style="font-size:12px;font-weight:800;color:var(--rose)">' + esc(m.label) + (isSel ? " ✓" : "") + "</div>" +
+          "<b>KSh " + fmtNum(amt) + '<small style="font-size:12px">/' + (selectedCycle === "annual" ? "yr" : "mo") + "</small></b>" +
+          "<span>" + esc(m.desc) + "</span></button>";
+      }).join("");
+      const btn = $("#billSubmitBtn");
+      if (btn) {
+        const amt = selectedCycle === "annual" ? PLAN_META[selectedPlan].annual : PLAN_META[selectedPlan].monthly;
+        btn.textContent = "⚡ Pay KSh " + fmtNum(amt) + " & Auto-Activate " + PLAN_META[selectedPlan].label;
+      }
+    }
+
+    $("#acctPlanCards").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-pick-tier]");
+      if (!b) return;
+      selectedPlan = b.dataset.pickTier;
+      renderPlanCards();
+    });
+    $("#acctCycleToggle").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-cyc]");
+      if (!b) return;
+      selectedCycle = b.dataset.cyc;
+      $("#acctCycleToggle").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+      renderPlanCards();
+    });
+    renderPlanCards();
+
+    async function loadInvoices() {
+      const box = $("#billInvBox");
+      if (!box) return null;
+      try {
+        const { invoices } = await api("/api/billing/invoices");
+        if (!invoices.length) {
+          box.textContent = "No subscription invoices yet — your 14-day free trial is active.";
+          return invoices;
+        }
+        box.innerHTML =
+          '<div class="table-wrap"><table><tr><th>Account Ref</th><th>Plan</th><th>Amount</th><th>M-Pesa Receipt</th><th>Status</th></tr>' +
+          invoices.map((inv) => {
+            const stStyle = inv.status === "paid" ? "color:#1E8E5A;font-weight:800" : (inv.status === "underpaid" || inv.status === "failed" ? "color:#BE123C;font-weight:700" : "color:#7A5200;font-weight:700");
+            return "<tr><td><code>" + esc(inv.account_ref) + "</code></td>" +
+              "<td><b>" + esc(inv.target_plan.toUpperCase()) + '</b> <span class="muted">(' + esc(inv.billing_cycle) + ")</span></td>" +
+              "<td>KSh " + fmtNum(inv.expected_amount_kes) + "</td>" +
+              "<td>" + esc(inv.provider_receipt || "—") + "</td>" +
+              '<td style="' + stStyle + '">' + esc(inv.status.toUpperCase()) + "</td></tr>";
+          }).join("") + "</table></div>";
+        return invoices;
+      } catch {
+        box.textContent = "Could not load invoices.";
+        return null;
+      }
+    }
+
+    $("#saasBillF").onsubmit = async (e) => {
+      e.preventDefault();
+      $("#billSubmitBtn").disabled = true;
+      $("#billErr").textContent = "";
+      try {
+        const r = await api("/api/billing/checkout", {
+          method: "POST",
+          body: {
+            planTier: selectedPlan,
+            billingCycle: selectedCycle,
+            rail: $("#billRail").value,
+            phone: $("#billPhone").value.trim(),
+          },
+        });
+        const notice = $("#billLiveNotice");
+        notice.hidden = false;
+        notice.textContent = r.instructions + " (Waiting for Pay-First M-Pesa confirmation…)";
+        if (r.redirectUrl) window.open(r.redirectUrl, "_blank", "noopener");
+        await loadInvoices();
+
+        let polls = 0;
+        const pollTimer = setInterval(async () => {
+          polls++;
+          if (polls > 25 || tab !== "account") { clearInterval(pollTimer); return; }
+          const list = await loadInvoices();
+          const hit = (list || []).find((x) => x.id === r.invoiceId);
+          if (hit && hit.status === "paid") {
+            clearInterval(pollTimer);
+            meInfo = await api("/api/me").catch(() => meInfo);
+            toast("🎉 M-Pesa verified! Upgraded to " + hit.target_plan.toUpperCase());
+            render();
+          }
+        }, 4000);
+      } catch (err) {
+        $("#billErr").textContent = err.message;
+      } finally {
+        const b = $("#billSubmitBtn");
+        if (b) b.disabled = false;
+      }
+    };
+
+    loadInvoices();
   }
 
   init();
@@ -1372,9 +1645,10 @@ export const KADI_STAFF_JS = `(() => {
   const urlSlug = (location.pathname.split("/")[2] || "").trim().toLowerCase();
   let slug = urlSlug || (localStorage.getItem("kadi:last_staff_slug") || "").trim().toLowerCase();
   const keyProg = () => "kadi:staffprog:" + (slug || "default");
+  const keyWho = () => "kadi:staffwho:" + (slug || "default");
   const keyQueue = () => "kadi:queue:" + (slug || "default");
   const keyFailed = () => "kadi:failed:" + (slug || "default");
-  let program = null, current = null, stream = null, scanning = false, forceNext = false, syncing = false, deferredInstall = null;
+  let program = null, staffWho = null, current = null, stream = null, scanning = false, forceNext = false, syncing = false, deferredInstall = null;
 
   const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast("Storage full", true); } };
@@ -1424,13 +1698,16 @@ export const KADI_STAFF_JS = `(() => {
       localStorage.setItem("kadi:last_staff_slug", slug);
       syncManifestLink(slug);
       program = r.program;
+      staffWho = r.staff || { name: "Staff" };
       save(keyProg(), program);
+      save(keyWho(), staffWho);
       showMain();
       flush();
       loadRedemptions();
     } catch (e) {
       if (!e.status && slug) {
         program = load(keyProg(), null);
+        staffWho = load(keyWho(), { name: "Staff" });
         if (program) { showMain(); return; }
         showLogin("Offline — connect once to unlock with Staff PIN.");
         return;
@@ -1443,7 +1720,7 @@ export const KADI_STAFF_JS = `(() => {
     $("#loginF").hidden = true;
     $("#main").hidden = false;
     $("#logout").hidden = false;
-    $("#biz").textContent = program.name + " · Staff";
+    $("#biz").textContent = program.name + " · " + ((staffWho && staffWho.name) || "Staff");
     $("#rewardSummary").textContent = "Perk: " + program.reward;
     document.title = program.name + " · Kadi Staff PWA";
     renderNet();
@@ -1479,7 +1756,9 @@ export const KADI_STAFF_JS = `(() => {
       localStorage.setItem("kadi:last_staff_slug", slug);
       syncManifestLink(slug);
       program = res.program;
+      staffWho = res.staff || { name: "Staff" };
       save(keyProg(), program);
+      save(keyWho(), staffWho);
       $("#pin").value = "";
       showMain();
       flush();
@@ -1576,13 +1855,19 @@ export const KADI_STAFF_JS = `(() => {
         return;
       }
       box.innerHTML =
-        '<div class="table-wrap"><table><tr><th>Guest</th><th>Time</th><th>Status</th><th></th></tr>' +
+        '<div class="table-wrap"><table><tr><th>Guest</th><th>By Staff</th><th>Time</th><th>Status</th><th></th></tr>' +
         r.redemptions.map((x) => {
           const tStr = new Date(x.created_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
           const canUndo = !x.undone && (Date.now() / 1000 - x.created_at <= 900);
+          const statusBadge = x.undone
+            ? '<span class="muted">Undone</span>'
+            : (x.type === "redeem_points"
+                ? '<span style="color:#34D399;font-weight:700">✓ ' + x.amount + ' pts FIFO</span>'
+                : '<span style="color:#34D399;font-weight:700">✓ 1-Scan Burned</span>');
           return "<tr><td><b>" + esc(x.name) + '</b><div class="muted" style="font-size:11px">' + esc(x.code) + "</div></td>" +
+            '<td style="font-size:12px">' + esc(x.staff_name || "Master PIN") + "</td>" +
             "<td>" + esc(tStr) + "</td>" +
-            "<td>" + (x.undone ? '<span class="muted">Undone</span>' : '<span style="color:#34D399;font-weight:700">✓ 1-Scan Burned</span>') + "</td>" +
+            "<td>" + statusBadge + "</td>" +
             "<td>" + (canUndo ? '<button type="button" class="btn small" data-undo-code="' + esc(x.code) + '" data-undo-name="' + esc(x.name) + '">Undo</button>' : "") + "</td></tr>";
         }).join("") +
         "</table></div>";
