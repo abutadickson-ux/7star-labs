@@ -1,6 +1,15 @@
 import { signGoogleWalletVipPass } from '@7star/payments';
 import { buildVapidAuthorizationHeader } from '@7star/ui';
 import {
+  buildNativeApplePkpassBundle,
+  deriveApplePassAuthToken,
+  dispatchWhatsAppViaN8nBridge,
+  isApplePkpassCertConfigured,
+  notifyAppleWalletPassUpdated,
+  signGoogleWalletSaveUrlViaN8nBridge,
+  verifyAndConsumeBridgeOperation,
+} from './appleWalletAndBridge.ts';
+import {
   computeHaversineMeters,
   KadiCustomerAlertsPrefSchema,
   KadiCustomerJoinSchema,
@@ -23,6 +32,8 @@ import {
   KadiStaffRedeemOnceSchema,
   KadiTableCheckinSchema,
   KadiTapReviewSubmitSchema,
+  KadiTillWizardSaveSchema,
+  KadiTillWizardTestPingSchema,
   KadiVerifyCheckoutWebhookSchema,
   normalizePhoneMatchKey,
   type KadiCardKind,
@@ -44,6 +55,13 @@ import {
   settleVerifiedSaasBillingEvent,
   verifySaasStkIntentHandshake,
 } from './staffAndSaasBilling.ts';
+import {
+  ensureProgramTillWebhookConfig,
+  parseMultiProviderTillWebhookPayload,
+  rotateProgramTillWebhookToken,
+  runSelfServeTillKsh1TestPing,
+  verifyProgramTillWebhookAuth,
+} from './tillSelfLinkingWizard.ts';
 import {
   buildCompactKadiTotpQr,
   currentTotpStep,
@@ -75,6 +93,7 @@ export interface KadiWorkerEnv {
   readonly PAYMENT_WEBHOOK_SECRET?: string | undefined;
   readonly SAAS_BILLING_WEBHOOK_SECRET?: string | undefined;
   readonly N8N_DARAJA_STK_WEBHOOK_URL?: string | undefined;
+  readonly N8N_MESSAGING_WALLET_WEBHOOK_URL?: string | undefined;
   readonly SAAS_MPESA_TILL?: string | undefined;
   readonly DARAJA_CONSUMER_KEY?: string | undefined;
   readonly DARAJA_CONSUMER_SECRET?: string | undefined;
@@ -87,6 +106,7 @@ export interface KadiWorkerEnv {
   readonly SAAS_PESAPAL_CHECKOUT_URL?: string | undefined;
   readonly WHATSAPP_ACCESS_TOKEN?: string | undefined;
   readonly WHATSAPP_PHONE_NUMBER_ID?: string | undefined;
+  readonly WHATSAPP_OTP_TEMPLATE_NAME?: string | undefined;
   readonly META_APP_SECRET?: string | undefined;
   readonly META_WEBHOOK_VERIFY_TOKEN?: string | undefined;
   readonly SMS_WEBHOOK_URL?: string | undefined;
@@ -97,6 +117,12 @@ export interface KadiWorkerEnv {
   readonly GOOGLE_WALLET_ISSUER_EMAIL?: string | undefined;
   readonly GOOGLE_WALLET_PRIVATE_KEY_PEM?: string | undefined;
   readonly GOOGLE_WALLET_ISSUER_ID?: string | undefined;
+  readonly APPLE_PASS_TYPE_ID?: string | undefined;
+  readonly APPLE_TEAM_ID?: string | undefined;
+  readonly APPLE_PASS_CERT_PEM?: string | undefined;
+  readonly APPLE_PASS_KEY_PEM?: string | undefined;
+  readonly APPLE_WWDR_CERT_PEM?: string | undefined;
+  readonly APPLE_APNS_BRIDGE_URL?: string | undefined;
   readonly VAPID_PUBLIC_KEY?: string | undefined;
   readonly VAPID_PRIVATE_JWK_JSON?: string | undefined;
   readonly VAPID_SUBJECT?: string | undefined;
@@ -321,6 +347,11 @@ interface ProgramRow {
   logo_monogram?: string;
   point_ttl_days?: number;
   ksh_per_point?: number;
+  till_webhook_token?: string;
+  till_provider?: 'daraja_c2b' | 'paystack_webhook' | 'pesapal_ipn';
+  till_verified?: number;
+  till_last_ping_at?: number;
+  till_last_ping_ref?: string;
   members?: number;
 }
 
@@ -353,6 +384,7 @@ interface CustomerRow {
   qr_secret_version?: number;
   last_redeemed_step?: number;
   marketing_opt_out?: number;
+  pass_updated_at?: number;
 }
 
 const getIter = (env: KadiWorkerEnv): number =>
@@ -1113,6 +1145,7 @@ async function settleVerifiedCheckout(
     const updatedCust = await env.DB.prepare('SELECT * FROM customers WHERE id=?')
       .bind(cust.id)
       .first<CustomerRow>();
+    await notifyAppleWalletPassUpdated(env, cust.id, t);
 
     return {
       idempotentReplay: false,
@@ -1178,6 +1211,7 @@ async function settleVerifiedCheckout(
   const updated = await env.DB.prepare('SELECT * FROM customers WHERE id=?')
     .bind(cust.id)
     .first<CustomerRow>();
+  await notifyAppleWalletPassUpdated(env, cust.id, t);
 
   return {
     idempotentReplay: false,
@@ -1395,8 +1429,8 @@ export async function handleKadiApiRequest(
     const probe = await env.DB.prepare('SELECT 1 AS ok').first<{ ok: number }>();
     return jsonResp({
       ok: probe?.ok === 1,
-      service: '7Star Kadi Loyalty & Reputation OS (Kenya KES Edition v2.6)',
-      version: '2.6.0',
+      service: '7Star Kadi Loyalty & Reputation OS (Kenya KES Edition v3.0)',
+      version: '3.0.0',
       currency: 'KES',
       formats: ['stamp', 'points', 'tier', 'prepaid', 'membership', 'multivisit', 'coupon'],
     });
@@ -1669,6 +1703,329 @@ export async function handleKadiApiRequest(
     }
   }
 
+  // Zero-Trust HMAC Handshake for n8n Meta WhatsApp & Google Wallet RS256 Bridge
+  if (path === '/api/webhooks/verify-bridge-op' && method === 'GET') {
+    await throttle(env, `bridge_op:${clientIp(req)}`, 60, 60);
+    const verified = await verifyAndConsumeBridgeOperation({
+      env,
+      opId: url.searchParams.get('op') ?? '',
+      submittedSig: url.searchParams.get('sig') ?? '',
+    });
+    return jsonResp(verified);
+  }
+
+  // Per-Programme 1-Click Self-Serve Daraja C2B / Paystack Kenya / Pesapal IPN Auto-Stamp Webhook
+  let preCsrfMatch = path.match(/^\/api\/webhooks\/till\/([a-z0-9-]+)$/);
+  if (preCsrfMatch && (method === 'GET' || method === 'POST')) {
+    const slug = preCsrfMatch[1]!;
+    if (method === 'GET') {
+      return jsonResp({
+        ok: true,
+        status: 'kadi_till_webhook_ready',
+        slug,
+        message: 'POST Daraja C2B, Paystack charge.success, or Pesapal IPN JSON to this URL.',
+      });
+    }
+    await throttle(env, `till_wh:${slug}:${clientIp(req)}`, 180, 60);
+    const prog = await env.DB.prepare('SELECT * FROM programs WHERE slug=?').bind(slug).first<ProgramRow>();
+    if (!prog) throw new KadiHttpError(404, 'Programme not found');
+    const rawText = await readBoundedText(req, 32_768);
+    const authOk = await verifyProgramTillWebhookAuth({
+      expectedToken: prog.till_webhook_token ?? '',
+      queryKey: url.searchParams.get('key') ?? '',
+      headerKey: req.headers.get('x-kadi-till-token') ?? '',
+      paystackSigHeader: req.headers.get('x-paystack-signature') ?? '',
+      rawBodyText: rawText,
+    });
+    if (!authOk) {
+      throw new KadiHttpError(401, 'Invalid or rotated Till webhook key');
+    }
+    let parsedJson: Record<string, unknown>;
+    try {
+      const obj = JSON.parse(rawText);
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+        throw new Error('Expected JSON object');
+      }
+      parsedJson = obj as Record<string, unknown>;
+    } catch {
+      throw new KadiHttpError(400, 'Invalid Till webhook JSON');
+    }
+
+    const parsed = parseMultiProviderTillWebhookPayload(parsedJson);
+    if (parsed.kind === 'ignored') {
+      return jsonResp({ ResultCode: 0, ResultDesc: 'Accepted', ok: true, ignored: true, reason: parsed.reason });
+    }
+
+    const t = nowSec();
+    if (parsed.isTestPing) {
+      const phone9 = normalizePhoneMatchKey(parsed.phone);
+      const matchedCust = phone9
+        ? await env.DB.prepare('SELECT code FROM customers WHERE program_id=? AND phone_norm=? ORDER BY id DESC LIMIT 1')
+            .bind(prog.id, phone9)
+            .first<{ code: string }>()
+        : null;
+      await env.DB.prepare(
+        `INSERT INTO till_ping_logs(program_id,provider,ping_ref,phone_e164,amount_kes,matched_customer_code,created_at)
+         VALUES(?,?,?,?,?,?,?)`
+      )
+        .bind(
+          prog.id,
+          parsed.provider,
+          parsed.providerRef,
+          phone9 ? `+254${phone9}` : parsed.phone,
+          parsed.paidAmountKes,
+          matchedCust?.code ?? '',
+          t
+        )
+        .run();
+      await env.DB.prepare('UPDATE programs SET till_verified=1, till_last_ping_at=?, till_last_ping_ref=? WHERE id=?')
+        .bind(t, parsed.providerRef, prog.id)
+        .run();
+      return jsonResp({
+        ResultCode: 0,
+        ResultDesc: 'Accepted',
+        ok: true,
+        verifiedTestPing: true,
+        dryRunIsolated: true,
+        providerRef: parsed.providerRef,
+      });
+    }
+
+    if (!(prog.auto_stamp_enabled ?? 1)) {
+      return jsonResp({ ResultCode: 0, ResultDesc: 'Accepted', ok: true, autoStamped: false, reason: 'auto_stamp_disabled' });
+    }
+
+    const existingChk = await env.DB.prepare('SELECT id, customer_id FROM payment_checkouts WHERE provider_ref=?')
+      .bind(parsed.providerRef)
+      .first<{ id: string; customer_id: number }>();
+    if (existingChk) {
+      const cust = await env.DB.prepare('SELECT * FROM customers WHERE id=?')
+        .bind(existingChk.customer_id)
+        .first<CustomerRow>();
+      return jsonResp({
+        ResultCode: 0,
+        ResultDesc: 'Accepted',
+        ok: true,
+        idempotentReplay: true,
+        autoStamped: false,
+        checkoutId: existingChk.id,
+        customer: cust ? serializePublicCustomer(cust) : null,
+      });
+    }
+
+    let customer: CustomerRow | null = null;
+    if (parsed.customerCode) {
+      const cleanCode = parsed.customerCode.toUpperCase().replace(/^KADI:/, '').replace(/[^A-Z0-9]/g, '');
+      if (cleanCode.length === 8) {
+        customer = await env.DB.prepare('SELECT * FROM customers WHERE program_id=? AND code=?')
+          .bind(prog.id, cleanCode)
+          .first<CustomerRow>();
+      }
+    }
+    if (!customer && parsed.phone) {
+      const phoneKey = normalizePhoneMatchKey(parsed.phone);
+      if (phoneKey) {
+        customer = await env.DB.prepare(
+          'SELECT * FROM customers WHERE program_id=? AND phone_norm=? ORDER BY id DESC LIMIT 1'
+        )
+          .bind(prog.id, phoneKey)
+          .first<CustomerRow>();
+        if (!customer) {
+          const { results } = await env.DB.prepare(
+            "SELECT * FROM customers WHERE program_id=? AND phone!='' ORDER BY id DESC LIMIT 100"
+          )
+            .bind(prog.id)
+            .all<CustomerRow>();
+          customer = results.find((r) => normalizePhoneMatchKey(r.phone) === phoneKey) ?? null;
+        }
+      }
+    }
+
+    if (!customer) {
+      return jsonResp({
+        ResultCode: 0,
+        ResultDesc: 'Accepted',
+        ok: true,
+        matchedCustomer: false,
+        autoStamped: false,
+        reason: 'no_registered_card_for_phone',
+      });
+    }
+
+    const minRequired =
+      prog.kind === 'stamp' ? Math.max(1, prog.stamp_min_spend) : Math.max(1, prog.spend_per_point);
+    if (parsed.paidAmountKes < minRequired) {
+      return jsonResp({
+        ResultCode: 0,
+        ResultDesc: 'Accepted',
+        ok: true,
+        matchedCustomer: true,
+        autoStamped: false,
+        reason: 'below_min_spend_threshold',
+        minRequired,
+      });
+    }
+
+    const checkoutId = `chk_till_${randomCode(10).toLowerCase()}`;
+    await env.DB.prepare(
+      `INSERT INTO payment_checkouts(id,program_id,customer_id,purchase_kind,rail,currency,expected_amount,credit_value,table_label,status,created_at)
+       VALUES(?,?,?,'bill_auto_stamp',?,?,?,?,?,'pending',?)`
+    )
+      .bind(checkoutId, prog.id, customer.id, parsed.rail, prog.currency, minRequired, 1, parsed.tableLabel, t)
+      .run();
+
+    if (!(prog.till_verified ?? 0)) {
+      await env.DB.prepare('UPDATE programs SET till_verified=1, till_last_ping_at=?, till_last_ping_ref=? WHERE id=?')
+        .bind(t, parsed.providerRef, prog.id)
+        .run();
+    }
+
+    const settled = await settleVerifiedCheckout(env, {
+      checkoutId,
+      providerRef: parsed.providerRef,
+      paidAmount: parsed.paidAmountKes,
+      restrictProgramId: prog.id,
+    });
+    return jsonResp({ ResultCode: 0, ResultDesc: 'Accepted', ok: true, matchedCustomer: true, ...settled });
+  }
+
+  // ---------------- Apple Wallet PassKit Web Service v1 (Native iOS Lock-Screen Updates) ----------------
+  if (path === '/api/apple-wallet/v1/log' && method === 'POST') {
+    await readBoundedText(req, 16_384).catch(() => '');
+    return new Response(null, { status: 200 });
+  }
+
+  preCsrfMatch = path.match(
+    /^\/api\/apple-wallet\/v1\/devices\/([A-Za-z0-9._-]{4,120})\/registrations\/([A-Za-z0-9._-]{4,120})\/(KADI-[a-z0-9-]+-[A-Z0-9]{8})$/
+  );
+  if (preCsrfMatch && (method === 'POST' || method === 'DELETE')) {
+    const [, deviceLibraryId, passTypeId, serialNumber] = preCsrfMatch;
+    const serialParts = serialNumber!.match(/^KADI-([a-z0-9-]+)-([A-Z0-9]{8})$/);
+    if (!serialParts) throw new KadiHttpError(404, 'Pass serial not found');
+    const prog = await env.DB.prepare('SELECT * FROM programs WHERE slug=?')
+      .bind(serialParts[1])
+      .first<ProgramRow>();
+    if (!prog) throw new KadiHttpError(404, 'Programme not found');
+    const cust = await env.DB.prepare('SELECT * FROM customers WHERE program_id=? AND code=?')
+      .bind(prog.id, serialParts[2])
+      .first<CustomerRow>();
+    if (!cust) throw new KadiHttpError(404, 'Card not found');
+
+    const authHdr = (req.headers.get('authorization') ?? '').trim();
+    const givenTok = authHdr.replace(/^ApplePass\s+/i, '').trim();
+    const expectedTok = await deriveApplePassAuthToken(env, cust.id, cust.token);
+    if (!/^ApplePass\s+/i.test(authHdr) || !safeEqual(givenTok, expectedTok)) {
+      throw new KadiHttpError(401, 'Invalid ApplePass authorization token');
+    }
+
+    if (method === 'DELETE') {
+      await env.DB.prepare(
+        'DELETE FROM apple_wallet_registrations WHERE device_library_id=? AND pass_type_id=? AND serial_number=?'
+      )
+        .bind(deviceLibraryId, passTypeId, serialNumber)
+        .run();
+      return new Response(null, { status: 200 });
+    }
+
+    const body = await readBoundedJson(req, 8_192);
+    const pushToken = String(body.pushToken ?? '').trim().slice(0, 256);
+    if (!pushToken) throw new KadiHttpError(400, 'Missing pushToken');
+
+    const existingReg = await env.DB.prepare(
+      'SELECT id FROM apple_wallet_registrations WHERE device_library_id=? AND pass_type_id=? AND serial_number=?'
+    )
+      .bind(deviceLibraryId, passTypeId, serialNumber)
+      .first<{ id: number }>();
+
+    if (existingReg) {
+      await env.DB.prepare('UPDATE apple_wallet_registrations SET push_token=? WHERE id=?')
+        .bind(pushToken, existingReg.id)
+        .run();
+      return new Response(null, { status: 200 });
+    }
+
+    await env.DB.prepare(
+      `INSERT INTO apple_wallet_registrations(device_library_id,push_token,pass_type_id,serial_number,program_id,customer_id,created_at)
+       VALUES(?,?,?,?,?,?,?)`
+    )
+      .bind(deviceLibraryId, pushToken, passTypeId, serialNumber, prog.id, cust.id, nowSec())
+      .run();
+    return new Response(null, { status: 201 });
+  }
+
+  preCsrfMatch = path.match(
+    /^\/api\/apple-wallet\/v1\/devices\/([A-Za-z0-9._-]{4,120})\/registrations\/([A-Za-z0-9._-]{4,120})$/
+  );
+  if (preCsrfMatch && method === 'GET') {
+    const [, deviceLibraryId, passTypeId] = preCsrfMatch;
+    const sinceTag = Number(url.searchParams.get('passesUpdatedSince') ?? '0') || 0;
+    const { results } = await env.DB.prepare(
+      `SELECT r.serial_number, COALESCE(NULLIF(c.pass_updated_at,0), c.created_at) AS upd
+       FROM apple_wallet_registrations r
+       JOIN customers c ON c.id = r.customer_id
+       WHERE r.device_library_id = ? AND r.pass_type_id = ?`
+    )
+      .bind(deviceLibraryId, passTypeId)
+      .all<{ serial_number: string; upd: number }>();
+
+    const matching = results.filter((r) => r.upd > sinceTag);
+    if (!matching.length) {
+      return new Response(null, { status: 204 });
+    }
+    const maxUpd = Math.max(...matching.map((r) => r.upd));
+    return jsonResp({
+      lastUpdated: String(maxUpd),
+      serialNumbers: matching.map((r) => r.serial_number),
+    });
+  }
+
+  preCsrfMatch = path.match(
+    /^\/api\/apple-wallet\/v1\/passes\/([A-Za-z0-9._-]{4,120})\/(KADI-[a-z0-9-]+-[A-Z0-9]{8})$/
+  );
+  if (preCsrfMatch && method === 'GET') {
+    const serialNumber = preCsrfMatch[2]!;
+    const serialParts = serialNumber.match(/^KADI-([a-z0-9-]+)-([A-Z0-9]{8})$/);
+    if (!serialParts) throw new KadiHttpError(404, 'Pass serial not found');
+    const prog = await env.DB.prepare('SELECT * FROM programs WHERE slug=?')
+      .bind(serialParts[1])
+      .first<ProgramRow>();
+    if (!prog) throw new KadiHttpError(404, 'Programme not found');
+    const cust = await env.DB.prepare('SELECT * FROM customers WHERE program_id=? AND code=?')
+      .bind(prog.id, serialParts[2])
+      .first<CustomerRow>();
+    if (!cust) throw new KadiHttpError(404, 'Card not found');
+
+    const authHdr = (req.headers.get('authorization') ?? '').trim();
+    const givenTok = authHdr.replace(/^ApplePass\s+/i, '').trim();
+    const expectedTok = await deriveApplePassAuthToken(env, cust.id, cust.token);
+    if (!/^ApplePass\s+/i.test(authHdr) || !safeEqual(givenTok, expectedTok)) {
+      throw new KadiHttpError(401, 'Invalid ApplePass authorization token');
+    }
+
+    const cardCustomer = await serializeCustomerWithSingleUseReward(env, prog, cust);
+    const qrMessage = (cardCustomer.single_use_qr as string | null) || `KADI:${cust.code}`;
+    const bundle = await buildNativeApplePkpassBundle({
+      env,
+      origin: url.origin,
+      program: prog,
+      customer: cust,
+      tierLabel: tierOf(prog, cust.lifetime_points),
+      qrMessage,
+    });
+    const lastMod = new Date(((cust.pass_updated_at || cust.created_at) || nowSec()) * 1000).toUTCString();
+    if (bundle.signed && bundle.pkpassBytes) {
+      return new Response(bundle.pkpassBytes.slice(), {
+        status: 200,
+        headers: {
+          'content-type': 'application/vnd.apple.pkpass',
+          'last-modified': lastMod,
+          'cache-control': 'no-store',
+        },
+      });
+    }
+    return jsonResp({ ok: true, signed: false, passSpec: bundle.passJson }, 200, { 'last-modified': lastMod });
+  }
+
   // Multi-layer CSRF shield on all browser state-mutating endpoints
   if (method !== 'GET' && method !== 'HEAD') {
     const fetchSite = (req.headers.get('sec-fetch-site') ?? '').toLowerCase();
@@ -1733,9 +2090,13 @@ export async function handleKadiApiRequest(
       .run();
 
     let dispatchedLive = false;
+    let deliveryChannel: 'whatsapp' | 'sms' | 'instant_trial_code' = 'instant_trial_code';
+    let whatsappAttempted = false;
+    const fetchFn = env.fetchImpl ?? ((inputUrl: string | URL | Request, init?: RequestInit) => fetch(inputUrl, init));
+
     if (env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID) {
       try {
-        const waRes = await fetch(
+        const waRes = await fetchFn(
           `https://graph.facebook.com/v21.0/${encodeURIComponent(env.WHATSAPP_PHONE_NUMBER_ID)}/messages`,
           {
             method: 'POST',
@@ -1751,9 +2112,67 @@ export async function handleKadiApiRequest(
             }),
           }
         );
-        dispatchedLive = waRes.ok;
+        if (waRes.ok) {
+          dispatchedLive = true;
+          deliveryChannel = 'whatsapp';
+          whatsappAttempted = true;
+        }
       } catch {
         dispatchedLive = false;
+      }
+    } else if (env.AT_SMS_API_KEY && env.AT_SMS_USERNAME) {
+      try {
+        const smsForm = new URLSearchParams({
+          username: env.AT_SMS_USERNAME,
+          to: phoneE164,
+          message: `Kadi Verification Code: ${otpDigits} (expires in 5 minutes).`,
+        });
+        if (env.AT_SMS_SENDER_ID) smsForm.set('from', env.AT_SMS_SENDER_ID);
+        const smsRes = await fetchFn('https://api.africastalking.com/version1/messaging', {
+          method: 'POST',
+          headers: {
+            apiKey: env.AT_SMS_API_KEY,
+            Accept: 'application/json',
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: smsForm.toString(),
+        });
+        if (smsRes.ok) {
+          dispatchedLive = true;
+          deliveryChannel = 'sms';
+        }
+      } catch {
+        dispatchedLive = false;
+      }
+    } else if (env.N8N_MESSAGING_WALLET_WEBHOOK_URL && env.PAYMENT_WEBHOOK_SECRET) {
+      const otpTemplate = env.WHATSAPP_OTP_TEMPLATE_NAME?.trim();
+      const waPayload = otpTemplate
+        ? {
+            messaging_product: 'whatsapp',
+            to: `254${phoneKey}`,
+            type: 'template',
+            template: {
+              name: otpTemplate,
+              language: { code: 'en' },
+              components: [{ type: 'body', parameters: [{ type: 'text', text: otpDigits }] }],
+            },
+          }
+        : {
+            messaging_product: 'whatsapp',
+            to: `254${phoneKey}`,
+            type: 'text',
+            text: { body: `Kadi Verification Code: ${otpDigits} (expires in 5 minutes).` },
+          };
+      const bridgeRes = await dispatchWhatsAppViaN8nBridge({
+        env,
+        whatsappPayload: waPayload,
+        fetchFn,
+        nowUnixSec: t,
+      });
+      whatsappAttempted = bridgeRes.ok;
+      if (bridgeRes.ok && otpTemplate) {
+        dispatchedLive = true;
+        deliveryChannel = 'whatsapp';
       }
     }
 
@@ -1761,7 +2180,8 @@ export async function handleKadiApiRequest(
       ok: true,
       phoneE164,
       expiresInSeconds: 300,
-      deliveryChannel: dispatchedLive ? 'whatsapp' : 'instant_trial_code',
+      deliveryChannel,
+      whatsappAttempted,
       instantTrialOtp: dispatchedLive ? undefined : otpDigits,
     });
   }
@@ -2007,6 +2427,47 @@ export async function handleKadiApiRequest(
     });
   }
 
+  if (path === '/api/platform/readiness' && method === 'GET') {
+    await requireMerchant(env, req);
+    return jsonResp({
+      ok: true,
+      darajaStkAndRatiba: {
+        live: Boolean(env.N8N_DARAJA_STK_WEBHOOK_URL || (env.DARAJA_CONSUMER_KEY && env.DARAJA_PASSKEY)),
+        mode: env.N8N_DARAJA_STK_WEBHOOK_URL
+          ? 'n8n_daraja_production_bridge'
+          : env.DARAJA_CONSUMER_KEY
+            ? 'direct_worker_daraja'
+            : 'paybill_c2b_fallback',
+        tillNumber: env.SAAS_MPESA_TILL || '6956726',
+      },
+      metaWhatsappUtility: {
+        live: Boolean(
+          (env.N8N_MESSAGING_WALLET_WEBHOOK_URL && env.PAYMENT_WEBHOOK_SECRET) ||
+            (env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID)
+        ),
+        mode: env.N8N_MESSAGING_WALLET_WEBHOOK_URL ? 'n8n_whatsapp_cloud_bridge' : 'direct_graph_api',
+        templateName: 'kadi_points_expiry_notice_v1',
+      },
+      googleWalletPassSigning: {
+        live: Boolean(
+          (env.N8N_MESSAGING_WALLET_WEBHOOK_URL && env.PAYMENT_WEBHOOK_SECRET) ||
+            (env.GOOGLE_WALLET_ISSUER_EMAIL && env.GOOGLE_WALLET_PRIVATE_KEY_PEM && env.GOOGLE_WALLET_ISSUER_ID)
+        ),
+        mode: env.N8N_MESSAGING_WALLET_WEBHOOK_URL ? 'n8n_rs256_jwt_bridge' : 'direct_service_account',
+      },
+      africasTalkingSmsFailover: {
+        live: Boolean(env.SMS_WEBHOOK_URL || (env.AT_SMS_API_KEY && env.AT_SMS_USERNAME)),
+        requiredSecrets: ['AT_SMS_API_KEY', 'AT_SMS_USERNAME'],
+      },
+      appleWalletNativePkpass: {
+        live: isApplePkpassCertConfigured(env),
+        passkitWebServiceReady: true,
+        webServiceUrl: `${url.origin}/api/apple-wallet`,
+        requiredSecrets: ['APPLE_PASS_TYPE_ID', 'APPLE_TEAM_ID', 'APPLE_PASS_CERT_PEM', 'APPLE_PASS_KEY_PEM'],
+      },
+    });
+  }
+
   // ---------------- Automated Kenyan Shilling SaaS Subscription Billing ----------------
   if (path === '/api/billing/plans' && method === 'GET') {
     return jsonResp({
@@ -2235,6 +2696,89 @@ export async function handleKadiApiRequest(
     return jsonResp({ ok: true, join_code: p.join_code });
   }
 
+  // ---------------- 1-Click Self-Serve Daraja C2B / Paystack / Pesapal Till Linking Wizard ----------------
+  match = path.match(/^\/api\/programs\/(\d+)\/till-wizard$/);
+  if (match && method === 'GET') {
+    const mid = await requireMerchant(env, req);
+    const p = await ownedProgram(env, mid, Number(match[1]));
+    const cfg = await ensureProgramTillWebhookConfig(env.DB, p.id);
+    const { results: recentPings } = await env.DB.prepare(
+      `SELECT id, provider, ping_ref, phone_e164, amount_kes, matched_customer_code, created_at
+       FROM till_ping_logs WHERE program_id=? ORDER BY id DESC LIMIT 10`
+    )
+      .bind(p.id)
+      .all();
+    const webhookUrlBase = `${url.origin}/api/webhooks/till/${p.slug}`;
+    const webhookUrlWithKey = `${webhookUrlBase}?key=${cfg.tillWebhookToken}`;
+    return jsonResp({
+      ok: true,
+      programId: p.id,
+      slug: p.slug,
+      programName: p.name,
+      kind: p.kind,
+      autoStampEnabled: Boolean(p.auto_stamp_enabled ?? 1),
+      stampMinSpendKes: p.stamp_min_spend,
+      spendPerPointKes: p.spend_per_point,
+      ...cfg,
+      webhookUrlBase,
+      webhookUrlWithKey,
+      recentPings,
+    });
+  }
+
+  match = path.match(/^\/api\/programs\/(\d+)\/till-wizard\/save$/);
+  if (match && method === 'POST') {
+    const mid = await requireMerchant(env, req);
+    const p = await ownedProgram(env, mid, Number(match[1]));
+    const input = parseZod(KadiTillWizardSaveSchema, await readBoundedJson(req));
+    await ensureProgramTillWebhookConfig(env.DB, p.id);
+    await env.DB.prepare('UPDATE programs SET till_provider=?, mpesa_till=?, auto_stamp_enabled=1 WHERE id=?')
+      .bind(input.provider, input.mpesaTill, p.id)
+      .run();
+    const updated = await ensureProgramTillWebhookConfig(env.DB, p.id);
+    return jsonResp({
+      ok: true,
+      ...updated,
+      webhookUrlBase: `${url.origin}/api/webhooks/till/${p.slug}`,
+      webhookUrlWithKey: `${url.origin}/api/webhooks/till/${p.slug}?key=${updated.tillWebhookToken}`,
+    });
+  }
+
+  match = path.match(/^\/api\/programs\/(\d+)\/till-wizard\/rotate-token$/);
+  if (match && method === 'POST') {
+    const mid = await requireMerchant(env, req);
+    const p = await ownedProgram(env, mid, Number(match[1]));
+    await throttle(env, `till_rot:${mid}:${p.id}`, 10, 900);
+    const freshToken = await rotateProgramTillWebhookToken(env.DB, p.id);
+    return jsonResp({
+      ok: true,
+      tillWebhookToken: freshToken,
+      tillVerified: false,
+      webhookUrlBase: `${url.origin}/api/webhooks/till/${p.slug}`,
+      webhookUrlWithKey: `${url.origin}/api/webhooks/till/${p.slug}?key=${freshToken}`,
+    });
+  }
+
+  match = path.match(/^\/api\/programs\/(\d+)\/till-wizard\/test-ping$/);
+  if (match && method === 'POST') {
+    const mid = await requireMerchant(env, req);
+    const p = await ownedProgram(env, mid, Number(match[1]));
+    await throttle(env, `till_ping:${mid}:${p.id}`, 20, 300);
+    const input = parseZod(KadiTillWizardTestPingSchema, await readBoundedJson(req));
+    const merch = await env.DB.prepare('SELECT phone, billing_phone FROM merchants WHERE id=?')
+      .bind(mid)
+      .first<{ phone?: string; billing_phone?: string }>();
+    const fallbackPhone = input.samplePhone || merch?.billing_phone || merch?.phone || '0758667974';
+    const pingResult = await runSelfServeTillKsh1TestPing({
+      db: env.DB,
+      programId: p.id,
+      provider: input.provider,
+      mpesaTill: input.mpesaTill,
+      samplePhone: fallbackPhone,
+    });
+    return jsonResp(pingResult);
+  }
+
   // ---------------- Named Per-Cashier Staff PIN Management & Shift Accountability ----------------
   match = path.match(/^\/api\/programs\/(\d+)\/staff$/);
   if (match && method === 'GET') {
@@ -2392,6 +2936,7 @@ export async function handleKadiApiRequest(
     const mid = await requireMerchant(env, req);
     const p = await ownedProgram(env, mid, Number(match[1]));
     const cid = Number(match[2]);
+    await env.DB.prepare('DELETE FROM apple_wallet_registrations WHERE customer_id=? AND program_id=?').bind(cid, p.id).run();
     await env.DB.prepare('DELETE FROM expiry_notification_logs WHERE customer_id=? AND program_id=?').bind(cid, p.id).run();
     await env.DB.prepare('DELETE FROM loyalty_breakage_logs WHERE customer_id=? AND program_id=?').bind(cid, p.id).run();
     await env.DB.prepare(
@@ -2812,6 +3357,7 @@ export async function handleKadiApiRequest(
           await consumePointsFifo(env, p, customer, convertedPts, 0, t);
         }
       }
+      await notifyAppleWalletPassUpdated(env, customer.id, t);
     }
 
     await env.DB.prepare(
@@ -2893,6 +3439,7 @@ export async function handleKadiApiRequest(
       .bind(match[1])
       .first<{ id: number }>();
     if (!c) throw new KadiHttpError(404, 'Card not found');
+    await env.DB.prepare('DELETE FROM apple_wallet_registrations WHERE customer_id=?').bind(c.id).run();
     await env.DB.prepare('DELETE FROM expiry_notification_logs WHERE customer_id=?').bind(c.id).run();
     await env.DB.prepare('DELETE FROM loyalty_breakage_logs WHERE customer_id=?').bind(c.id).run();
     await env.DB.prepare(
@@ -2920,9 +3467,12 @@ export async function handleKadiApiRequest(
       .first<ProgramRow>();
     if (!p) throw new KadiHttpError(404, 'Programme not found');
 
+    const cardCustomer = await serializeCustomerWithSingleUseReward(env, p, c);
+    const tierRaw = tierOf(p, c.lifetime_points);
+    const qrVal = (cardCustomer.single_use_qr as string | null) || `KADI:${c.code}`;
+
     let googleWalletSaveUrl: string | null = null;
     if (env.GOOGLE_WALLET_ISSUER_EMAIL && env.GOOGLE_WALLET_PRIVATE_KEY_PEM && env.GOOGLE_WALLET_ISSUER_ID) {
-      const tierRaw = tierOf(p, c.lifetime_points);
       const signed = await signGoogleWalletVipPass(
         {
           tenantSlug: p.slug,
@@ -2939,12 +3489,22 @@ export async function handleKadiApiRequest(
         }
       );
       googleWalletSaveUrl = signed.saveUrl;
+    } else if (env.N8N_MESSAGING_WALLET_WEBHOOK_URL && env.PAYMENT_WEBHOOK_SECRET) {
+      googleWalletSaveUrl = await signGoogleWalletSaveUrlViaN8nBridge({
+        env,
+        origin: url.origin,
+        program: p,
+        customer: c,
+        tierLabel: tierRaw,
+        qrValue: qrVal,
+      });
     }
 
-    const cardCustomer = await serializeCustomerWithSingleUseReward(env, p, c);
+    const applePkpassSignedReady = isApplePkpassCertConfigured(env);
     return jsonResp({
       ok: true,
       googleWalletSaveUrl,
+      applePkpassSignedReady,
       applePassDescriptorUrl: `/api/card/${c.token}/apple-pass`,
       pwaInstallSupported: true,
       qrValue: cardCustomer.single_use_qr,
@@ -2963,47 +3523,35 @@ export async function handleKadiApiRequest(
       .first<ProgramRow>();
     if (!p) throw new KadiHttpError(404, 'Programme not found');
 
-    // Structured Apple Wallet PKPass specification payload
-    const passJson = {
-      formatVersion: 1,
-      organizationName: p.name,
-      description: `${p.name} Loyalty Card`,
-      serialNumber: `KADI-${p.slug}-${c.code}`,
-      backgroundColor: p.c1,
-      foregroundColor: p.fg,
-      labelColor: p.c2,
-      barcode: {
-        format: 'PKBarcodeFormatQR',
-        message:
-          c.rewards_available > 0 && c.reward_nonce
-            ? (await deriveSingleUseRewardSecrets(p, c, c.reward_nonce)).qrPayload
-            : `KADI-PASS:${c.code.slice(0, 4)}`,
-        messageEncoding: 'iso-8859-1',
-        altText: c.rewards_available > 0 ? 'STAFF-ONLY SINGLE-SCAN REWARD' : 'AUTO-STAMP ACTIVE',
-      },
-      storeCard: {
-        headerFields: [{ key: 'tier', label: 'STATUS', value: tierOf(p, c.lifetime_points) }],
-        primaryFields: [
-          {
-            key: 'balance',
-            label: p.kind.toUpperCase(),
-            value:
-              p.kind === 'stamp'
-                ? `${c.stamps}/${p.stamp_goal}`
-                : p.kind === 'prepaid'
-                  ? `${p.currency}${c.prepaid_balance ?? 0}`
-                  : p.kind === 'multivisit'
-                    ? `${c.pass_remaining ?? 0} visits`
-                    : `${c.points} pts`,
-          },
-        ],
-        secondaryFields: [
-          { key: 'member', label: 'MEMBER', value: c.name },
-          { key: 'reward', label: 'REWARD', value: p.reward },
-        ],
-      },
-    };
-    return jsonResp({ ok: true, passSpec: passJson });
+    const cardCustomer = await serializeCustomerWithSingleUseReward(env, p, c);
+    const qrMessage = (cardCustomer.single_use_qr as string | null) || `KADI:${c.code}`;
+    const bundle = await buildNativeApplePkpassBundle({
+      env,
+      origin: url.origin,
+      program: p,
+      customer: c,
+      tierLabel: tierOf(p, c.lifetime_points),
+      qrMessage,
+    });
+
+    if (bundle.signed && bundle.pkpassBytes && url.searchParams.get('format') !== 'json') {
+      return new Response(bundle.pkpassBytes.slice(), {
+        status: 200,
+        headers: {
+          'content-type': 'application/vnd.apple.pkpass',
+          'content-disposition': `attachment; filename="${p.slug}-${c.code}.pkpass"`,
+          'last-modified': new Date(((c.pass_updated_at || c.created_at) || nowSec()) * 1000).toUTCString(),
+          'cache-control': 'no-store',
+        },
+      });
+    }
+    return jsonResp({
+      ok: true,
+      signed: bundle.signed,
+      serialNumber: bundle.serialNumber,
+      passTypeIdentifier: bundle.passTypeIdentifier,
+      passSpec: bundle.passJson,
+    });
   }
 
   match = path.match(/^\/api\/card\/([A-Za-z0-9_-]{10,40})\/push-subscribe$/);
@@ -3540,6 +4088,7 @@ export async function handleKadiApiRequest(
 
     const fresh = await env.DB.prepare('SELECT * FROM customers WHERE id=?').bind(c.id).first<CustomerRow>();
     if (!fresh) throw new KadiHttpError(404, 'Customer missing');
+    await notifyAppleWalletPassUpdated(env, c.id, t);
 
     return jsonResp({
       ok: true,
@@ -3828,6 +4377,7 @@ export async function handleKadiApiRequest(
 
     const fresh = await env.DB.prepare('SELECT * FROM customers WHERE id=?').bind(c.id).first<CustomerRow>();
     if (!fresh) throw new KadiHttpError(404, 'Customer missing');
+    await notifyAppleWalletPassUpdated(env, c.id, t);
     return jsonResp({
       ok: true,
       message: msg,

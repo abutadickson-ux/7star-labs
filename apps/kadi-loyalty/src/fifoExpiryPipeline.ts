@@ -4,6 +4,7 @@
  * Automatic SMS Failover & KDPA `STOP` / `TOKA` Opt-Out Suppression.
  */
 
+import { dispatchWhatsAppViaN8nBridge } from './appleWalletAndBridge.ts';
 import { normalizePhoneMatchKey } from './contracts.ts';
 import type { KadiD1DatabaseLike } from './workerApi.ts';
 
@@ -17,6 +18,7 @@ export interface FifoExpiryEnvLike {
   readonly DB: KadiD1DatabaseLike;
   readonly WHATSAPP_ACCESS_TOKEN?: string | undefined;
   readonly WHATSAPP_PHONE_NUMBER_ID?: string | undefined;
+  readonly N8N_MESSAGING_WALLET_WEBHOOK_URL?: string | undefined;
   readonly META_APP_SECRET?: string | undefined;
   readonly META_WEBHOOK_VERIFY_TOKEN?: string | undefined;
   readonly PAYMENT_WEBHOOK_SECRET?: string | undefined;
@@ -465,38 +467,60 @@ async function dispatchUtilityAlertWithFailover(params: {
 }> {
   const e164Digits = `254${params.phoneNorm9}`;
   const phoneE164 = `+${e164Digits}`;
-  const hasWhatsappCreds = Boolean(params.env.WHATSAPP_ACCESS_TOKEN && params.env.WHATSAPP_PHONE_NUMBER_ID);
+  const hasDirectWhatsappCreds = Boolean(params.env.WHATSAPP_ACCESS_TOKEN && params.env.WHATSAPP_PHONE_NUMBER_ID);
+  const hasN8nWhatsappBridge = Boolean(
+    params.env.N8N_MESSAGING_WALLET_WEBHOOK_URL && params.env.PAYMENT_WEBHOOK_SECRET
+  );
   const hasSmsCreds = Boolean(params.env.SMS_WEBHOOK_URL || (params.env.AT_SMS_API_KEY && params.env.AT_SMS_USERNAME));
 
-  if (hasWhatsappCreds) {
-    try {
-      const waRes = await params.fetchFn(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(params.env.WHATSAPP_PHONE_NUMBER_ID!)}/messages`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${params.env.WHATSAPP_ACCESS_TOKEN!}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(params.utilityCopy.metaTemplatePayload(e164Digits)),
+  if (hasDirectWhatsappCreds || hasN8nWhatsappBridge) {
+    if (hasDirectWhatsappCreds) {
+      try {
+        const waRes = await params.fetchFn(
+          `https://graph.facebook.com/v21.0/${encodeURIComponent(params.env.WHATSAPP_PHONE_NUMBER_ID!)}/messages`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${params.env.WHATSAPP_ACCESS_TOKEN!}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(params.utilityCopy.metaTemplatePayload(e164Digits)),
+          }
+        );
+        if (waRes.ok) {
+          let waData: { messages?: Array<{ id?: string }> } | null = null;
+          try {
+            waData = (await waRes.json()) as { messages?: Array<{ id?: string }> };
+          } catch {}
+          const wamid = waData?.messages?.[0]?.id ?? `wamid_${Date.now()}`;
+          return {
+            confirmed: true,
+            channel: 'whatsapp_utility',
+            providerMsgId: wamid,
+            deliveryStatus: 'dispatched',
+            costKes: META_UTILITY_COST_KES,
+          };
         }
-      );
-      if (waRes.ok) {
-        let waData: { messages?: Array<{ id?: string }> } | null = null;
-        try {
-          waData = (await waRes.json()) as { messages?: Array<{ id?: string }> };
-        } catch {}
-        const wamid = waData?.messages?.[0]?.id ?? `wamid_${Date.now()}`;
+      } catch {
+        // Fall through to n8n bridge or automatic SMS failover
+      }
+    }
+
+    if (hasN8nWhatsappBridge) {
+      const bridgeRes = await dispatchWhatsAppViaN8nBridge({
+        env: params.env,
+        whatsappPayload: params.utilityCopy.metaTemplatePayload(e164Digits),
+        fetchFn: params.fetchFn,
+      });
+      if (bridgeRes.ok) {
         return {
           confirmed: true,
           channel: 'whatsapp_utility',
-          providerMsgId: wamid,
+          providerMsgId: bridgeRes.messageId,
           deliveryStatus: 'dispatched',
           costKes: META_UTILITY_COST_KES,
         };
       }
-    } catch {
-      // Fall through to automatic SMS failover
     }
 
     // Automatic SMS Failover when WhatsApp returns failed (e.g. non-WhatsApp number)
@@ -617,6 +641,7 @@ export async function runDailyFifoExpiryAndWarningSweep(
   // 25 messages/second ceiling -> 40ms spacing when external network credentials are active
   const hasExternalGateway = Boolean(
     (env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID) ||
+      (env.N8N_MESSAGING_WALLET_WEBHOOK_URL && env.PAYMENT_WEBHOOK_SECRET) ||
       env.SMS_WEBHOOK_URL ||
       (env.AT_SMS_API_KEY && env.AT_SMS_USERNAME)
   );

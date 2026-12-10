@@ -472,6 +472,20 @@ export const KadiSaasBillingWebhookSchema = z
     'One of invoiceId, accountRef, or checkoutRequestId is required to match subscription invoice'
   );
 
+export const KadiTillProviderEnum = z.enum(['daraja_c2b', 'paystack_webhook', 'pesapal_ipn']);
+export type KadiTillProvider = z.infer<typeof KadiTillProviderEnum>;
+
+export const KadiTillWizardSaveSchema = z.object({
+  provider: KadiTillProviderEnum.default('daraja_c2b'),
+  mpesaTill: z.string().trim().max(32).default(''),
+});
+
+export const KadiTillWizardTestPingSchema = z.object({
+  provider: KadiTillProviderEnum.default('daraja_c2b'),
+  mpesaTill: z.string().trim().max(32).default(''),
+  samplePhone: z.string().trim().max(24).default(''),
+});
+
 export function computeHaversineMeters(
   lat1: number,
   lon1: number,

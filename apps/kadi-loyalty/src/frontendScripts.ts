@@ -322,12 +322,14 @@ const KADI_PLANS = {
     enterprise: { price: "KSh 95,000 <small>/ year</small>", sub: "2 Months Free (Eq. KSh 7,917/mo · Save KSh 19,000)" }
   }
 };
+let activePricingCycle = "monthly";
 const bt = $("#kadiBillToggle");
 if (bt) {
   bt.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-kb]");
     if (!b) return;
     const cycle = b.dataset.kb;
+    activePricingCycle = cycle === "annual" ? "annual" : "monthly";
     bt.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
     const map = KADI_PLANS[cycle] || KADI_PLANS.monthly;
     Object.keys(map).forEach((tier) => {
@@ -341,6 +343,9 @@ if (bt) {
 document.querySelectorAll("[data-pick-plan]").forEach((a) => {
   a.addEventListener("click", () => {
     setMode("signup");
+    const rawLabel = String(a.dataset.pickPlan || "").toLowerCase();
+    const tierKey = rawLabel.includes("duka") ? "duka" : (rawLabel.includes("enterprise") ? "enterprise" : "biashara");
+    try { localStorage.setItem("kadi:picked_plan", JSON.stringify({ tier: tierKey, cycle: activePricingCycle })); } catch {}
     toast("Selected " + a.dataset.pickPlan + " — 14-day free trial (KSh 0 today)");
     setTimeout(() => { const em = $("#email"); if (em) em.focus(); }, 180);
   });
@@ -484,9 +489,12 @@ export const KADI_DASHBOARD_JS = `(() => {
             : ("Plan: " + esc(String(meInfo.planTier).toUpperCase()) + (meInfo.paidDaysLeft !== null && meInfo.paidDaysLeft !== undefined ? " · " + meInfo.paidDaysLeft + "d" : "") + (meInfo.ratibaActive ? " · Ratiba" : ""))) +
           " · Alerts " + (meInfo.msgQuotaUsed ?? 0) + "/" + (meInfo.msgQuotaLimit ?? 50) + "</span>"
       : "";
+    const upgradeBtnHtml = meInfo && meInfo.planTier === "trial_paylock"
+      ? '<button type="button" class="btn small brand" id="quickUpgradeBtn">⚡ Activate KSh Plan (M-Pesa)</button>'
+      : "";
     $("#progbar").innerHTML = programs.map((p) => '<button type="button" class="btn small ' + (cur && p.id === cur.id ? "primary" : "") + '" data-p="' + p.id + '">' + esc(p.name) + "</button>").join("") +
       (programs.length ? '<button type="button" class="btn small" id="newProg">+ New Location / Card</button>' : "") +
-      '<a class="btn small" href="/start">⚡ 5-Min Poster Wizard</a>' + trialChip;
+      '<a class="btn small" href="/start">⚡ 5-Min Poster Wizard</a>' + trialChip + upgradeBtnHtml;
     $("#progbar").querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => {
       cur = programs.find((p) => p.id === +b.dataset.p);
       draft = {
@@ -499,8 +507,9 @@ export const KADI_DASHBOARD_JS = `(() => {
       render();
     }));
     const np = $("#newProg"); if (np) np.onclick = () => { cur = null; draft = { ...DEFAULTS }; tab = "settings"; render(); };
+    const qu = $("#quickUpgradeBtn"); if (qu) qu.onclick = () => { tab = "account"; render(); };
     renderPreview();
-    ({ overview, customers, settings, reviews, push, share, account })[tab]();
+    ({ overview, customers, settings, till, reviews, push, share, account })[tab]();
   }
 
   function renderPreview() {
@@ -528,7 +537,18 @@ export const KADI_DASHBOARD_JS = `(() => {
       return '<a class="btn small" target="_blank" rel="noopener" href="https://wa.me/' + n + "?text=" + encodeURIComponent(msg) + '">WhatsApp</a>';
     };
     const ago = (t) => Math.floor((Date.now() / 1000 - t) / 86400) + "d ago";
+    const selfServeStrip =
+      '<div class="card-box" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">' +
+        '<div><strong style="color:var(--brand)">⚡ Zero-Touch Kenyan Self-Serve Setup</strong>' +
+        '<div class="muted" style="font-size:12.5px;margin-top:2px">Link your Buy Goods Till in 2 minutes with a live KSh 1 test ping, or auto-activate Duka (KSh 1,500) / Biashara (KSh 4,500) / Enterprise (KSh 9,500) via M-Pesa STK Push or Ratiba.</div></div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+          '<button type="button" class="btn small primary" id="ovLinkTillBtn">🔗 Link Buy Goods Till (2-Min)</button>' +
+          (meInfo && meInfo.planTier === "trial_paylock"
+            ? '<button type="button" class="btn small brand" id="ovUpgradePlanBtn">⚡ Activate KSh Plan (M-Pesa)</button>'
+            : "") +
+        "</div></div>";
     c.innerHTML =
+      selfServeStrip +
       '<div class="stat-grid">' +
         '<div class="stat"><b>' + s.members + '</b><span>Members</span></div>' +
         '<div class="stat"><b>' + s.visits7 + '</b><span>Visits (7d)</span></div>' +
@@ -554,6 +574,10 @@ export const KADI_DASHBOARD_JS = `(() => {
       '<div class="card-box" style="margin-top:14px"><h3>Birthdays This Month</h3>' +
         (s.birthdays.length ? '<div class="table-wrap"><table>' + s.birthdays.map((l) => "<tr><td>" + esc(l.name) + '</td><td class="muted">' + esc(l.birthday) + "</td><td>" + wa(l.name, l.phone, "Happy birthday " + l.name + "! " + (cur.birthday_message || "")) + "</td></tr>").join("") + "</table></div>" : '<p class="muted">No birthdays this month.</p>') + "</div>";
 
+    const ovTill = $("#ovLinkTillBtn");
+    if (ovTill) ovTill.onclick = () => { tab = "till"; render(); };
+    const ovUpg = $("#ovUpgradePlanBtn");
+    if (ovUpg) ovUpg.onclick = () => { tab = "account"; render(); };
     const rab = $("#runAutoBtn");
     if (rab) rab.onclick = async () => {
       rab.disabled = true;
@@ -701,6 +725,159 @@ export const KADI_DASHBOARD_JS = `(() => {
     };
   }
 
+  async function till() {
+    const c = $("#content");
+    c.innerHTML = '<div class="card-box"><p class="muted" style="margin:0">Loading 2-Minute Till Self-Linking Wizard…</p></div>';
+    const w = await api("/api/programs/" + cur.id + "/till-wizard");
+    let activeProv = w.tillProvider || "daraja_c2b";
+    const minSpend = w.kind === "stamp" ? Math.max(1, w.stampMinSpendKes || 450) : Math.max(1, w.spendPerPointKes || 100);
+
+    const statusBadge = w.tillVerified
+      ? '<span class="badge-pill" style="background:#ECFDF5;border-color:#1E8E5A;color:#1E8E5A">✅ Verified Live · ' + esc(w.tillLastPingRef || "Active") + "</span>"
+      : '<span class="badge-pill">⏳ Step 3 Pending · Run Test KSh 1 Ping Below</span>';
+
+    c.innerHTML =
+      '<div class="card-box">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">' +
+          '<h3 style="margin:0">🔗 2-Minute Buy Goods Till &amp; Payment Gateway Self-Linking Wizard</h3>' +
+          statusBadge +
+        "</div>" +
+        '<p class="muted" style="margin:0 0 14px">Connect your Safaricom Daraja C2B Till/Paybill, Paystack Kenya, or Pesapal account in 2 minutes with zero engineering desk ticket. Every customer paying <b>KSh ' + fmtNum(minSpend) + '+</b> from their registered M-Pesa number auto-ticks their loyalty card immediately.</p>' +
+
+        '<div style="padding:14px;border-radius:14px;border:1px solid var(--line);background:var(--linen);margin-bottom:14px">' +
+          '<strong style="font-size:14px;color:var(--brand)">Step 1 of 3 · Choose Payment Rail &amp; Enter Your Shortcode</strong>' +
+          '<div class="seg" id="tillProvSeg" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin:10px 0">' +
+            '<button type="button" data-prov="daraja_c2b">📱 Safaricom Daraja C2B</button>' +
+            '<button type="button" data-prov="paystack_webhook">💳 Paystack Kenya (KES)</button>' +
+            '<button type="button" data-prov="pesapal_ipn">⚡ Pesapal v3 IPN</button>' +
+          "</div>" +
+          '<div class="row" style="grid-template-columns:1fr auto;align-items:end">' +
+            '<div><label for="twTill" style="margin-top:4px">Your Safaricom Buy Goods Till or Paybill Shortcode</label>' +
+              '<input id="twTill" maxlength="32" value="' + esc(w.mpesaTill || "") + '" placeholder="e.g. Till 6956726 or Paybill 400200"></div>' +
+            '<button type="button" class="btn primary" id="twSaveBtn">Save Till</button>' +
+          "</div>" +
+        "</div>" +
+
+        '<div style="padding:14px;border-radius:14px;border:1px solid var(--line);background:#FFFFFF;margin-bottom:14px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
+            '<strong style="font-size:14px;color:var(--brand)">Step 2 of 3 · Copy Your Venue-Isolated HTTPS Webhook URL</strong>' +
+            '<button type="button" class="btn small" id="twRotBtn">🔒 Rotate Security Key</button>' +
+          "</div>" +
+          '<p class="muted" style="font-size:12.5px;margin:6px 0 8px">This URL carries a cryptographic token isolated strictly to <b>' + esc(w.programName) + '</b>. Paste it into your gateway dashboard:</p>' +
+          '<div class="linkbox"><input readonly id="twUrl" aria-label="Venue isolated webhook URL" value="' + esc(w.webhookUrlWithKey) + '"><button type="button" class="btn brand" id="twCopyBtn">Copy Webhook URL</button></div>' +
+          '<div id="twGuideBox" style="margin-top:12px;font-size:13px;line-height:1.55;color:var(--ink)"></div>' +
+        "</div>" +
+
+        '<div style="padding:14px;border-radius:14px;border:2px solid var(--rose);background:var(--rose-soft)">' +
+          '<strong style="font-size:14px;color:var(--brand)">Step 3 of 3 · Verify End-to-End with Live KSh 1 Auto-Stamp Ping</strong>' +
+          '<p class="muted" style="font-size:12.5px;margin:6px 0 10px">Simulates an authentic KSh 1 payment callback through your exact webhook parser &amp; phone matcher. Isolated dry-run: zero fake revenue or balance inflation.</p>' +
+          '<div class="row" style="grid-template-columns:1fr auto;align-items:end">' +
+            '<div><label for="twSamplePhone" style="margin-top:0">Optional Registered Member Phone to Test Match</label>' +
+              '<input id="twSamplePhone" type="tel" inputmode="tel" value="' + esc((meInfo && (meInfo.billingPhone || meInfo.phone)) || "") + '" placeholder="e.g. 0722 000 000"></div>' +
+            '<button type="button" class="btn brand" id="twPingBtn">⚡ Send Test KSh 1 Auto-Stamp Ping</button>' +
+          "</div>" +
+          '<div id="twPingOut" class="netbar ok" hidden style="margin-top:10px"></div>' +
+        "</div>" +
+      "</div>" +
+
+      '<div class="card-box" style="margin-top:14px"><h3>Recent Self-Serve KSh 1 Verification Pings</h3>' +
+        (w.recentPings && w.recentPings.length
+          ? '<div class="table-wrap"><table><tr><th>Ping Ref</th><th>Provider</th><th>Phone</th><th>Amount</th><th>Member Match</th><th>Verified At</th></tr>' +
+            w.recentPings.map((p) =>
+              "<tr><td><code>" + esc(p.ping_ref) + "</code></td><td>" + esc(p.provider) + "</td><td>" + esc(p.phone_e164) +
+              "</td><td>KSh " + fmtNum(p.amount_kes) + "</td><td>" +
+              (p.matched_customer_code ? '<span style="color:#1E8E5A;font-weight:700">✓ ' + esc(p.matched_customer_code) + "</span>" : '<span class="muted">Parser Verified</span>') +
+              '</td><td class="muted">' + esc(new Date(p.created_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })) + "</td></tr>"
+            ).join("") + "</table></div>"
+          : '<p class="muted" style="margin:0">No test pings run yet — click <b>Send Test KSh 1 Auto-Stamp Ping</b> above to verify your webhook.</p>') +
+      "</div>";
+
+    function syncProvGuide() {
+      $("#tillProvSeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.prov === activeProv));
+      const tillVal = ($("#twTill").value || w.mpesaTill || "your Till/Paybill").trim();
+      const g = $("#twGuideBox");
+      if (activeProv === "paystack_webhook") {
+        g.innerHTML =
+          '<b>Paystack Kenya 60-Second Setup:</b><ol style="margin:6px 0 0;padding-left:18px">' +
+          "<li>Open <b>Paystack Dashboard → Settings → API Keys &amp; Webhooks</b>.</li>" +
+          "<li>Paste the <b>Webhook URL</b> above into <b>Live Webhook URL</b> and click <b>Save Changes</b>.</li>" +
+          "<li>Every <code>charge.success</code> (M-Pesa STK or KES Card) matches the customer phone and auto-ticks their stamp!</li></ol>";
+      } else if (activeProv === "pesapal_ipn") {
+        g.innerHTML =
+          '<b>Pesapal v3 IPN 60-Second Setup:</b><ol style="margin:6px 0 0;padding-left:18px">' +
+          "<li>Open <b>Pesapal Merchant Dashboard → IPN Settings</b>.</li>" +
+          "<li>Register the <b>Webhook URL</b> above with notification method <code>POST</code>.</li>" +
+          "<li>Every settled KES M-Pesa or PDQ card payment automatically credits the customer card with 0% Kadi markup!</li></ol>";
+      } else {
+        g.innerHTML =
+          "<b>Safaricom Daraja C2B 2-Minute Setup (Shortcode " + esc(tillVal) + '):</b><ol style="margin:6px 0 0;padding-left:18px">' +
+          "<li>Open <b>developer.safaricom.co.ke</b> (or your M-Pesa C2B v2 <code>RegisterURL</code> portal).</li>" +
+          "<li>Paste the <b>Webhook URL</b> above as your <code>ConfirmationURL</code> (<code>ResponseType: Completed</code>).</li>" +
+          "<li>Every customer paying <b>KSh " + fmtNum(minSpend) + "+</b> to <b>" + esc(tillVal) + "</b> from their registered Safaricom number auto-ticks +1 stamp in under 2 seconds!</li></ol>";
+      }
+    }
+    syncProvGuide();
+
+    $("#tillProvSeg").onclick = (e) => {
+      const b = e.target.closest("button[data-prov]");
+      if (!b) return;
+      activeProv = b.dataset.prov;
+      syncProvGuide();
+    };
+    $("#twTill").oninput = syncProvGuide;
+    $("#twCopyBtn").onclick = () => {
+      $("#twUrl").select();
+      navigator.clipboard.writeText($("#twUrl").value).then(() => toast("✓ Venue Till Webhook URL copied!"));
+    };
+
+    $("#twSaveBtn").onclick = async () => {
+      $("#twSaveBtn").disabled = true;
+      try {
+        await api("/api/programs/" + cur.id + "/till-wizard/save", {
+          method: "POST",
+          body: { provider: activeProv, mpesaTill: $("#twTill").value.trim() },
+        });
+        cur.mpesa_till = $("#twTill").value.trim();
+        toast("✓ Till & payment provider saved!");
+        syncProvGuide();
+      } catch (err) { toast(err.message, true); }
+      $("#twSaveBtn").disabled = false;
+    };
+
+    $("#twRotBtn").onclick = async () => {
+      if (!confirm("Rotate this venue's Till webhook key? Update your Daraja / Paystack / Pesapal dashboard with the new URL afterwards.")) return;
+      $("#twRotBtn").disabled = true;
+      try {
+        const r = await api("/api/programs/" + cur.id + "/till-wizard/rotate-token", { method: "POST", body: {} });
+        $("#twUrl").value = r.webhookUrlWithKey;
+        toast("✓ Webhook key rotated — copy your new URL");
+      } catch (err) { toast(err.message, true); }
+      $("#twRotBtn").disabled = false;
+    };
+
+    $("#twPingBtn").onclick = async () => {
+      $("#twPingBtn").disabled = true;
+      try {
+        const r = await api("/api/programs/" + cur.id + "/till-wizard/test-ping", {
+          method: "POST",
+          body: {
+            provider: activeProv,
+            mpesaTill: $("#twTill").value.trim(),
+            samplePhone: $("#twSamplePhone").value.trim(),
+          },
+        });
+        const out = $("#twPingOut");
+        out.hidden = false;
+        out.textContent = r.message;
+        toast("🎉 Test KSh 1 Auto-Stamp Ping Verified!");
+        setTimeout(() => { if (tab === "till") till(); }, 1800);
+      } catch (err) {
+        toast(err.message, true);
+        $("#twPingBtn").disabled = false;
+      }
+    };
+  }
+
   async function reviews() {
     const c = $("#content");
     const revUrl = location.origin + "/review/" + cur.slug;
@@ -843,8 +1020,11 @@ export const KADI_DASHBOARD_JS = `(() => {
           '<button class="btn brand small" id="stfAddBtn" style="margin-top:4px">+ Assign Individual Staff PIN</button>' +
         '</form>' +
         '<div id="staffAuditBox" class="muted">Loading staff shift accountability…</div></div>' +
-      '<div class="card-box" style="margin-top:14px"><h3>4. Automatic Payment Webhook (M-Pesa Daraja C2B / Stripe / Hospitality POS)</h3><p class="muted">Connect your payment gateway or 7Star Hospitality OS to auto-tick stamps by matching the guest&#39;s registered phone number or 8-char card code (HMAC-SHA256 header <code>x-kadi-webhook-signature</code>).</p>' +
+      '<div class="card-box" style="margin-top:14px"><h3>4. Automatic Payment Webhook (M-Pesa Daraja C2B / Paystack / Pesapal)</h3><p class="muted">Use our 2-minute self-linking wizard (with a live KSh 1 test ping) to connect your Buy Goods Till without needing an engineer, or use the signed POS webhook below.</p>' +
+        '<button type="button" class="btn brand small" id="goTillWizBtn" style="margin-bottom:10px">🔗 Open 2-Minute Till Self-Linking Wizard →</button>' +
         '<div class="linkbox"><input readonly aria-label="Auto-stamp webhook URL" value="' + esc(autoHook) + '" id="whl"><button type="button" class="btn" data-copy="whl">Copy</button></div></div>';
+    const gwBtn = $("#goTillWizBtn");
+    if (gwBtn) gwBtn.onclick = () => { tab = "till"; render(); };
     const tblIn = $("#tblQrIn");
     tblIn.oninput = () => {
       const clean = tblIn.value.trim().replace(/[^a-zA-Z0-9 _#-]/g, "").slice(0, 24);
@@ -976,6 +1156,17 @@ export const KADI_DASHBOARD_JS = `(() => {
       : (meInfo && meInfo.trialEndsAt > 0 ? new Date(meInfo.trialEndsAt * 1000).toLocaleDateString("en-KE", { day: "2-digit", month: "short", year: "numeric" }) : "—");
     let selectedPlan = tierNow === "duka" || tierNow === "enterprise" ? tierNow : "biashara";
     let selectedCycle = (meInfo && meInfo.billingCycle === "annual") ? "annual" : "monthly";
+    if (tierNow === "trial_paylock") {
+      try {
+        const picked = JSON.parse(localStorage.getItem("kadi:picked_plan") || "null");
+        if (picked && (picked.tier === "duka" || picked.tier === "biashara" || picked.tier === "enterprise")) {
+          selectedPlan = picked.tier;
+        }
+        if (picked && (picked.cycle === "monthly" || picked.cycle === "annual")) {
+          selectedCycle = picked.cycle;
+        }
+      } catch {}
+    }
 
     const PLAN_META = {
       duka: { label: "Duka Starter", monthly: 1500, annual: 15000, desc: "3 Named Staff PINs · 50 Utility Alerts/mo · Stamps & Points" },
@@ -1023,6 +1214,8 @@ export const KADI_DASHBOARD_JS = `(() => {
       "</div>" +
 
       '<div class="card-box" style="margin-top:14px"><h3>Subscription Invoices &amp; M-Pesa Receipts</h3><div id="billInvBox" class="muted">Loading billing history…</div></div>' +
+
+      '<div class="card-box" style="margin-top:14px"><h3>Live Messaging &amp; Native Mobile Wallet Infrastructure</h3><div id="infraReadyBox" class="muted">Checking live bridges…</div></div>' +
 
       '<div class="card-box" style="margin-top:14px"><h3>Change Password</h3><form id="pwF">' +
         '<label for="pw1">Current password</label><input id="pw1" type="password" autocomplete="current-password" required>' +
@@ -1150,6 +1343,21 @@ export const KADI_DASHBOARD_JS = `(() => {
     };
 
     loadInvoices();
+    api("/api/platform/readiness").then((rd) => {
+      const box = $("#infraReadyBox");
+      if (!box || !rd) return;
+      const badge = (live, okTxt, pendTxt) => live
+        ? '<span style="color:#1E8E5A;font-weight:800">● ' + esc(okTxt) + "</span>"
+        : '<span style="color:#7A5200;font-weight:700">◐ ' + esc(pendTxt) + "</span>";
+      box.innerHTML =
+        '<div class="table-wrap"><table><tr><th>Capability</th><th>Live Production Status</th></tr>' +
+        "<tr><td><b>Safaricom Daraja STK Push &amp; Ratiba</b></td><td>" + badge(rd.darajaStkAndRatiba && rd.darajaStkAndRatiba.live, "Live (Auto-Upgrades Plan Tier & Quota)", "C2B Fallback") + "</td></tr>" +
+        "<tr><td><b>Meta WhatsApp Cloud Utility Alerts</b></td><td>" + badge(rd.metaWhatsappUtility && rd.metaWhatsappUtility.live, "Live (" + (rd.metaWhatsappUtility.templateName || "Utility") + " · ~KSh 0.52/msg)", "Sandbox Queue") + "</td></tr>" +
+        "<tr><td><b>Google Wallet RS256 Pass Signer</b></td><td>" + badge(rd.googleWalletPassSigning && rd.googleWalletPassSigning.live, "Live (1-Tap Android Save to Google Wallet)", "PWA Install Mode") + "</td></tr>" +
+        "<tr><td><b>Africa&#39;s Talking SMS Failover</b></td><td>" + badge(rd.africasTalkingSmsFailover && rd.africasTalkingSmsFailover.live, "Live Automatic SMS Failover", "Code Ready (Attach AT_SMS_API_KEY)") + "</td></tr>" +
+        "<tr><td><b>iOS Apple Wallet Signed .pkpass &amp; Push</b></td><td>" + badge(rd.appleWalletNativePkpass && rd.appleWalletNativePkpass.live, "Live Signed .pkpass + Lock-Screen Push", "PassKit v1 Ready (Attach Apple Pass Type ID Cert)") + "</td></tr>" +
+        "</table></div>";
+    }).catch(() => {});
   }
 
   init();
@@ -1261,9 +1469,16 @@ export const KADI_CARDPAGE_JS = `(() => {
     } catch (err) { toast(err.message, true); }
   };
 
-  $("#btnAppleWallet").onclick = () => {
+  $("#btnAppleWallet").onclick = async () => {
+    try {
+      const w = await api("/api/card/" + encodeURIComponent(token) + "/wallet");
+      if (w.applePkpassSignedReady && w.applePassDescriptorUrl) {
+        location.href = w.applePassDescriptorUrl;
+        return;
+      }
+    } catch {}
     $("#iosHint").hidden = false;
-    toast("iPhone: tap Safari Share → 'Add to Home Screen' for 1-tap Wallet pass access");
+    toast("iPhone: tap Safari Share → Add to Home Screen for 1-tap Wallet pass access");
   };
 
   $("#btnPush").onclick = async () => {

@@ -1,3 +1,4 @@
+import nodeCrypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -33,6 +34,7 @@ function createSqliteD1Harness(): KadiD1DatabaseLike {
   db.exec(readFileSync(join(migDir, '0007_sprint1_2_totp_wizard_batches.sql'), 'utf8'));
   db.exec(readFileSync(join(migDir, '0008_sprint3_fifo_expiry_pipeline.sql'), 'utf8'));
   db.exec(readFileSync(join(migDir, '0009_sprint4_named_staff_and_billing.sql'), 'utf8'));
+  db.exec(readFileSync(join(migDir, '0010_sprint5_pkpass_bridge_and_till_wizard.sql'), 'utf8'));
 
   return {
     prepare(sql: string): KadiD1PreparedStatement {
@@ -121,7 +123,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       '/poster.js',
       '/sw.js',
     ]) {
-      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=30`), env);
+      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=31`), env);
       expect(jsRes.status, `Expected 200 on ${jsRoute}`).toBe(200);
       const jsSource = await jsRes.text();
       expect(() => new vm.Script(jsSource, { filename: jsRoute }), `SyntaxError in ${jsRoute}`).not.toThrow();
@@ -2570,5 +2572,622 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     expect(settleRes.status).toBe(200);
     const settleJson = (await settleRes.json()) as { upgraded: boolean; planTier: string };
     expect(settleJson).toMatchObject({ upgraded: true, planTier: 'duka' });
+  });
+
+  it('13. Sprint 5A: Native Signed iOS Apple Wallet .pkpass (ZIP + PNG + SHA-1 Manifest + ASN.1 DER CMS/PKCS#7), PassKit Web Service v1 Lock-Screen Push & Zero-Trust n8n WhatsApp / Google Wallet RS256 Bridge', async () => {
+    // 1. Generate ephemeral RSA-2048 keypair + valid X.509 v3 DER certificate at runtime (0 static keys in repo)
+    const { publicKey, privateKey } = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const spkiDer = new Uint8Array(publicKey.export({ type: 'spki', format: 'der' }));
+    const pkcs8Pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+
+    const derLen = (n: number): Uint8Array => {
+      if (n < 128) return new Uint8Array([n]);
+      const b: number[] = [];
+      let v = n;
+      while (v > 0) {
+        b.unshift(v & 0xff);
+        v >>>= 8;
+      }
+      return new Uint8Array([0x80 | b.length, ...b]);
+    };
+    const cat = (...arrs: Uint8Array[]): Uint8Array => {
+      const out = new Uint8Array(arrs.reduce((s, a) => s + a.byteLength, 0));
+      let o = 0;
+      for (const a of arrs) {
+        out.set(a, o);
+        o += a.byteLength;
+      }
+      return out;
+    };
+    const tlv = (tag: number, c: Uint8Array) => cat(new Uint8Array([tag]), derLen(c.byteLength), c);
+    const seq = (...items: Uint8Array[]) => tlv(0x30, cat(...items));
+    const enc = new TextEncoder();
+
+    // sha256WithRSAEncryption (1.2.840.113549.1.1.11) + NULL
+    const sha256WithRsaAlg = seq(
+      new Uint8Array([0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b]),
+      new Uint8Array([0x05, 0x00])
+    );
+    // CN=pass.com.7starlabs.kadi (2.5.4.3)
+    const rdnCn = seq(
+      tlv(
+        0x31,
+        seq(new Uint8Array([0x06, 0x03, 0x55, 0x04, 0x03]), tlv(0x0c, enc.encode('pass.com.7starlabs.kadi')))
+      )
+    );
+    const validity = seq(tlv(0x17, enc.encode('260101000000Z')), tlv(0x17, enc.encode('291231235959Z')));
+    const tbsCert = seq(
+      new Uint8Array([0xa0, 0x03, 0x02, 0x01, 0x02]), // v3
+      new Uint8Array([0x02, 0x05, 0x01, 0x77, 0x88, 0x99, 0xaa]), // serialNumber
+      sha256WithRsaAlg,
+      rdnCn,
+      validity,
+      rdnCn,
+      spkiDer
+    );
+    const certSig = new Uint8Array(nodeCrypto.sign('sha256', Buffer.from(tbsCert), privateKey));
+    const certDer = seq(tbsCert, sha256WithRsaAlg, tlv(0x03, cat(new Uint8Array([0x00]), certSig)));
+    const certPem = `-----BEGIN CERTIFICATE-----\n${Buffer.from(certDer).toString('base64')}\n-----END CERTIFICATE-----`;
+
+    const whSecret = 'whsec_sprint5_pkpass_and_n8n_bridge_2026';
+    const db = createSqliteD1Harness();
+    const worker = createKadiWorkerHandler();
+    const apnsPushes: Array<{ pushToken: string; topic: string }> = [];
+    const bridgeActionsSeen: string[] = [];
+    let simulateWhatsappFailure = false;
+    const smsDispatches: Array<{ to: string; msg: string }> = [];
+    const envRef: { current: KadiWorkerEnv | null } = { current: null };
+
+    const env: KadiWorkerEnv = {
+      DB: db,
+      PBKDF2_ITERATIONS: '2000',
+      PAYMENT_WEBHOOK_SECRET: whSecret,
+      KADI_MASTER_KMS_KEY: '7star_kadi_kms_pkpass_test_2026',
+      N8N_DARAJA_STK_WEBHOOK_URL: 'https://n8n.7starlabs.com/webhook/kadi-daraja-stk-push',
+      N8N_MESSAGING_WALLET_WEBHOOK_URL: 'https://n8n.7starlabs.com/webhook/kadi-messaging-wallet-bridge',
+      AT_SMS_API_KEY: 'atsk_test_failover_9988',
+      AT_SMS_USERNAME: '7starlabs',
+      APPLE_PASS_TYPE_ID: 'pass.com.7starlabs.kadi',
+      APPLE_TEAM_ID: '7STARKE99',
+      APPLE_PASS_CERT_PEM: certPem,
+      APPLE_PASS_KEY_PEM: pkcs8Pem,
+      APPLE_WWDR_CERT_PEM: certPem,
+      APPLE_APNS_BRIDGE_URL: 'https://apns-bridge.internal.test/push',
+      fetchImpl: async (input, init) => {
+        const u = String(input);
+        if (u === 'https://apns-bridge.internal.test/push') {
+          const b = JSON.parse(String(init?.body ?? '{}')) as { pushToken: string; topic: string };
+          apnsPushes.push(b);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        if (u === 'https://api.africastalking.com/version1/messaging') {
+          const params = new URLSearchParams(String(init?.body ?? ''));
+          smsDispatches.push({ to: params.get('to') ?? '', msg: params.get('message') ?? '' });
+          return new Response(JSON.stringify({ SMSMessageData: { Recipients: [{ status: 'Success' }] } }), {
+            status: 201,
+          });
+        }
+        if (u === 'https://n8n.7starlabs.com/webhook/kadi-messaging-wallet-bridge') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as { opId: string; opSig: string };
+
+          // Forged signature MUST fail closed
+          const badOp = await worker.fetch(
+            new Request(`${ORIGIN}/api/webhooks/verify-bridge-op?op=${body.opId}&sig=${'a'.repeat(64)}`),
+            envRef.current!
+          );
+          expect(((await badOp.json()) as { verified: boolean }).verified).toBe(false);
+
+          // Authentic one-time consumption succeeds
+          const okOp = await worker.fetch(
+            new Request(`${ORIGIN}/api/webhooks/verify-bridge-op?op=${body.opId}&sig=${body.opSig}`),
+            envRef.current!
+          );
+          const opJson = (await okOp.json()) as {
+            verified: boolean;
+            action: string;
+            jwtClaimsJson?: string;
+            whatsappPayload?: Record<string, unknown>;
+          };
+          expect(opJson.verified).toBe(true);
+          bridgeActionsSeen.push(opJson.action);
+
+          // Replay of consumed bridge op MUST fail closed (`operation_already_consumed`)
+          const replayOp = await worker.fetch(
+            new Request(`${ORIGIN}/api/webhooks/verify-bridge-op?op=${body.opId}&sig=${body.opSig}`),
+            envRef.current!
+          );
+          expect((await replayOp.json()) as { verified: boolean; reason: string }).toMatchObject({
+            verified: false,
+            reason: 'operation_already_consumed',
+          });
+
+          if (opJson.action === 'sign_google_wallet') {
+            const claims = JSON.parse(opJson.jwtClaimsJson ?? '{}') as { iss: string; typ: string };
+            expect(claims.iss).toBe('abuta-732@abutan.iam.gserviceaccount.com');
+            expect(claims.typ).toBe('savetowallet');
+            return new Response(
+              JSON.stringify({
+                ok: true,
+                action: 'sign_google_wallet',
+                saveUrl: 'https://pay.google.com/gp/v/save/eyJhbGciOiJSUzI1NiJ9.kadi_rs256_test',
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } }
+            );
+          }
+
+          if (simulateWhatsappFailure) {
+            return new Response(JSON.stringify({ ok: false, error: 'recipient_not_on_whatsapp' }), { status: 502 });
+          }
+          return new Response(
+            JSON.stringify({ ok: true, action: 'send_whatsapp', messageId: 'wamid.HBgMMjU0NzU4NjY3OTc0' }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        return new Response('unexpected', { status: 500 });
+      },
+    };
+    envRef.current = env;
+
+    // Create merchant & venue
+    const sRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/signup`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'pkpass-wallet@7starlabs.com', password: 'StrongPassword2026!' }),
+      }),
+      env
+    );
+    const mCookie = `kadi_m=${extractCookieValue(sRes, 'kadi_m')}`;
+
+    // Verify /api/platform/readiness reports ALL 5 production rails live!
+    const readyRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/platform/readiness`, { headers: { Cookie: mCookie } }),
+      env
+    );
+    expect(readyRes.status).toBe(200);
+    const readyJson = (await readyRes.json()) as Record<string, { live: boolean }>;
+    expect(readyJson.darajaStkAndRatiba?.live).toBe(true);
+    expect(readyJson.metaWhatsappUtility?.live).toBe(true);
+    expect(readyJson.googleWalletPassSigning?.live).toBe(true);
+    expect(readyJson.africasTalkingSmsFailover?.live).toBe(true);
+    expect(readyJson.appleWalletNativePkpass?.live).toBe(true);
+
+    const pRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Lavington Artisanal Roast',
+          tagline: 'Specialty Kenyan Espresso',
+          reward: 'Complimentary Pour-Over & Pastry',
+          kind: 'stamp',
+          currency: 'KSh ',
+          stamp_goal: 5,
+          stamp_min_spend: 450,
+          welcome_stamps: 1,
+          latitude: -1.2794,
+          longitude: 36.7712,
+          auto_stamp_enabled: true,
+          auto_stamp_cooldown_min: 0,
+          staffPin: '3388',
+        }),
+      }),
+      env
+    );
+    const prog = (await pRes.json()) as { id: number; slug: string };
+
+    const jRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Njeri Wambui', phone: '0758667974' }),
+      }),
+      env
+    );
+    const patron = (await jRes.json()) as { token: string; code: string };
+
+    // 2. /api/card/:token/wallet signs live Google Wallet URL via n8n RS256 bridge & reports applePkpassSignedReady: true
+    const walRes = await worker.fetch(new Request(`${ORIGIN}/api/card/${patron.token}/wallet`), env);
+    expect(walRes.status).toBe(200);
+    const walJson = (await walRes.json()) as {
+      googleWalletSaveUrl: string | null;
+      applePkpassSignedReady: boolean;
+      applePassDescriptorUrl: string;
+    };
+    expect(walJson.googleWalletSaveUrl).toBe('https://pay.google.com/gp/v/save/eyJhbGciOiJSUzI1NiJ9.kadi_rs256_test');
+    expect(walJson.applePkpassSignedReady).toBe(true);
+
+    // 3. Download binary signed .pkpass archive & inspect ZIP entries, PNG headers, SHA-1 manifest, and CMS signature
+    const pkRes = await worker.fetch(new Request(`${ORIGIN}${walJson.applePassDescriptorUrl}`), env);
+    expect(pkRes.status).toBe(200);
+    expect(pkRes.headers.get('content-type')).toBe('application/vnd.apple.pkpass');
+    expect(pkRes.headers.get('content-disposition')).toContain('.pkpass');
+    const zipBytes = new Uint8Array(await pkRes.arrayBuffer());
+    // ZIP Local File Header magic PK\x03\x04
+    expect(Array.from(zipBytes.slice(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
+
+    // Extract stored ZIP entries
+    const entries = new Map<string, Uint8Array>();
+    const dv = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
+    let zOff = 0;
+    while (zOff + 4 <= zipBytes.byteLength && dv.getUint32(zOff, true) === 0x04034b50) {
+      const compSize = dv.getUint32(zOff + 18, true);
+      const nameLen = dv.getUint16(zOff + 26, true);
+      const extraLen = dv.getUint16(zOff + 28, true);
+      const fname = new TextDecoder().decode(zipBytes.subarray(zOff + 30, zOff + 30 + nameLen));
+      const dataStart = zOff + 30 + nameLen + extraLen;
+      entries.set(fname, zipBytes.subarray(dataStart, dataStart + compSize));
+      zOff = dataStart + compSize;
+    }
+
+    expect(Array.from(entries.keys()).sort()).toEqual([
+      'icon.png',
+      'icon@2x.png',
+      'logo.png',
+      'logo@2x.png',
+      'manifest.json',
+      'pass.json',
+      'signature',
+    ]);
+
+    // Check PNG magic header \x89PNG\r\n\x1a\n
+    expect(Array.from(entries.get('icon.png')!.slice(0, 8))).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    // Check manifest.json SHA-1 hashes match every bundled file byte-for-byte
+    const manifestObj = JSON.parse(new TextDecoder().decode(entries.get('manifest.json')!)) as Record<string, string>;
+    for (const fn of ['pass.json', 'icon.png', 'icon@2x.png', 'logo.png', 'logo@2x.png']) {
+      const actualSha1 = nodeCrypto.createHash('sha1').update(entries.get(fn)!).digest('hex');
+      expect(manifestObj[fn]).toBe(actualSha1);
+    }
+
+    // Check ASN.1 DER CMS ContentInfo (`0x30`) & OID `1.2.840.113549.1.7.2` (signedData)
+    const sigBytes = entries.get('signature')!;
+    expect(sigBytes[0]).toBe(0x30);
+    expect(Buffer.from(sigBytes).includes(Buffer.from([0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02]))).toBe(true);
+
+    const passObj = JSON.parse(new TextDecoder().decode(entries.get('pass.json')!)) as {
+      passTypeIdentifier: string;
+      serialNumber: string;
+      authenticationToken: string;
+      webServiceURL: string;
+      storeCard: { primaryFields: Array<{ value: string }> };
+    };
+    expect(passObj.passTypeIdentifier).toBe('pass.com.7starlabs.kadi');
+    expect(passObj.webServiceURL).toBe(`${ORIGIN}/api/apple-wallet`);
+    expect(passObj.storeCard.primaryFields[0]?.value).toBe('1/5');
+
+    // 4. Apple PassKit Web Service v1: Device registration, silent APNs push on stamp earn, passesUpdatedSince & pass refresh
+    const badAppleReg = await worker.fetch(
+      new Request(
+        `${ORIGIN}/api/apple-wallet/v1/devices/iphone16_lib_01/registrations/${passObj.passTypeIdentifier}/${passObj.serialNumber}`,
+        {
+          method: 'POST',
+          headers: { Authorization: 'ApplePass forged_token', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pushToken: 'apns_tok_iphone16_9911' }),
+        }
+      ),
+      env
+    );
+    expect(badAppleReg.status).toBe(401);
+
+    const okAppleReg = await worker.fetch(
+      new Request(
+        `${ORIGIN}/api/apple-wallet/v1/devices/iphone16_lib_01/registrations/${passObj.passTypeIdentifier}/${passObj.serialNumber}`,
+        {
+          method: 'POST',
+          headers: { Authorization: `ApplePass ${passObj.authenticationToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pushToken: 'apns_tok_iphone16_9911' }),
+        }
+      ),
+      env
+    );
+    expect(okAppleReg.status).toBe(201);
+
+    // Auto-stamp a KSh 600 M-Pesa payment -> triggers APNs wake-up & bumps pass_updated_at!
+    const beforeStampSec = Math.floor(Date.now() / 1000) - 2;
+    const autoBody = JSON.stringify({
+      slug: prog.slug,
+      providerRef: 'MPESA_PKPASS_UPD_01',
+      paidAmount: 600,
+      rail: 'mpesa_stk',
+      phone: '254758667974',
+    });
+    const autoRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/auto-stamp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-kadi-webhook-signature': await hmacHex(whSecret, autoBody),
+        },
+        body: autoBody,
+      }),
+      env
+    );
+    expect(autoRes.status).toBe(200);
+    expect(apnsPushes).toEqual([
+      { pushToken: 'apns_tok_iphone16_9911', topic: 'pass.com.7starlabs.kadi', payload: {} },
+    ]);
+
+    // iOS device polls updated serial numbers
+    const pollRes = await worker.fetch(
+      new Request(
+        `${ORIGIN}/api/apple-wallet/v1/devices/iphone16_lib_01/registrations/${passObj.passTypeIdentifier}?passesUpdatedSince=${beforeStampSec}`
+      ),
+      env
+    );
+    expect(pollRes.status).toBe(200);
+    const pollJson = (await pollRes.json()) as { lastUpdated: string; serialNumbers: string[] };
+    expect(pollJson.serialNumbers).toEqual([passObj.serialNumber]);
+
+    // Subsequent poll with latest tag returns 204 No Content
+    const poll204 = await worker.fetch(
+      new Request(
+        `${ORIGIN}/api/apple-wallet/v1/devices/iphone16_lib_01/registrations/${passObj.passTypeIdentifier}?passesUpdatedSince=${pollJson.lastUpdated}`
+      ),
+      env
+    );
+    expect(poll204.status).toBe(204);
+
+    // iOS device fetches updated .pkpass binary -> reflects new 2/5 stamp balance!
+    const refreshedPassRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/apple-wallet/v1/passes/${passObj.passTypeIdentifier}/${passObj.serialNumber}`, {
+        headers: { Authorization: `ApplePass ${passObj.authenticationToken}` },
+      }),
+      env
+    );
+    expect(refreshedPassRes.status).toBe(200);
+    expect(refreshedPassRes.headers.get('content-type')).toBe('application/vnd.apple.pkpass');
+    const refreshedText = new TextDecoder().decode(new Uint8Array(await refreshedPassRes.arrayBuffer()));
+    expect(refreshedText).toContain('"2/5"');
+
+    // Unregister device returns 200
+    const unregRes = await worker.fetch(
+      new Request(
+        `${ORIGIN}/api/apple-wallet/v1/devices/iphone16_lib_01/registrations/${passObj.passTypeIdentifier}/${passObj.serialNumber}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `ApplePass ${passObj.authenticationToken}` },
+        }
+      ),
+      env
+    );
+    expect(unregRes.status).toBe(200);
+
+    // 5. Verify n8n WhatsApp Utility expiry notice dispatch AND automatic Africa's Talking SMS failover
+    const custId = (await db.prepare('SELECT id FROM customers WHERE code=?').bind(patron.code).first<{ id: number }>())!.id;
+    const now = Math.floor(Date.now() / 1000);
+    await db
+      .prepare(
+        `INSERT INTO loyalty_point_batches(program_id,customer_id,provider_ref,points_earned,points_remaining,status,earned_at,expires_at)
+         VALUES(?,?,'N8N_WA_BATCH',120,120,'ACTIVE',?,?)`
+      )
+      .bind(prog.id, custId, now - 337 * 86400, now + 28 * 86400)
+      .run();
+
+    const waSweep = await runDailyFifoExpiryAndWarningSweep(env, { programId: prog.id, nowUnixSec: now, throttleDelayMs: 0 });
+    expect(waSweep.alerts30dSent).toBe(1);
+    expect(waSweep.smsFailoversUsed).toBe(0);
+    expect(bridgeActionsSeen).toContain('send_whatsapp');
+
+    // Now simulate a non-WhatsApp number failing on WhatsApp -> automatically fails over to Africa's Talking SMS!
+    simulateWhatsappFailure = true;
+    await db
+      .prepare(
+        `INSERT INTO loyalty_point_batches(program_id,customer_id,provider_ref,points_earned,points_remaining,status,earned_at,expires_at)
+         VALUES(?,?,'AT_SMS_FAILOVER_BATCH',85,85,'ACTIVE',?,?)`
+      )
+      .bind(prog.id, custId, now - 360 * 86400, now + 5 * 86400)
+      .run();
+    const smsSweep = await runDailyFifoExpiryAndWarningSweep(env, { programId: prog.id, nowUnixSec: now, throttleDelayMs: 0 });
+    expect(smsSweep.alerts7dSent).toBe(1);
+    expect(smsSweep.smsFailoversUsed).toBe(1);
+    expect(smsDispatches.length).toBe(1);
+    expect(smsDispatches[0]?.to).toBe('+254758667974');
+  });
+
+  it('14. Sprint 5B: 2-Minute Self-Serve Daraja C2B / Paystack Kenya / Pesapal Till Linking Wizard, Isolated KSh 1 Test Ping & Key Rotation', async () => {
+    const env: KadiWorkerEnv = {
+      DB: createSqliteD1Harness(),
+      PBKDF2_ITERATIONS: '2000',
+      PAYMENT_WEBHOOK_SECRET: 'whsec_sprint5_till_wizard_2026',
+    };
+    const worker = createKadiWorkerHandler();
+
+    const sRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/signup`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'till-wizard@7starlabs.com', password: 'StrongPassword2026!' }),
+      }),
+      env
+    );
+    const mCookie = `kadi_m=${extractCookieValue(sRes, 'kadi_m')}`;
+
+    const pRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Kilimani Roast & Bakery',
+          tagline: 'Buy Goods Auto-Stamp Café',
+          reward: 'Free House Latte',
+          kind: 'stamp',
+          currency: 'KSh ',
+          stamp_goal: 5,
+          stamp_min_spend: 450,
+          welcome_stamps: 1,
+          auto_stamp_enabled: true,
+          auto_stamp_cooldown_min: 0,
+          require_phone_on_join: true,
+          staffPin: '7744',
+        }),
+      }),
+      env
+    );
+    const prog = (await pRes.json()) as { id: number; slug: string };
+
+    // Register a regular customer with Safaricom mobile 0712345678 (starts with 1 welcome stamp)
+    const jRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Peter Kamau', phone: '0712345678' }),
+      }),
+      env
+    );
+    const guest = (await jRes.json()) as { token: string; code: string };
+
+    // 1. Open Till Wizard -> provisions isolated ktill_... token, tillVerified: false
+    const wiz0 = (await (
+      await worker.fetch(new Request(`${ORIGIN}/api/programs/${prog.id}/till-wizard`, { headers: { Cookie: mCookie } }), env)
+    ).json()) as {
+      tillWebhookToken: string;
+      tillVerified: boolean;
+      webhookUrlBase: string;
+      webhookUrlWithKey: string;
+    };
+    expect(wiz0.tillWebhookToken).toMatch(/^ktill_[A-Za-z0-9]{28}$/);
+    expect(wiz0.tillVerified).toBe(false);
+
+    // 2. Click "Send Test KSh 1 Auto-Stamp Ping" -> verifies parser & matches Peter Kamau WITHOUT inflating revenue or stamps!
+    const pingRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${prog.id}/till-wizard/test-ping`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: 'daraja_c2b',
+          mpesaTill: '6956726',
+          samplePhone: '0712345678',
+        }),
+      }),
+      env
+    );
+    expect(pingRes.status).toBe(200);
+    const pingJson = (await pingRes.json()) as {
+      verified: boolean;
+      dryRunIsolated: boolean;
+      pingRef: string;
+      matchedMember: { name: string; code: string } | null;
+    };
+    expect(pingJson.verified).toBe(true);
+    expect(pingJson.dryRunIsolated).toBe(true);
+    expect(pingJson.pingRef).toMatch(/^TESTPING_/);
+    expect(pingJson.matchedMember).toEqual({ name: 'Peter Kamau', code: guest.code });
+
+    // Confirm zero fake revenue and zero fake stamps added by test ping
+    const stats0 = (await (
+      await worker.fetch(new Request(`${ORIGIN}/api/programs/${prog.id}/stats`, { headers: { Cookie: mCookie } }), env)
+    ).json()) as { prepaidRevenue: number };
+    expect(stats0.prepaidRevenue).toBe(0);
+    const cardAfterPing = (await (await worker.fetch(new Request(`${ORIGIN}/api/card/${guest.token}`), env)).json()) as {
+      customer: { stamps: number };
+    };
+    expect(cardAfterPing.customer.stamps).toBe(1);
+
+    // Confirm wizard now shows tillVerified: true and 1 ping log
+    const wiz1 = (await (
+      await worker.fetch(new Request(`${ORIGIN}/api/programs/${prog.id}/till-wizard`, { headers: { Cookie: mCookie } }), env)
+    ).json()) as { tillVerified: boolean; recentPings: Array<{ ping_ref: string }> };
+    expect(wiz1.tillVerified).toBe(true);
+    expect(wiz1.recentPings.length).toBe(1);
+
+    // 3. Forged / wrong Till key on public webhook is rejected with 401
+    const badTillWh = await worker.fetch(
+      new Request(`${wiz0.webhookUrlBase}?key=ktill_wrong_forged_token_12345678`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ TransID: 'SJK9911DAR', TransAmount: '650.00', MSISDN: '254712345678' }),
+      }),
+      env
+    );
+    expect(badTillWh.status).toBe(401);
+
+    // 4. Live Safaricom Daraja C2B Confirmation (KSh 650) auto-stamps Peter Kamau (1 -> 2 stamps) and returns ResultCode: 0!
+    const darajaC2bRes = await worker.fetch(
+      new Request(wiz0.webhookUrlWithKey, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          TransactionType: 'Buy Goods',
+          TransID: 'SJK9911DAR',
+          TransAmount: '650.00',
+          BusinessShortCode: '6956726',
+          BillRefNumber: 'T3',
+          MSISDN: '254712345678',
+        }),
+      }),
+      env
+    );
+    expect(darajaC2bRes.status).toBe(200);
+    const darajaC2bJson = (await darajaC2bRes.json()) as {
+      ResultCode: number;
+      autoStamped: boolean;
+      customer: { stamps: number; active_table: string };
+    };
+    expect(darajaC2bJson.ResultCode).toBe(0);
+    expect(darajaC2bJson.autoStamped).toBe(true);
+    expect(darajaC2bJson.customer.stamps).toBe(2);
+    expect(darajaC2bJson.customer.active_table).toBe('T3');
+
+    // 5. Live Paystack Kenya charge.success (80000 subunits = KSh 800) signed via x-paystack-signature HMAC-SHA512 auto-stamps (2 -> 3 stamps)!
+    const paystackBody = JSON.stringify({
+      event: 'charge.success',
+      data: {
+        reference: 'PSK_KE_8801',
+        amount: 80000,
+        currency: 'KES',
+        customer: { phone: '+254712345678' },
+      },
+    });
+    const paystackSig512 = nodeCrypto.createHmac('sha512', wiz0.tillWebhookToken).update(paystackBody).digest('hex');
+    const paystackRes = await worker.fetch(
+      new Request(wiz0.webhookUrlBase, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-paystack-signature': paystackSig512,
+        },
+        body: paystackBody,
+      }),
+      env
+    );
+    expect(paystackRes.status).toBe(200);
+    const paystackJson = (await paystackRes.json()) as { autoStamped: boolean; customer: { stamps: number } };
+    expect(paystackJson.autoStamped).toBe(true);
+    expect(paystackJson.customer.stamps).toBe(3);
+
+    // 6. Rotating the venue's Till webhook key immediately invalidates the old URL (401) while the new URL works!
+    const rotRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${prog.id}/till-wizard/rotate-token`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      }),
+      env
+    );
+    expect(rotRes.status).toBe(200);
+    const rotJson = (await rotRes.json()) as { webhookUrlWithKey: string; tillWebhookToken: string };
+    expect(rotJson.tillWebhookToken).not.toBe(wiz0.tillWebhookToken);
+
+    const oldUrlAttempt = await worker.fetch(
+      new Request(wiz0.webhookUrlWithKey, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ TransID: 'SJK9922OLD', TransAmount: '600.00', MSISDN: '254712345678' }),
+      }),
+      env
+    );
+    expect(oldUrlAttempt.status).toBe(401);
+
+    const newUrlAttempt = await worker.fetch(
+      new Request(rotJson.webhookUrlWithKey, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ OrderTrackingId: 'PESAPAL_V3_7701', Amount: 700, PhoneNumber: '254712345678' }),
+      }),
+      env
+    );
+    expect(newUrlAttempt.status).toBe(200);
+    expect(((await newUrlAttempt.json()) as { customer: { stamps: number } }).customer.stamps).toBe(4);
   });
 });
