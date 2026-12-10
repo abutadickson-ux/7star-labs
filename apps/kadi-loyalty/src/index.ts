@@ -6,6 +6,9 @@ import {
 } from '@7star/ui';
 
 export const KADI_PRODUCT_META = PRODUCT_CATALOG.kadi_loyalty;
+export * from './contracts.ts';
+export * from './workerApi.ts';
+export * from './worker.ts';
 
 export function renderKadiLoyaltyPortalDocument(options?: { readonly apiOrigin?: string | undefined }): string {
   const apiOrigin = options?.apiOrigin ?? 'https://api.7starlabs.com';

@@ -1,0 +1,253 @@
+import { z } from 'zod';
+
+/**
+ * All 7 TryTappi-UK Digital Loyalty Card Formats:
+ * 1. `stamp`      — Classic digital stamp card (e.g. 9 coffees, 10th free)
+ * 2. `points`     — Spend-to-points progress bar
+ * 3. `tier`       — Bronze / Silver (1.5x) / Gold (2x) VIP club
+ * 4. `prepaid`    — Prepaid balance / coffee wallet with bonus % credit
+ * 5. `membership` — Paid 30-day VIP recurring membership perk card
+ * 6. `multivisit` — Multi-visit punch pass (e.g. 10-session salon / gym / coffee bundle)
+ * 7. `coupon`     — Instant single-use welcome / campaign offer pass
+ */
+export const KadiCardKindEnum = z.enum([
+  'stamp',
+  'points',
+  'tier',
+  'prepaid',
+  'membership',
+  'multivisit',
+  'coupon',
+]);
+export type KadiCardKind = z.infer<typeof KadiCardKindEnum>;
+
+const HexColorSchema = z
+  .string()
+  .trim()
+  .regex(/^#[0-9a-fA-F]{6}$/, 'Colour must be a 6-digit hex code')
+  .transform((s) => s.toLowerCase());
+
+const OptionalSafeHttpsUrlSchema = z
+  .string()
+  .trim()
+  .max(300)
+  .default('')
+  .refine((v) => v === '' || /^https:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/|$)/.test(v), {
+    message: 'External links must start with https://',
+  });
+
+export const KadiMerchantAuthSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(120),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(200),
+});
+
+export const KadiPasswordResetSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(120),
+  recoveryKey: z.string().trim().min(12).max(40),
+  newPassword: z.string().min(8, 'New password must be at least 8 characters').max(200),
+});
+
+export const KadiProgramUpsertSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Business name is required').max(48),
+    tagline: z.string().trim().max(80).default(''),
+    reward: z.string().trim().min(1, 'Reward description is required').max(80),
+    c1: HexColorSchema.default('#1b2e26'),
+    c2: HexColorSchema.default('#f4a823'),
+    fg: HexColorSchema.default('#ffffff'),
+    kind: KadiCardKindEnum.default('stamp'),
+    currency: z.string().trim().min(1).max(6).default('£'),
+    stamp_goal: z.coerce.number().int().min(3).max(20).default(10),
+    stamp_min_spend: z.coerce.number().int().min(0).max(1_000_000).default(0),
+    spend_per_point: z.coerce.number().int().min(1).max(1_000_000).default(10),
+    point_goal: z.coerce.number().int().min(5).max(100_000).default(100),
+    silver_at: z.coerce.number().int().min(1).max(1_000_000).default(500),
+    gold_at: z.coerce.number().int().min(2).max(1_000_000).default(1500),
+    welcome_stamps: z.coerce.number().int().min(0).max(5).default(0),
+    prepaid_topup_price: z.coerce.number().int().min(1).max(1_000_000).default(20),
+    prepaid_bonus_pct: z.coerce.number().int().min(0).max(100).default(10),
+    membership_price: z.coerce.number().int().min(1).max(1_000_000).default(25),
+    membership_days: z.coerce.number().int().min(7).max(365).default(30),
+    pass_visits: z.coerce.number().int().min(2).max(100).default(10),
+    pass_price: z.coerce.number().int().min(1).max(1_000_000).default(35),
+    google_review_url: OptionalSafeHttpsUrlSchema,
+    tripadvisor_url: OptionalSafeHttpsUrlSchema,
+    review_bonus_points: z.coerce.number().int().min(0).max(500).default(25),
+    latitude: z
+      .union([z.number().min(-90).max(90), z.string().trim(), z.null(), z.undefined()])
+      .transform((v) => {
+        if (v === null || v === undefined || v === '') return null;
+        const n = Number(v);
+        return Number.isFinite(n) && n >= -90 && n <= 90 ? n : null;
+      }),
+    longitude: z
+      .union([z.number().min(-180).max(180), z.string().trim(), z.null(), z.undefined()])
+      .transform((v) => {
+        if (v === null || v === undefined || v === '') return null;
+        const n = Number(v);
+        return Number.isFinite(n) && n >= -180 && n <= 180 ? n : null;
+      }),
+    geofence_radius_m: z.coerce.number().int().min(50).max(2000).default(150),
+    geofence_message: z
+      .string()
+      .trim()
+      .max(160)
+      .default('Welcome back! Pop in today and scan your loyalty card.'),
+    auto_birthday_enabled: z.coerce.boolean().default(true),
+    birthday_message: z
+      .string()
+      .trim()
+      .max(160)
+      .default('Happy birthday! Show your loyalty card this week for a birthday treat on us.'),
+    auto_winback_enabled: z.coerce.boolean().default(true),
+    winback_days: z.coerce.number().int().min(7).max(180).default(30),
+    winback_message: z
+      .string()
+      .trim()
+      .max(160)
+      .default('We miss you! Visit this week and keep earning toward your next reward.'),
+    stripe_checkout_url: OptionalSafeHttpsUrlSchema,
+    paypal_checkout_url: OptionalSafeHttpsUrlSchema,
+    mpesa_till: z.string().trim().max(32).default(''),
+    staffPin: z.string().trim().default(''),
+  })
+  .superRefine((val, ctx) => {
+    if (val.kind === 'tier' && val.gold_at <= val.silver_at) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Gold threshold must be higher than Silver threshold',
+        path: ['gold_at'],
+      });
+    }
+    if (val.staffPin !== '' && !/^\d{4,8}$/.test(val.staffPin)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Staff PIN must be 4–8 digits',
+        path: ['staffPin'],
+      });
+    }
+  });
+
+export type KadiProgramUpsertInput = z.infer<typeof KadiProgramUpsertSchema>;
+
+export const KadiCustomerJoinSchema = z.object({
+  name: z.string().trim().min(1, 'Enter your name').max(60),
+  phone: z.string().trim().max(24).default(''),
+  birthday: z
+    .string()
+    .trim()
+    .default('')
+    .transform((s) => (/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s) ? s : '')),
+});
+
+export const KadiStaffActSchema = z.object({
+  code: z.string().trim().min(4).max(20),
+  action: z.enum([
+    'stamp',
+    'bill',
+    'redeem',
+    'prepaid_spend',
+    'punch_pass',
+    'verify_membership',
+    'settle_checkout',
+    'undo',
+  ]),
+  amount: z.coerce.number().int().min(1).max(10_000_000).optional(),
+  checkoutId: z.string().trim().max(64).optional(),
+  providerRef: z.string().trim().max(80).optional(),
+  paidAmount: z.coerce.number().int().min(1).max(10_000_000).optional(),
+  clientId: z
+    .string()
+    .trim()
+    .regex(/^[\w-]{8,48}$/)
+    .optional(),
+  force: z.coerce.boolean().optional(),
+});
+
+export const KadiTapReviewSubmitSchema = z.object({
+  rating: z.coerce.number().int().min(1).max(5),
+  guestName: z.string().trim().min(1, 'Enter your name').max(60),
+  guestContact: z.string().trim().max(80).default(''),
+  customerCode: z.string().trim().max(20).default(''),
+  preferredPlatform: z.enum(['google', 'tripadvisor']).default('google'),
+  comment: z.string().trim().max(500).default(''),
+});
+
+export const KadiResolveReviewSchema = z.object({
+  resolved: z.coerce.boolean().default(true),
+  managerNote: z.string().trim().max(240).default(''),
+});
+
+export const KadiInitiateCheckoutSchema = z.object({
+  purchaseKind: z.enum(['prepaid_topup', 'membership', 'multivisit_pass']),
+  rail: z.enum(['stripe_card', 'paypal', 'mpesa_stk', 'till_verified']),
+});
+
+export const KadiVerifyCheckoutWebhookSchema = z.object({
+  checkoutId: z.string().trim().min(6).max(64),
+  providerRef: z.string().trim().min(4).max(80),
+  paidAmount: z.coerce.number().int().min(1).max(10_000_000),
+});
+
+const ALLOWED_PUSH_HOST_SUFFIXES = [
+  'fcm.googleapis.com',
+  'updates.push.services.mozilla.com',
+  'push.services.mozilla.com',
+  'web.push.apple.com',
+  '.push.apple.com',
+  '.notify.windows.com',
+] as const;
+
+export function isTrustedWebPushEndpoint(endpointUrl: string): boolean {
+  try {
+    const parsed = new URL(endpointUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return ALLOWED_PUSH_HOST_SUFFIXES.some((s) =>
+      s.startsWith('.') ? host.endsWith(s) : host === s
+    );
+  } catch {
+    return false;
+  }
+}
+
+export const KadiPushSubscribeSchema = z.object({
+  endpoint: z
+    .string()
+    .trim()
+    .url()
+    .max(600)
+    .refine(isTrustedWebPushEndpoint, 'Untrusted Web Push vendor endpoint'),
+  p256dh: z.string().trim().min(16).max(256),
+  auth: z.string().trim().min(8).max(128),
+});
+
+export const KadiSendPushCampaignSchema = z.object({
+  title: z.string().trim().min(2).max(80),
+  body: z.string().trim().min(2).max(180),
+  targetSegment: z.enum(['all', 'rewards_ready', 'lapsed_winback', 'vip_gold']).default('all'),
+});
+
+export const KadiGeofenceCheckSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+});
+
+/**
+ * Haversine distance in meters between two WGS84 coordinates (for TryTappi-UK geofencing).
+ */
+export function computeHaversineMeters(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6_371_000;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}

@@ -17,8 +17,9 @@
     "build:edge": "esbuild apps/edge-gateway/src/index.ts --bundle --format=esm --target=es2022 --platform=neutral --conditions=workerd --outfile=dist/edge-gateway/worker.js --sourcemap",
     "build:core": "esbuild apps/core-api/src/server.ts --bundle --format=esm --target=node22 --platform=node --packages=external --outfile=dist/core-api/server.js --sourcemap",
     "build:web": "node scripts/build-frontends.mjs",
+    "build:kadi": "node scripts/build-kadi-worker.mjs",
     "portfolio:audit": "node scripts/archive-legacy-folders.mjs --dry-run",
-    "verify": "npm run security:scan && npm run typecheck && npm run test && npm run build:edge && npm run build:core && npm run build:web"
+    "verify": "npm run security:scan && npm run typecheck && npm run test && npm run build:edge && npm run build:core && npm run build:web && npm run build:kadi"
   },
   "dependencies": {
     "hono": "^4.7.4",

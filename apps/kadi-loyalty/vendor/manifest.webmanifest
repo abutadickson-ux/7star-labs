@@ -1,0 +1,11 @@
+{
+  "name": "Kadi Loyalty",
+  "short_name": "Kadi",
+  "description": "Digital loyalty cards for cafés and restaurants",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f3ee",
+  "theme_color": "#0f766e",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
