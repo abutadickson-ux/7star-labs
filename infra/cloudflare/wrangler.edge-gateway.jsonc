@@ -1,0 +1,44 @@
+{
+  // 7Star Labs — Cloudflare Edge Gateway Worker Configuration
+  // Complies with workers-best-practices: current compatibility_date, nodejs_compat,
+  // Workers Logs + Traces enabled, and ZERO secrets stored in vars.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "7star-edge-gateway",
+  "main": "../../apps/edge-gateway/src/index.ts",
+  "compatibility_date": "2026-12-10",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "vars": {
+    "ENVIRONMENT": "production",
+    "CORE_API_ORIGIN": "https://origin-core.7starlabs.com",
+    "EDGE_MAX_WEBHOOK_RPM_PER_IP": "240"
+    // Secrets injected exclusively via `wrangler secret put`:
+    //   - EDGE_CORE_SHARED_SECRET
+    //   - META_WEBHOOK_VERIFY_TOKEN
+    //   - META_APP_SECRET
+  },
+  "kv_namespaces": [
+    {
+      "binding": "EDGE_BUFFER_KV",
+      "id": "REPLACE_AT_CUTOVER_WITH_EDGE_BUFFER_KV_ID"
+    },
+    {
+      "binding": "EDGE_RATE_KV",
+      "id": "REPLACE_AT_CUTOVER_WITH_EDGE_RATE_KV_ID"
+    },
+    {
+      "binding": "DR_BACKUP_KV",
+      "id": "51eed214f5d64b0baec9c981eb7b5eba"
+    }
+  ]
+}

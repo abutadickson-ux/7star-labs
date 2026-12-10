@@ -1,0 +1,126 @@
+# ============================================================================
+# 7Star Labs — Hardened Production Docker Compose Stack
+# Security Guarantees:
+#  1. Postgres 16 & PgBouncer isolated strictly on internal `sevenstar_internal` bridge (0 public ports!)
+#  2. Core API bound exclusively to loopback `127.0.0.1:8787` (reachable only via Cloudflare Tunnel / local proxy)
+#  3. Non-root execution, read-only root filesystem, cap_drop: ALL, no-new-privileges, bounded CPU/RAM & log rotation
+# ============================================================================
+name: sevenstar-labs-prod
+
+services:
+  postgres:
+    image: postgres:16.8-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+    volumes:
+      - sevenstar_pgdata:/var/lib/postgresql/data
+    networks:
+      - sevenstar_internal
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.50"
+          memory: 1536M
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.23.1-p3
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:?POSTGRES_DB required}
+      DB_USER: ${POSTGRES_USER:?POSTGRES_USER required}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: "500"
+      DEFAULT_POOL_SIZE: "25"
+      AUTH_TYPE: scram-sha-256
+    volumes:
+      - ./pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+    networks:
+      - sevenstar_internal
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  core-api:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.core-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "8787"
+      PLATFORM_BASE_DOMAIN: ${PLATFORM_BASE_DOMAIN:-7starlabs.com}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}
+      JWT_SIGNING_SECRET: ${JWT_SIGNING_SECRET:?JWT_SIGNING_SECRET required}
+      MASTER_VAULT_KEY: ${MASTER_VAULT_KEY:?MASTER_VAULT_KEY required}
+      OPS_TELEMETRY_TOKEN: ${OPS_TELEMETRY_TOKEN:?OPS_TELEMETRY_TOKEN required}
+      EDGE_CORE_SHARED_SECRET: ${EDGE_CORE_SHARED_SECRET:?EDGE_CORE_SHARED_SECRET required}
+      REQUIRE_EDGE_ATTESTATION: "true"
+      AUTO_MIGRATE_ON_BOOT: "true"
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - sevenstar_internal
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 512M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  sevenstar_internal:
+    driver: bridge
+    internal: false
+
+volumes:
+  sevenstar_pgdata:

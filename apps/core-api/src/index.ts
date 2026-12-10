@@ -3,6 +3,7 @@ import {
   ActivateTotpRequestSchema,
   AdvanceStationTicketSchema,
   ChangePasswordRequestSchema,
+  ClusterHeartbeatIngestSchema,
   CounterPosSettleOrderSchema,
   CreateLeadDealSchema,
   CreatePayFirstOrderSchema,
@@ -10,6 +11,7 @@ import {
   CreateVenueStaffSchema,
   CreateVipBroadcastCampaignSchema,
   DomainError,
+  DrBackupRunReportSchema,
   HumanTakeoverToggleSchema,
   InitiateHqInvoiceCheckoutSchema,
   InitiateOrderCheckoutSchema,
@@ -21,6 +23,7 @@ import {
   PRODUCT_CATALOG,
   ProvisionProductTenantSchema,
   RefreshTokenRequestSchema,
+  RegisterVapidSubscriptionSchema,
   SealTenantCredentialSchema,
   SendHumanInboxReplySchema,
   SettleHqInvoiceSchema,
@@ -54,6 +57,11 @@ import {
   type WhatsAppConciergeConfig,
 } from './services/whatsappConciergeService.ts';
 import {
+  OpsAndDrService,
+  type OffHostDrStorageAdapter,
+  type OpsAndDrConfig,
+} from './services/opsAndDrService.ts';
+import {
   EDGE_SIGNATURE_HEADER,
   EDGE_TIMESTAMP_HEADER,
 } from '@7star/whatsapp-ai';
@@ -62,6 +70,13 @@ export type { PlatformPaymentRailsConfig } from './services/paymentRailsConfig.t
 export type { HospitalityOpsConfig } from './services/hospitalityOpsService.ts';
 export type { HqControlPlaneConfig } from './services/hqControlPlaneService.ts';
 export type { WhatsAppConciergeConfig } from './services/whatsappConciergeService.ts';
+export {
+  OpsAndDrService,
+  encryptDrSnapshotEnvelope,
+  decryptDrSnapshotEnvelope,
+  type OffHostDrStorageAdapter,
+  type OpsAndDrConfig,
+} from './services/opsAndDrService.ts';
 
 export interface CoreApiDependencies {
   readonly pool: DbPoolLike;
@@ -69,6 +84,7 @@ export interface CoreApiDependencies {
   readonly hqConfig: HqControlPlaneConfig;
   readonly hospitalityConfig?: HospitalityOpsConfig | undefined;
   readonly whatsappConfig?: WhatsAppConciergeConfig | undefined;
+  readonly opsConfig?: OpsAndDrConfig | undefined;
 }
 
 type AppVariables = {
@@ -124,12 +140,20 @@ export function createCoreApiApp(deps?: CoreApiDependencies) {
           }
         )
       : null;
+  const opsService = deps
+    ? new OpsAndDrService(
+        deps.pool,
+        deps.opsConfig ?? {
+          vault: deps.hqConfig.vault,
+        }
+      )
+    : null;
 
   const requireDeps = () => {
-    if (!authService || !hqService || !hospitalityService || !whatsappService) {
+    if (!authService || !hqService || !hospitalityService || !whatsappService || !opsService) {
       throw new DomainError(503, 'DB_POOL_UNBOUND', 'Database pool is not bound in this runtime.');
     }
-    return { authService, hqService, hospitalityService, whatsappService };
+    return { authService, hqService, hospitalityService, whatsappService, opsService };
   };
 
   app.use('*', async (c, next) => {
@@ -209,10 +233,11 @@ export function createCoreApiApp(deps?: CoreApiDependencies) {
       ok: true,
       company: '7Star Labs',
       service: '7star-core-api',
-      version: '2.2.0-day4',
+      version: '2.3.0-day6',
       architecture: 'single-postgres-rls-typescript',
       paymentRails: ['daraja_mpesa', 'stripe_visa_card', 'paypal_orders_v2', 'visa_card_pdq', 'cash'],
       aiConcierge: 'gemini-4-hydrogen+gemini-decision-1',
+      drEncryption: 'aes-256-gcm-hkdf-sha256',
     });
   });
 
@@ -781,6 +806,57 @@ export function createCoreApiApp(deps?: CoreApiDependencies) {
       meta: c.get('auditMeta'),
     });
     return c.json({ ok: true, broadcast }, body.dryRun ? 200 : 201);
+  });
+
+  // -------------------------------------------------------------------------
+  // Day 6: Authenticated Ops Telemetry Heartbeats, DR Ledger & VAPID Subscriptions
+  // -------------------------------------------------------------------------
+  app.post('/v1/ops/heartbeat', async (c) => {
+    const { opsService: ops } = requireDeps();
+    const body = parseZodOrThrow(
+      ClusterHeartbeatIngestSchema,
+      await c.req.json().catch(() => null)
+    );
+    const recorded = await ops.ingestClusterHeartbeat({
+      opsTokenHeader: c.req.header('x-7star-ops-token') ?? '',
+      input: body,
+      meta: c.get('auditMeta'),
+    });
+    return c.json({ ok: true, heartbeat: recorded }, 201);
+  });
+
+  app.post('/v1/ops/dr/record', async (c) => {
+    const { opsService: ops } = requireDeps();
+    const body = parseZodOrThrow(
+      DrBackupRunReportSchema,
+      await c.req.json().catch(() => null)
+    );
+    const run = await ops.recordExternalDrRunReport({
+      opsTokenHeader: c.req.header('x-7star-ops-token') ?? '',
+      input: body,
+      meta: c.get('auditMeta'),
+    });
+    return c.json({ ok: true, drRun: run }, 201);
+  });
+
+  app.get('/v1/hq/ops/health', requireAuth, async (c) => {
+    const { opsService: ops } = requireDeps();
+    const summary = await ops.getHqOpsHealthSummary(c.get('session'));
+    return c.json({ ok: true, opsHealth: summary });
+  });
+
+  app.post('/v1/auth/vapid/subscribe', requireAuth, async (c) => {
+    const { opsService: ops } = requireDeps();
+    const body = parseZodOrThrow(
+      RegisterVapidSubscriptionSchema,
+      await c.req.json().catch(() => null)
+    );
+    const subscription = await ops.registerVapidSubscription({
+      session: c.get('session'),
+      input: body,
+      meta: c.get('auditMeta'),
+    });
+    return c.json({ ok: true, subscription }, 201);
   });
 
   return app;

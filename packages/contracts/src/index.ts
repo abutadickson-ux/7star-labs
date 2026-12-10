@@ -590,6 +590,69 @@ export const CreateVipBroadcastCampaignSchema = z.object({
 export type CreateVipBroadcastCampaignInput = z.infer<typeof CreateVipBroadcastCampaignSchema>;
 
 // ---------------------------------------------------------------------------
+// 5C. Day 6 Ops Telemetry Heartbeats, Off-Host Encrypted DR & VAPID Push Schemas
+// ---------------------------------------------------------------------------
+export const ALLOWED_WEB_PUSH_HOST_SUFFIXES = [
+  'fcm.googleapis.com',
+  'push.services.mozilla.com',
+  'push.apple.com',
+  'notify.windows.com',
+] as const;
+
+export const ClusterHeartbeatIngestSchema = z.object({
+  nodeId: z.string().trim().min(2).max(80),
+  environment: z.enum(['development', 'staging', 'production']).default('production'),
+  postgresOk: z.boolean(),
+  pgbouncerOk: z.boolean(),
+  coreApiOk: z.boolean(),
+  diskUsedPct: z.number().int().min(0).max(100),
+  memUsedPct: z.number().int().min(0).max(100),
+  activeDbConnections: z.number().int().min(0).max(10_000).default(0),
+  edgeBufferedWebhooks: z.number().int().min(0).max(1_000_000).default(0),
+  notes: z.string().trim().max(400).default(''),
+});
+export type ClusterHeartbeatIngestInput = z.infer<typeof ClusterHeartbeatIngestSchema>;
+
+export const DrBackupRunReportSchema = z.object({
+  stamp: z.string().trim().regex(/^[0-9]{8}-[0-9]{6}Z$/, 'Use YYYYMMDD-HHMMSSZ UTC stamp.'),
+  primaryDbBytes: z.number().int().min(0),
+  primaryDbSha256: z.string().trim().regex(/^[0-9a-f]{64}$/i),
+  cipher: z.string().trim().min(8).max(64).default('aes-256-gcm-hkdf-sha256'),
+  offhostProvider: z.string().trim().min(3).max(64).default('cloudflare_dr_kv'),
+  offhostOk: z.boolean(),
+  restoreVerified: z.boolean(),
+  restoredTablesCount: z.number().int().min(0).default(0),
+  restoredRowsCount: z.number().int().min(0).default(0),
+  notes: z.string().trim().max(400).default(''),
+});
+export type DrBackupRunReportInput = z.infer<typeof DrBackupRunReportSchema>;
+
+export const RegisterVapidSubscriptionSchema = z.object({
+  endpointUrl: z
+    .string()
+    .trim()
+    .url()
+    .max(600)
+    .refine((raw) => {
+      try {
+        const u = new URL(raw);
+        if (u.protocol !== 'https:') return false;
+        const host = u.hostname.toLowerCase();
+        // Anti-SSRF whitelist: only official browser push vendor domains accepted!
+        return ALLOWED_WEB_PUSH_HOST_SUFFIXES.some(
+          (suffix) => host === suffix || host.endsWith(`.${suffix}`)
+        );
+      } catch {
+        return false;
+      }
+    }, 'Web Push endpoint must be an HTTPS URL on an approved browser push vendor domain (FCM, Mozilla, Apple, WNS).'),
+  p256dhBase64Url: z.string().trim().regex(/^[A-Za-z0-9_-]{40,160}$/),
+  authBase64Url: z.string().trim().regex(/^[A-Za-z0-9_-]{16,64}$/),
+  userAgentLabel: z.string().trim().max(100).default('Staff PWA'),
+});
+export type RegisterVapidSubscriptionInput = z.infer<typeof RegisterVapidSubscriptionSchema>;
+
+// ---------------------------------------------------------------------------
 // 6. Official Google Gemini API Skill Standards (gemini-api-dev)
 //    Strictly enforces @google/genai >= 3.5.0 Interactions & Decisions APIs
 //    and forbids deprecated gemini-1.5 / gemini-2.0 / gemini-2.5 models.
