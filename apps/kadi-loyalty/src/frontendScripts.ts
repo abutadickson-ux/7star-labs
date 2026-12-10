@@ -51,9 +51,11 @@ const KIND_LABELS = {
   coupon: "Instant Offer",
 };
 
+const fmtNum = (n) => Number(n || 0).toLocaleString("en-KE");
+
 function renderPass(p, c, opts = {}) {
   const style = "--c1:" + esc(p.c1) + ";--c2:" + esc(p.c2) + ";--fg:" + esc(p.fg);
-  const cur = esc(p.currency || "£");
+  const cur = "KSh ";
   let body = "";
 
   if (p.kind === "stamp") {
@@ -64,36 +66,36 @@ function renderPass(p, c, opts = {}) {
       cells += '<div class="stamp' + (full ? " full" : "") + (gift ? " gift" : "") + '">' + (gift ? "★" : full ? "✓" : i) + "</div>";
     }
     body = '<div class="stamps" style="grid-template-columns:repeat(' + cols + ',1fr)">' + cells + "</div>" +
-      '<p class="note">' + have + "/" + n + " stamps" + (p.stamp_min_spend ? " · 1 stamp per " + cur + p.stamp_min_spend + "+" : "") + "</p>";
+      '<p class="note">' + have + "/" + n + " stamps" + (p.stamp_min_spend ? " · 1 stamp per " + cur + fmtNum(p.stamp_min_spend) + "+" : "") + "</p>";
   } else if (p.kind === "points") {
     const pts = c ? (c.points || 0) : 0, goal = Number(p.point_goal) || 100, pct = Math.min(100, (pts / goal) * 100);
-    body = '<div class="big">' + pts + "<small> / " + goal + " pts</small></div>" +
+    body = '<div class="big">' + fmtNum(pts) + "<small> / " + fmtNum(goal) + " pts</small></div>" +
       '<div class="bar"><div style="width:' + pct + '%"></div></div>' +
-      '<p class="note">1 point per ' + cur + (p.spend_per_point || 10) + " spent</p>";
+      '<p class="note">1 point per ' + cur + fmtNum(p.spend_per_point || 100) + " spent</p>";
   } else if (p.kind === "tier") {
     const life = c ? (c.lifetime_points || 0) : 0, t = tierName(p, life);
-    body = '<div class="big">' + life + "<small> pts · " + t + "</small></div>" +
+    body = '<div class="big">' + fmtNum(life) + "<small> pts · " + t + "</small></div>" +
       '<div class="tiers">' +
         '<div class="tier' + (t === "Bronze" ? " on" : "") + '"><b>Bronze</b>1× pts</div>' +
-        '<div class="tier' + (t === "Silver" ? " on" : "") + '"><b>Silver</b>' + p.silver_at + "+ (1.5×)</div>" +
-        '<div class="tier' + (t === "Gold" ? " on" : "") + '"><b>Gold</b>' + p.gold_at + "+ (2×)</div></div>" +
-      '<p class="note">1 pt per ' + cur + p.spend_per_point + " · higher tiers earn faster</p>";
+        '<div class="tier' + (t === "Silver" ? " on" : "") + '"><b>Silver</b>' + fmtNum(p.silver_at) + "+ (1.5×)</div>" +
+        '<div class="tier' + (t === "Gold" ? " on" : "") + '"><b>Gold</b>' + fmtNum(p.gold_at) + "+ (2×)</div></div>" +
+      '<p class="note">1 pt per ' + cur + fmtNum(p.spend_per_point || 100) + " · higher tiers earn faster</p>";
   } else if (p.kind === "prepaid") {
-    const bal = c ? (c.prepaid_balance || 0) : (p.prepaid_topup_price || 20);
+    const bal = c ? (c.prepaid_balance || 0) : (p.prepaid_topup_price || 2500);
     const bonus = Number(p.prepaid_bonus_pct) || 0;
-    body = '<div class="big">' + cur + bal + "<small> balance</small></div>" +
-      '<p class="note">Top up ' + cur + (p.prepaid_topup_price || 20) + (bonus > 0 ? " & get +" + bonus + "% bonus credit" : "") + " · 0% fee</p>";
+    body = '<div class="big">' + cur + fmtNum(bal) + "<small> balance</small></div>" +
+      '<p class="note">Top up ' + cur + fmtNum(p.prepaid_topup_price || 2500) + (bonus > 0 ? " & get +" + bonus + "% bonus credit" : "") + " · 0% fee</p>";
   } else if (p.kind === "membership") {
     const active = c ? Boolean(c.membership_active || (c.membership_until && c.membership_until > Date.now() / 1000)) : true;
     const expStr = c && c.membership_until > 0 ? new Date(c.membership_until * 1000).toLocaleDateString() : (p.membership_days || 30) + "-day pass";
-    body = '<div class="big">' + (active ? "ACTIVE" : "INACTIVE") + "<small> · " + cur + (p.membership_price || 25) + "/" + (p.membership_days || 30) + "d</small></div>" +
+    body = '<div class="big">' + (active ? "ACTIVE" : "INACTIVE") + "<small> · " + cur + fmtNum(p.membership_price || 3000) + "/" + (p.membership_days || 30) + "d</small></div>" +
       '<p class="note">' + (active ? "Valid until " + esc(expStr) : "Activate below to unlock daily member perks") + "</p>";
   } else if (p.kind === "multivisit") {
     const total = Number(p.pass_visits) || 10, left = c ? (c.pass_remaining ?? 0) : total;
     const pct = Math.min(100, (left / total) * 100);
     body = '<div class="big">' + left + "<small> / " + total + " visits left</small></div>" +
       '<div class="bar"><div style="width:' + pct + '%"></div></div>' +
-      '<p class="note">' + total + "-visit bundle · " + cur + (p.pass_price || 35) + "</p>";
+      '<p class="note">' + total + "-visit bundle · " + cur + fmtNum(p.pass_price || 4500) + "</p>";
   } else {
     const ready = c ? (c.rewards_available > 0) : true;
     body = '<div class="coupon-box"><b>' + (ready ? "VALID VOUCHER" : "REDEEMED") + "</b>" +
@@ -198,13 +200,13 @@ $("#resetForm").onsubmit = async (e) => {
 api("/api/me").then(() => { $("#navLogin").textContent = "Open Studio →"; $("#navLogin").href = "/dashboard"; $("#navLogin").onclick = null; }).catch(() => {});
 
 const DEMOS = {
-  stamp: { p: { name: "Shoreditch Roast", tagline: "Specialty Coffee & Bakery", c1: "#214660", c2: "#e275a0", fg: "#faf5ed", kind: "stamp", stamp_goal: 8, stamp_min_spend: 0, currency: "£", reward: "Free Flat White + Croissant" }, c: { name: "Amelia Clarke", code: "ROAST842", stamps: 6, points: 0, lifetime_points: 0, rewards_available: 0 } },
-  points: { p: { name: "Mayfair Bistro", tagline: "All-Day Dining", c1: "#2a1829", c2: "#f59e0b", fg: "#ffffff", kind: "points", point_goal: 150, spend_per_point: 1, currency: "£", reward: "£15 Dining Voucher" }, c: { name: "Oliver Grant", code: "BIST4419", stamps: 0, points: 110, lifetime_points: 110, rewards_available: 0 } },
-  tier: { p: { name: "Velvet Cocktail Club", tagline: "Members & Late Lounge", c1: "#0f172a", c2: "#eab308", fg: "#f8fafc", kind: "tier", spend_per_point: 1, silver_at: 250, gold_at: 750, currency: "£", reward: "Priority Table & Complimentary Signature Serve" }, c: { name: "Sophie Patel", code: "VELV9921", stamps: 0, points: 410, lifetime_points: 820, rewards_available: 1 } },
-  prepaid: { p: { name: "Camden Espresso Bar", tagline: "Prepaid Coffee Wallet", c1: "#3b2314", c2: "#34d399", fg: "#ffffff", kind: "prepaid", prepaid_topup_price: 25, prepaid_bonus_pct: 15, currency: "£", reward: "+15% Bonus Coffee Credit on Every Top-Up" }, c: { name: "Liam Davies", code: "PREP5530", prepaid_balance: 28, rewards_available: 0 } },
-  membership: { p: { name: "Soho Daily Pour", tagline: "Monthly Coffee Club", c1: "#111827", c2: "#38bdf8", fg: "#ffffff", kind: "membership", membership_price: 29, membership_days: 30, currency: "£", reward: "1 Barista Drink Every Day + 15% Off Food" }, c: { name: "Charlotte Reid", code: "MEMB7712", membership_active: true, membership_until: Math.floor(Date.now() / 1000) + 22 * 86400, rewards_available: 0 } },
-  multivisit: { p: { name: "Kensington Pilates", tagline: "10-Class Studio Pass", c1: "#312e81", c2: "#f472b6", fg: "#ffffff", kind: "multivisit", pass_visits: 10, pass_price: 120, currency: "£", reward: "10 Reformer Sessions (Save £30)" }, c: { name: "Maya Thompson", code: "PASS6104", pass_remaining: 7, rewards_available: 0 } },
-  coupon: { p: { name: "Notting Hill Gelato", tagline: "Welcome Gift Voucher", c1: "#7c2d12", c2: "#fde047", fg: "#ffffff", kind: "coupon", currency: "£", reward: "2-for-1 Artisan Gelato Scoop" }, c: { name: "Noah Williams", code: "GIFT3098", rewards_available: 1 } },
+  stamp: { p: { name: "Westlands Artisan Roast", tagline: "Specialty Kenyan Coffee & Bakery", c1: "#214660", c2: "#e275a0", fg: "#faf5ed", kind: "stamp", stamp_goal: 8, stamp_min_spend: 450, currency: "KSh ", reward: "Free Cappuccino + Almond Croissant" }, c: { name: "Wanjiku Kamau", code: "ROAST842", stamps: 6, points: 0, lifetime_points: 0, rewards_available: 0 } },
+  points: { p: { name: "Kilimani Bistro & Grill", tagline: "All-Day Dining · Nairobi", c1: "#2a1829", c2: "#f59e0b", fg: "#ffffff", kind: "points", point_goal: 150, spend_per_point: 100, currency: "KSh ", reward: "KSh 1,800 Dining Voucher" }, c: { name: "Brian Ochieng", code: "BIST4419", stamps: 0, points: 110, lifetime_points: 110, rewards_available: 0 } },
+  tier: { p: { name: "Karen Velvet Lounge", tagline: "Members & Sunset Terrace", c1: "#0f172a", c2: "#eab308", fg: "#f8fafc", kind: "tier", spend_per_point: 100, silver_at: 250, gold_at: 750, currency: "KSh ", reward: "Priority Booth & Complimentary Signature Platter" }, c: { name: "Amina Hassan", code: "VELV9921", stamps: 0, points: 410, lifetime_points: 820, rewards_available: 1 } },
+  prepaid: { p: { name: "Lavington Espresso Bar", tagline: "Prepaid M-Pesa Coffee Wallet", c1: "#3b2314", c2: "#34d399", fg: "#ffffff", kind: "prepaid", prepaid_topup_price: 3000, prepaid_bonus_pct: 15, currency: "KSh ", reward: "+15% Bonus Credit on Every KSh 3,000 Top-Up" }, c: { name: "David Mwangi", code: "PREP5530", prepaid_balance: 3450, rewards_available: 0 } },
+  membership: { p: { name: "Upper Hill Daily Pour", tagline: "30-Day Executive Coffee Club", c1: "#111827", c2: "#38bdf8", fg: "#ffffff", kind: "membership", membership_price: 3500, membership_days: 30, currency: "KSh ", reward: "1 Barista Drink Daily + 15% Off Pastry" }, c: { name: "Grace Otieno", code: "MEMB7712", membership_active: true, membership_until: Math.floor(Date.now() / 1000) + 22 * 86400, rewards_available: 0 } },
+  multivisit: { p: { name: "Gigiri Reformer Studio", tagline: "10-Session Wellness Pass", c1: "#312e81", c2: "#f472b6", fg: "#ffffff", kind: "multivisit", pass_visits: 10, pass_price: 14500, currency: "KSh ", reward: "10 Pilates Sessions (Save KSh 3,500)" }, c: { name: "Faith Njeri", code: "PASS6104", pass_remaining: 7, rewards_available: 0 } },
+  coupon: { p: { name: "Nyali Artisan Gelato", tagline: "Instant Welcome Voucher", c1: "#7c2d12", c2: "#fde047", fg: "#ffffff", kind: "coupon", currency: "KSh ", reward: "2-for-1 Gelato Scoop (Worth KSh 450)" }, c: { name: "Kevin Mutua", code: "GIFT3098", rewards_available: 1 } },
 };
 
 function drawDemo(kind) {
@@ -216,17 +218,53 @@ $("#demoPills").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-dk]");
   if (b) drawDemo(b.dataset.dk);
 });
-drawDemo("stamp");`;
+drawDemo("stamp");
+
+const KADI_PLANS = {
+  monthly: {
+    duka: { price: "KSh 1,500 <small>/ month</small>", sub: "14-Day Free Trial · Pay via M-Pesa or KES Card" },
+    biashara: { price: "KSh 4,500 <small>/ month</small>", sub: "~30% Less Than Tappi Growth · Zero FX Fees" },
+    enterprise: { price: "KSh 9,500 <small>/ month</small>", sub: "Extra branches +KSh 1,200/mo · Dedicated Nairobi Desk" }
+  },
+  annual: {
+    duka: { price: "KSh 15,000 <small>/ year</small>", sub: "2 Months Free (Eq. KSh 1,250/mo · Save KSh 3,000)" },
+    biashara: { price: "KSh 45,000 <small>/ year</small>", sub: "2 Months Free (Eq. KSh 3,750/mo · Save KSh 9,000)" },
+    enterprise: { price: "KSh 95,000 <small>/ year</small>", sub: "2 Months Free (Eq. KSh 7,917/mo · Save KSh 19,000)" }
+  }
+};
+const bt = $("#kadiBillToggle");
+if (bt) {
+  bt.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-kb]");
+    if (!b) return;
+    const cycle = b.dataset.kb;
+    bt.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    const map = KADI_PLANS[cycle] || KADI_PLANS.monthly;
+    Object.keys(map).forEach((tier) => {
+      const pEl = document.querySelector('[data-kp="' + tier + '"]');
+      const sEl = document.querySelector('[data-ks="' + tier + '"]');
+      if (pEl) pEl.innerHTML = map[tier].price;
+      if (sEl) sEl.textContent = map[tier].sub;
+    });
+  });
+}
+document.querySelectorAll("[data-pick-plan]").forEach((a) => {
+  a.addEventListener("click", () => {
+    setMode("signup");
+    toast("Selected " + a.dataset.pickPlan + " — 14-day free trial (KSh 0 today)");
+    setTimeout(() => { const em = $("#email"); if (em) em.focus(); }, 180);
+  });
+});`;
 
 export const KADI_DASHBOARD_JS = `(() => {
   let programs = [], cur = null, tab = "overview", draft = null, authed = false;
   const DEFAULTS = {
-    name: "", tagline: "", c1: "#214660", c2: "#e275a0", fg: "#faf5ed", kind: "stamp", currency: "£",
-    stamp_goal: 10, stamp_min_spend: 0, spend_per_point: 10, point_goal: 100, silver_at: 500, gold_at: 1500,
+    name: "", tagline: "", c1: "#214660", c2: "#e275a0", fg: "#faf5ed", kind: "stamp", currency: "KSh ",
+    stamp_goal: 10, stamp_min_spend: 500, spend_per_point: 100, point_goal: 100, silver_at: 500, gold_at: 1500,
     reward: "Free artisan coffee", welcome_stamps: 1,
-    prepaid_topup_price: 20, prepaid_bonus_pct: 10,
-    membership_price: 25, membership_days: 30,
-    pass_visits: 10, pass_price: 35,
+    prepaid_topup_price: 2500, prepaid_bonus_pct: 10,
+    membership_price: 3000, membership_days: 30,
+    pass_visits: 10, pass_price: 4500,
     google_review_url: "", tripadvisor_url: "", review_bonus_points: 25,
     latitude: "", longitude: "", geofence_radius_m: 150,
     geofence_message: "Welcome back! Pop in today and scan your loyalty card.",
@@ -240,24 +278,24 @@ export const KADI_DASHBOARD_JS = `(() => {
 
   function renderAuthGate() {
     authed = false;
-    draft = { ...DEFAULTS, name: "Shoreditch Roast", tagline: "Specialty Coffee & Bakery" };
+    draft = { ...DEFAULTS, name: "Westlands Artisan Roast", tagline: "Specialty Kenyan Coffee & Bakery" };
     renderPreview();
-    $("#who").textContent = "Guest mode";
+    $("#who").textContent = "Guest mode (KSh)";
     $("#logout").textContent = "Sign in below";
     $("#logout").onclick = () => { const el = $("#dEmail"); if (el) el.focus(); };
     let authMode = "login";
     $("#content").innerHTML =
       '<div class="card-box">' +
-        '<span class="badge-pill" style="margin-bottom:10px">Merchant Studio · 14-Day Free Trial</span>' +
-        '<h2>Sign in or launch your digital loyalty card</h2>' +
-        '<p class="muted">Log in to manage your existing loyalty cards, Auto-Stamp table QRs, and Tap-to-Review inbox — or start a new 14-day trial in 15 seconds.</p>' +
+        '<span class="badge-pill" style="margin-bottom:10px">Merchant Studio · 14-Day Free Trial (KSh 0)</span>' +
+        '<h2>Sign in or launch your KSh digital loyalty card</h2>' +
+        '<p class="muted">Log in to manage your existing loyalty cards, M-Pesa Auto-Stamp table QRs, and Tap-to-Review inbox — or start a new 14-day free trial in 15 seconds.</p>' +
         '<div class="seg" style="grid-template-columns:1fr 1fr;margin:14px 0 8px">' +
           '<button type="button" id="dTabLogin" class="on">Log in to existing account</button>' +
           '<button type="button" id="dTabSignup">Create new business account</button>' +
         '</div>' +
         '<form id="dAuthF" autocomplete="on">' +
           '<label for="dEmail">Business Email</label>' +
-          '<input id="dEmail" type="email" autocomplete="email" placeholder="you@yourbusiness.com" required>' +
+          '<input id="dEmail" type="email" autocomplete="email" placeholder="owner@yourbusiness.co.ke" required>' +
           '<label for="dPass">Password (8+ characters)</label>' +
           '<input id="dPass" type="password" minlength="8" autocomplete="current-password" required>' +
           '<div class="err" id="dErr" role="alert"></div>' +
@@ -398,7 +436,7 @@ export const KADI_DASHBOARD_JS = `(() => {
         '<div class="stat"><b>' + s.redeemed + '</b><span>Redeemed</span></div>' +
         '<div class="stat"><b>' + (s.avgRating ? s.avgRating + "★" : "—") + '</b><span>' + s.totalReviews + ' Reviews</span></div>' +
         '<div class="stat"><b>' + s.unresolvedRecovery + '</b><span>Recovery Alerts</span></div>' +
-        '<div class="stat"><b>' + esc(cur.currency) + s.prepaidRevenue + '</b><span>Pass Sales</span></div>' +
+        '<div class="stat"><b>KSh ' + fmtNum(s.prepaidRevenue) + '</b><span>Pass Sales</span></div>' +
       "</div>" +
       '<div class="card-box"><h3>Visits (Last 14 Days)</h3>' +
         '<div class="spark">' + (s.daily.map((d) => '<div title="' + esc(d.d) + ": " + d.n + '" style="height:' + ((d.n / max) * 100) + '%"></div>').join("") || '<span class="muted">No visits logged yet — print your QR standee in the QR &amp; NFC tab!</span>') + "</div></div>" +
@@ -429,7 +467,7 @@ export const KADI_DASHBOARD_JS = `(() => {
       const fmtProg = (x) => {
         if (p.kind === "stamp") return x.stamps + "/" + p.stamp_goal + " stamps";
         if (p.kind === "points") return x.points + "/" + p.point_goal + " pts";
-        if (p.kind === "prepaid") return p.currency + (x.prepaid_balance || 0);
+        if (p.kind === "prepaid") return "KSh " + fmtNum(x.prepaid_balance || 0);
         if (p.kind === "multivisit") return (x.pass_remaining || 0) + " visits left";
         if (p.kind === "membership") return (x.membership_until || 0) > Date.now() / 1000 ? "Active VIP" : "Inactive";
         return x.lifetime_points + " pts";
@@ -463,7 +501,7 @@ export const KADI_DASHBOARD_JS = `(() => {
         '<button type="button" data-k="multivisit">Punch Pass</button>' +
         '<button type="button" data-k="coupon">Coupon</button>' +
       "</div>" +
-      '<div class="row">' + '<div>' + f("name", "Business / Venue Name", "text", 'maxlength="48" required') + '</div><div>' + f("currency", "Currency (£, $, €, KSh)", "text", 'maxlength="6" required') + "</div></div>" +
+      '<div class="row">' + '<div>' + f("name", "Business / Venue Name", "text", 'maxlength="48" required') + '</div><div><label for="currency">Currency (Strictly Kenyan Shillings)</label><input id="currency" type="text" value="KSh " readonly style="background:var(--linen);font-weight:700"></div></div>' +
       f("tagline", "Card Subtitle / Tagline", "text", 'maxlength="80"') +
       '<div class="row3"><div>' + f("c1", "Card Background", "color") + "</div><div>" + f("c2", "Accent Circle & Badges", "color") + "</div><div>" + f("fg", "Text Colour", "color") + "</div></div>" +
       f("reward", "Reward / Member Perk / Offer Headline", "text", 'maxlength="80" required') +
@@ -489,9 +527,9 @@ export const KADI_DASHBOARD_JS = `(() => {
       f("auto_stamp_cooldown_min", "Split-bill anti-farming cooldown in minutes (0–1440, default 30)", "number", 'min="0" max="1440"') +
 
       '<hr style="border:0;border-top:1px solid var(--line);margin:18px 0">' +
-      "<h3>0%-Commission Direct Payment Links (For Auto-Stamp Bills, Prepaid, Memberships &amp; Passes)</h3>" +
-      '<div class="row"><div>' + f("stripe_checkout_url", "Stripe Payment Link (https://buy.stripe.com/...)", "url", 'placeholder="https://buy.stripe.com/..."') + "</div><div>" + f("paypal_checkout_url", "PayPal Checkout Link (https://paypal.me/...)", "url", 'placeholder="https://..."') + "</div></div>" +
-      f("mpesa_till", "Optional M-Pesa Till / Paybill (for East Africa branches)", "text", 'maxlength="32"') +
+      "<h3>0%-Commission Kenyan Payment Rails (M-Pesa, Airtel Money &amp; KES Cards)</h3>" +
+      f("mpesa_till", "Safaricom M-Pesa Buy Goods Till or Paybill Number (Direct Settlement)", "text", 'maxlength="32" placeholder="e.g. Till 5123456 or Paybill 400200"') +
+      '<div class="row"><div>' + f("paypal_checkout_url", "Pesapal / Paystack / DPO KES Checkout Link (https://...)", "url", 'placeholder="https://paystack.com/pay/... or https://pesapal.com/..."') + "</div><div>" + f("stripe_checkout_url", "Visa / Mastercard KES Card Link (https://...)", "url", 'placeholder="https://..."') + "</div></div>" +
 
       '<hr style="border:0;border-top:1px solid var(--line);margin:18px 0">' +
       '<label for="staffPin">Staff Scanner PIN ' + (creating ? "(4–8 digits, required)" : "(4–8 digits, or leave blank to keep current PIN)") + "</label>" +
@@ -555,7 +593,7 @@ export const KADI_DASHBOARD_JS = `(() => {
       '<p class="muted">4–5★ guests are sent to Google Reviews or TripAdvisor and earn bonus loyalty points. 1–3★ guests are intercepted privately below so you can recover the guest before a bad public review.</p>' +
       '<form id="revCfgF">' +
         '<div class="row"><div><label for="gUrl">Google Review Link (https://...)</label><input id="gUrl" type="url" value="' + esc(cur.google_review_url || "") + '" placeholder="https://g.page/r/..."></div>' +
-        '<div><label for="tUrl">TripAdvisor Review Link (https://...)</label><input id="tUrl" type="url" value="' + esc(cur.tripadvisor_url || "") + '" placeholder="https://www.tripadvisor.co.uk/..."></div></div>' +
+        '<div><label for="tUrl">TripAdvisor Review Link (https://...)</label><input id="tUrl" type="url" value="' + esc(cur.tripadvisor_url || "") + '" placeholder="https://www.tripadvisor.com/..."></div></div>' +
         '<label for="rBonus">Bonus Points Awarded for 4–5★ Review (max 1× per 30d)</label><input id="rBonus" type="number" min="0" max="500" value="' + (cur.review_bonus_points ?? 25) + '">' +
         '<button class="btn primary" style="margin-top:12px">Save Review Links</button>' +
       "</form>" +
@@ -604,8 +642,8 @@ export const KADI_DASHBOARD_JS = `(() => {
       "</form></div>" +
       '<div class="card-box" style="margin-top:14px"><h3>Location Geofence &amp; Automated Retention</h3>' +
       '<form id="geoF">' +
-        '<div class="row3"><div><label for="gLat">Venue Latitude</label><input id="gLat" value="' + esc(cur.latitude ?? "") + '" placeholder="51.5074"></div>' +
-        '<div><label for="gLon">Venue Longitude</label><input id="gLon" value="' + esc(cur.longitude ?? "") + '" placeholder="-0.1278"></div>' +
+        '<div class="row3"><div><label for="gLat">Venue Latitude</label><input id="gLat" value="' + esc(cur.latitude ?? "") + '" placeholder="-1.2648"></div>' +
+        '<div><label for="gLon">Venue Longitude</label><input id="gLon" value="' + esc(cur.longitude ?? "") + '" placeholder="36.8021"></div>' +
         '<div><label for="gRad">Radius (metres)</label><input id="gRad" type="number" min="50" max="2000" value="' + (cur.geofence_radius_m || 150) + '"></div></div>' +
         '<button type="button" class="btn small" id="useGps" style="margin-top:8px">📍 Use My Current Venue Location</button>' +
         '<label for="gMsg">Nearby Geofence Welcome Message</label><input id="gMsg" maxlength="160" value="' + esc(cur.geofence_message || "") + '">' +
@@ -690,7 +728,14 @@ export const KADI_DASHBOARD_JS = `(() => {
 
   function account() {
     $("#content").innerHTML =
-      '<div class="card-box"><h3>Change Password</h3><form id="pwF">' +
+      '<div class="card-box"><h3>Kadi Kenya Subscription Plan (Strictly Kenyan Shillings · KES)</h3>' +
+        '<p class="muted">Your account starts on a <b>14-Day Free Trial (KSh 0)</b>. Activate any KSh monthly or annual plan below via Safaricom M-Pesa or Pesapal/Paystack KES Card (Annual saves 2 months):</p>' +
+        '<div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-top:10px">' +
+          '<div class="stat"><b>KSh 1,500<small style="font-size:12px">/mo</small></b><span>Duka Starter (3 Staff · Stamps &amp; Points)</span><a class="btn small primary" style="width:100%;margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/254758667974?text=Hi%207Star%20Labs%2C%20activate%20Kadi%20Duka%20Starter%20(KSh%201%2C500%2Fmo)%20via%20M-Pesa">Activate via M-Pesa</a></div>' +
+          '<div class="stat" style="border-color:var(--rose);background:var(--rose-soft)"><b>KSh 4,500<small style="font-size:12px">/mo</small></b><span>Biashara Growth (All 7 Formats + Auto-Stamp)</span><a class="btn small brand" style="width:100%;margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/254758667974?text=Hi%207Star%20Labs%2C%20activate%20Kadi%20Biashara%20Growth%20(KSh%204%2C500%2Fmo)%20via%20M-Pesa">Activate via M-Pesa</a></div>' +
+          '<div class="stat"><b>KSh 9,500<small style="font-size:12px">/mo</small></b><span>Enterprise (Unlimited Staff + Webhooks)</span><a class="btn small primary" style="width:100%;margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/254758667974?text=Hi%207Star%20Labs%2C%20activate%20Kadi%20Enterprise%20(KSh%209%2C500%2Fmo)%20via%20M-Pesa">Activate via M-Pesa</a></div>' +
+        '</div></div>' +
+      '<div class="card-box" style="margin-top:14px"><h3>Change Password</h3><form id="pwF">' +
         '<label for="pw1">Current password</label><input id="pw1" type="password" autocomplete="current-password" required>' +
         '<label for="pw2">New password (8+ characters)</label><input id="pw2" type="password" minlength="8" autocomplete="new-password" required>' +
         '<div class="err" id="pwErr" role="alert"></div><button class="btn primary">Update Password</button></form></div>' +

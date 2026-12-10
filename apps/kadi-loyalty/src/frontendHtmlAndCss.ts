@@ -12,6 +12,35 @@ a{color:var(--brand)}
 h1,h2,h3{line-height:1.15;margin:0 0 .5em;color:var(--ink)}
 .wrap{max-width:1160px;margin:0 auto;padding:0 20px}
 .nav{display:flex;align-items:center;justify-content:space-between;padding:18px 0;gap:12px;flex-wrap:wrap}
+.nav-header{position:sticky;top:0;z-index:45;background:rgba(245,239,230,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line);margin-bottom:12px}
+.nav-links{display:flex;align-items:center;gap:18px;font-size:13.5px;font-weight:700}
+.nav-links a{text-decoration:none;color:var(--ink);opacity:.86;transition:opacity .15s,color .15s}
+.nav-links a:hover{opacity:1;color:var(--rose)}
+.skip-link{position:absolute;left:-9999px;top:8px;z-index:99;background:var(--brand);color:#FFFDF9;padding:10px 16px;border-radius:10px;font-weight:700;text-decoration:none}
+.skip-link:focus{left:16px}
+.rail-strip{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:14px 18px;border-radius:16px;background:#FFFDF9;border:1px solid var(--line);margin-bottom:36px;box-shadow:0 8px 24px rgba(18,38,54,.04)}
+.rail-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;font-size:12.5px;font-weight:700;background:var(--linen);color:var(--ink);border:1px solid rgba(33,70,96,.16)}
+.sec-title{text-align:center;max-width:720px;margin:0 auto 24px}
+.sec-title h2{font-size:clamp(25px,3.5vw,36px);letter-spacing:-.03em;margin-top:8px}
+.bill-toggle{display:inline-flex;gap:4px;padding:4px;border-radius:999px;background:var(--linen);border:1px solid var(--line);margin-top:10px}
+.bill-toggle button{border:0;background:transparent;padding:8px 16px;border-radius:999px;font:700 13px inherit;color:var(--mute);cursor:pointer}
+.bill-toggle button.on{background:var(--brand);color:#FFFDF9;box-shadow:0 4px 12px rgba(33,70,96,.2)}
+.tier-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(285px,1fr));gap:18px;margin-bottom:36px}
+.tier-card{background:#FFFDF9;border:1px solid var(--line);border-radius:22px;padding:24px;display:flex;flex-direction:column;justify-content:space-between;position:relative;box-shadow:0 12px 32px rgba(18,38,54,.05);transition:transform .16s,border-color .16s}
+.tier-card:hover{transform:translateY(-3px);border-color:rgba(33,70,96,.34)}
+.tier-card.pop{border:2px solid var(--rose);background:linear-gradient(175deg,#FFFDF9 0%,#FCEEF4 140%);box-shadow:0 20px 46px rgba(200,62,118,.14)}
+.tier-pop-tag{position:absolute;top:-12px;right:20px;background:linear-gradient(135deg,#C83E76,#9D2456);color:#FFFDF9;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:4px 12px;border-radius:999px}
+.tier-price{font-size:32px;font-weight:900;color:var(--brand);letter-spacing:-.03em;margin:8px 0 2px}
+.tier-price small{font-size:14px;font-weight:600;color:var(--mute)}
+.tier-sub{font-size:12.5px;font-weight:700;color:var(--rose);margin-bottom:12px}
+.tier-list{list-style:none;padding:0;margin:14px 0 20px;display:flex;flex-direction:column;gap:8px;font-size:13.5px;color:var(--ink)}
+.tier-list li{display:flex;gap:8px;align-items:flex-start}
+.tier-list li::before{content:"✓";color:var(--ok);font-weight:900;flex-shrink:0}
+.bench-box{background:#FFFDF9;border:1px solid var(--line);border-radius:22px;padding:24px;margin-bottom:44px;box-shadow:0 14px 36px rgba(18,38,54,.06)}
+.bench-table th{background:var(--linen);color:var(--brand);font-size:12px;padding:12px 10px}
+.bench-table td{padding:11px 10px;font-size:13.5px}
+.bench-table td.win{background:rgba(200,62,118,.06);font-weight:700;color:var(--ink)}
+@media(max-width:760px){.nav-links{display:none}}
 .logo{font-weight:900;font-size:23px;letter-spacing:-.03em;text-decoration:none;color:var(--ink);display:inline-flex;align-items:center;gap:8px}
 .logo span{color:var(--rose)}
 .badge-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:700;background:var(--rose-soft);color:#A6295C;border:1px solid #F3C4D8}
@@ -142,40 +171,49 @@ body.staff-pwa th{color:#F4B860}
 @media print{@page{size:A5;margin:0}body{background:#fff}.noprint{display:none!important}.poster{margin:0;border-radius:0;width:148mm;height:210mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}.poster *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}`;
 
 export const KADI_INDEX_HTML = `<!DOCTYPE html>
-<html lang="en">
+<html lang="en-KE">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Kadi by 7Star Labs — Digital Wallet Loyalty Cards &amp; Tap-to-Review for Hospitality &amp; Retail</title>
-<meta name="description" content="No-app digital loyalty cards for Apple Wallet &amp; Google Wallet, lock-screen geofence push notifications, 0%-commission prepaid passes, and Tap-to-Review stands.">
-<link rel="stylesheet" href="/style.css?v=25">
+<title>Kadi by 7Star Labs Kenya — Digital Wallet Loyalty, M-Pesa Auto-Stamp &amp; Tap-to-Review (Strictly KSh)</title>
+<meta name="description" content="Kenya's no-app digital loyalty cards, automatic M-Pesa Till &amp; Paybill auto-stamping, PIN-locked single-scan Staff Rewards PWA, and Tap-to-Review stands. Transparent Kenyan Shilling plans from KSh 1,500/mo.">
+<link rel="stylesheet" href="/style.css?v=26">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head>
 <body>
-<div class="wrap">
-  <nav class="nav">
-    <a class="logo" href="/">Kadi<span>.</span> <span class="badge-pill">by 7Star Labs</span></a>
+<a href="#mainContent" class="skip-link">Skip to main content</a>
+<header class="nav-header">
+  <div class="wrap nav" style="padding:13px 0">
+    <a class="logo" href="/">Kadi<span>.</span> <span class="badge-pill">Kenya · KSh Only</span></a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#features">Features</a>
+      <a href="#pricing">KSh Pricing</a>
+      <a href="#benchmark">vs Tappi Kenya</a>
+      <a href="/staff">Staff PWA</a>
+    </nav>
     <div style="display:flex;gap:8px;align-items:center">
       <a class="btn small" href="https://7starlabs.com/">7Star Suite</a>
-      <a class="btn primary small" href="#auth" id="navLogin">Log in / Start Free Trial</a>
+      <a class="btn primary small" href="#auth" id="navLogin">Start 14-Day Free Trial</a>
     </div>
-  </nav>
+  </div>
+</header>
 
+<main id="mainContent" class="wrap">
   <section class="hero">
     <div>
-      <span class="badge-pill" style="margin-bottom:14px">14-Day Free Trial · Unlimited Cards · Zero App Download</span>
-      <h1>Digital loyalty cards &amp; tap-to-review that live on your customer's phone.</h1>
-      <p class="lead">Built for cafés, bars, restaurants, salons, and gyms. Customers scan a QR or tap your NFC stand to save their card in seconds — with lock-screen push alerts, 0%-commission prepaid passes, and smart Google/TripAdvisor review routing.</p>
+      <span class="badge-pill" style="margin-bottom:14px">14-Day Free Trial (KSh 0) · Unlimited Members · Strictly Kenyan Shillings</span>
+      <h1>Digital loyalty cards, M-Pesa Auto-Stamp &amp; Tap-to-Review built for Kenyan businesses.</h1>
+      <p class="lead">Built in Nairobi for cafés, lounges, restaurants, salons, clinics, and retail shops. Guests scan your table QR once to join — every M-Pesa, Airtel Money, or KES Card payment auto-ticks their stamp, and rewards scan strictly once in your PIN-locked Staff PWA.</p>
 
-      <div id="auth" class="card-box" style="max-width:410px;margin-top:22px">
+      <div id="auth" class="card-box" style="max-width:420px;margin-top:22px">
         <div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:6px">
           <button type="button" id="tabSignup" class="on">Start 14-day trial</button>
           <button type="button" id="tabLogin">Log in</button>
         </div>
         <form id="authForm" autocomplete="on">
-          <label for="email">Business Email</label><input id="email" type="email" autocomplete="email" placeholder="you@yourcafe.co.uk" required>
+          <label for="email">Business Email</label><input id="email" type="email" autocomplete="email" placeholder="owner@yourbusiness.co.ke" required>
           <label for="password">Password (8+ characters)</label><input id="password" type="password" minlength="8" autocomplete="new-password" required>
           <div class="err" id="authErr" role="alert"></div>
-          <button class="btn brand" style="width:100%" id="authBtn">Create my business account</button>
+          <button class="btn brand" style="width:100%" id="authBtn">Create my KSh business account</button>
         </form>
         <p style="margin:12px 0 0;font-size:13px" id="forgotWrap" hidden><a href="#" id="forgot">Forgot password? Use recovery key</a></p>
         <form id="resetForm" hidden autocomplete="off">
@@ -192,12 +230,12 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
     </div>
 
     <div>
-      <p class="muted" style="text-align:center;margin:0 0 8px;font-weight:600">Preview all 7 card formats live:</p>
+      <p class="muted" style="text-align:center;margin:0 0 8px;font-weight:700">Interactive Live Preview — All 7 Kenyan Card Formats (KSh):</p>
       <div class="demo-pills" id="demoPills">
         <button type="button" data-dk="stamp" class="on">Stamps</button>
         <button type="button" data-dk="points">Points</button>
         <button type="button" data-dk="tier">VIP Tiers</button>
-        <button type="button" data-dk="prepaid">Prepaid</button>
+        <button type="button" data-dk="prepaid">Prepaid KSh</button>
         <button type="button" data-dk="membership">Membership</button>
         <button type="button" data-dk="multivisit">Punch Pass</button>
         <button type="button" data-dk="coupon">Coupon</button>
@@ -206,30 +244,174 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
     </div>
   </section>
 
-  <section class="features">
-    <div class="card-box"><h3>📲 Wallet &amp; Home Screen</h3><p class="muted">Customers scan your counter QR or tap an NFC stand — saves straight to Google Wallet, Apple Wallet spec, or phone home screen with zero app store friction.</p></div>
-    <div class="card-box"><h3>🎛️ All 7 Loyalty Formats</h3><p class="muted">Stamp cards, points, VIP multiplier tiers, prepaid coffee wallets (+bonus %), monthly memberships, multi-visit punch passes, and instant coupons.</p></div>
-    <div class="card-box"><h3>⭐ Tap-to-Review &amp; Recovery</h3><p class="muted">4–5★ ratings route straight to Google Reviews or TripAdvisor (+bonus points). 1–3★ feedback goes privately to your manager inbox so you resolve issues fast.</p></div>
-    <div class="card-box"><h3>📍 Lock-Screen Push &amp; Geofence</h3><p class="muted">Send lock-screen push offers, welcome nearby guests automatically when within 150m, and trigger automated Birthday &amp; "We Miss You" rewards.</p></div>
-    <div class="card-box"><h3>⚡ Auto-Stamp &amp; 0% Commission</h3><p class="muted">First table QR scan registers Name + Mobile once; every M-Pesa, Stripe, PayPal, or Till payment auto-ticks the guest's stamp automatically.</p></div>
-    <div class="card-box"><h3>🔒 Single-Scan Staff Rewards PWA</h3><p class="muted">Normal phone cameras cannot open or fake reward QR tokens. Only your PIN-locked Staff PWA redeems rewards — strictly once per reward, zero screenshot replay.</p></div>
+  <div class="rail-strip" aria-label="Supported Kenyan Shilling Payment Methods">
+    <strong style="font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--brand);margin-right:4px">Verified KES Payment Methods (0% Markup):</strong>
+    <span class="rail-chip">📱 Safaricom M-Pesa STK Push</span>
+    <span class="rail-chip">⚡ M-Pesa Buy Goods Till &amp; Paybill C2B</span>
+    <span class="rail-chip">📲 Airtel Money Kenya (KES)</span>
+    <span class="rail-chip">💳 Pesapal &amp; Paystack Visa / Mastercard (KES)</span>
+    <span class="rail-chip">🏦 Counter Bank PDQ &amp; Pesalink</span>
+  </div>
+
+  <section id="features" class="features">
+    <div class="card-box"><h3>⚡ Automatic M-Pesa Auto-Stamp</h3><p class="muted">First table QR scan registers Name + Mobile once. Every verified M-Pesa Till, Paybill, Airtel Money, or KES Card payment auto-ticks the guest&#39;s stamp with zero staff effort.</p></div>
+    <div class="card-box"><h3>🔒 Single-Scan Staff Rewards PWA</h3><p class="muted">Normal phone cameras cannot open or fake Kadi reward tokens. Only your PIN-locked Staff PWA redeems rewards via 6-char 1-Time Code, NFC, or 1-Scan Reader — strictly once.</p></div>
+    <div class="card-box"><h3>🎛️ All 7 KSh Loyalty Formats</h3><p class="muted">Digital stamp cards, spend-to-points, Bronze/Silver/Gold VIP tiers, KSh prepaid wallets (+bonus %), 30-day VIP memberships, multi-visit passes, and instant vouchers.</p></div>
+    <div class="card-box"><h3>⭐ Tap-to-Review &amp; Private Recovery</h3><p class="muted">4–5★ ratings route straight to Google Reviews or TripAdvisor (+bonus points). 1–3★ complaints are intercepted privately into your manager recovery inbox.</p></div>
+    <div class="card-box"><h3>📍 Lock-Screen Push &amp; 150m Geofence</h3><p class="muted">Send lock-screen offers, greet nearby cardholders within 150m of your Westlands, Kilimani, CBD, or Nyali branch, and automate Birthday &amp; Win-Back treats.</p></div>
+    <div class="card-box"><h3>🛡️ Pay-First &amp; KDPA Compliant</h3><p class="muted">Prepaid top-ups and memberships never credit until exact KSh settlement is verified. Includes 15-minute staff undo and 1-tap customer data deletion under Kenya&#39;s DPA.</p></div>
   </section>
 
-  <section class="compare-strip">
-    <h2>Everything local venues love — built on 7Star Labs Enterprise Edge</h2>
-    <div class="compare-grid">
-      <div class="compare-item"><b>Unlimited Members</b>Flat per-location pricing — never penalised as your customer club grows.</div>
-      <div class="compare-item"><b>UK &amp; Global Payments</b>Works seamlessly in £ GBP, $ USD, € EUR, and KSh KES across Stripe, PayPal &amp; M-Pesa.</div>
-      <div class="compare-item"><b>15-Minute Staff Undo</b>Accidental double-tap shield + 1-tap staff undo keeps your loyalty ledger spotless.</div>
-      <div class="compare-item"><b>GDPR Self-Service</b>Customers can export or permanently delete their card &amp; data in one tap.</div>
+  <section id="pricing" style="padding:10px 0 20px">
+    <div class="sec-title">
+      <span class="badge-pill">Transparent Kenyan Shilling Pricing · 0% Commission</span>
+      <h2>Billed Strictly in Kenyan Shillings (KSh) — Zero Foreign FX Surprises</h2>
+      <p class="muted">Every plan starts with a <b>14-Day Free Trial (KSh 0)</b>, unlimited members, and direct M-Pesa settlement into your own Till or Paybill.</p>
+      <div class="bill-toggle" id="kadiBillToggle" role="group" aria-label="Billing period">
+        <button type="button" data-kb="monthly" class="on">Monthly (KSh)</button>
+        <button type="button" data-kb="annual">Annual (2 Months Free · Save 17%)</button>
+      </div>
+    </div>
+
+    <div class="tier-grid">
+      <article class="tier-card">
+        <div>
+          <span class="badge-pill">01 · Duka Starter</span>
+          <div class="tier-price" data-kp="duka">KSh 1,500 <small>/ month</small></div>
+          <div class="tier-sub" data-ks="duka">14-Day Free Trial · Pay via M-Pesa or KES Card</div>
+          <p class="muted" style="margin:0">Ideal for single cafés, barbershops, pharmacies, car washes, and boutique shops replacing paper punch cards.</p>
+          <ul class="tier-list">
+            <li>Unlimited loyalty members &amp; scans</li>
+            <li>Stamp Card &amp; Spend-to-Points formats</li>
+            <li>Tap-to-Review Google/TripAdvisor router + 1–3★ Private Manager Inbox</li>
+            <li>PIN-Locked Single-Scan Staff Rewards PWA (up to 3 staff devices)</li>
+            <li>Printable A5 Table &amp; Counter QR / NFC Standees</li>
+          </ul>
+        </div>
+        <a class="btn primary" href="#auth" data-pick-plan="Duka Starter (KSh 1,500/mo)">Start Free Trial · Duka</a>
+      </article>
+
+      <article class="tier-card pop">
+        <span class="tier-pop-tag">Most Popular in Kenya</span>
+        <div>
+          <span class="badge-pill">02 · Biashara Growth</span>
+          <div class="tier-price" data-kp="biashara">KSh 4,500 <small>/ month</small></div>
+          <div class="tier-sub" data-ks="biashara">~30% Less Than Tappi Growth · Zero FX Fees</div>
+          <p class="muted" style="margin:0">Full Auto-Stamp &amp; Prepaid Revenue OS for busy restaurants, lounges, salons, spas, dental clinics, and gyms.</p>
+          <ul class="tier-list">
+            <li><b>All 7 Formats:</b> Stamps, Points, VIP Tiers, Prepaid KSh Wallets, 30-Day Memberships, Punch Passes &amp; Coupons</li>
+            <li><b>Automatic M-Pesa Till &amp; Paybill Auto-Stamp</b> (auto-ticks on payment!)</li>
+            <li><b>0% Commission</b> on Prepaid Top-Ups, Passes &amp; Memberships</li>
+            <li>Lock-Screen Push Campaigns + 150m Geofence Welcome Alerts</li>
+            <li>Automated Birthday Treats &amp; 30-Day Lapsed Guest Win-Backs</li>
+            <li>Up to 10 Staff PWA Terminals + 15-Minute Staff Undo</li>
+          </ul>
+        </div>
+        <a class="btn brand" href="#auth" data-pick-plan="Biashara Growth (KSh 4,500/mo)">Start Free Trial · Biashara</a>
+      </article>
+
+      <article class="tier-card">
+        <div>
+          <span class="badge-pill">03 · Enterprise &amp; Multi-Branch</span>
+          <div class="tier-price" data-kp="enterprise">KSh 9,500 <small>/ month</small></div>
+          <div class="tier-sub" data-ks="enterprise">Extra branches +KSh 1,200/mo · Dedicated Nairobi Desk</div>
+          <p class="muted" style="margin:0">For multi-branch hospitality groups, retail chains, and venues connecting POS or 7Star 24/7 WhatsApp AI.</p>
+          <ul class="tier-list">
+            <li>Everything in Biashara Growth</li>
+            <li><b>Unlimited</b> Staff Rewards PWA devices &amp; branch locations (+KSh 1,200/branch)</li>
+            <li>Signed Daraja C2B, Pesapal, Paystack &amp; POS Auto-Stamp Webhooks</li>
+            <li>Accountant-ready CSV exports &amp; shift redemption audit trail</li>
+            <li>Direct bridge to <b>7Star 24/7 WhatsApp AI Cashier</b> (from KSh 10,000/mo)</li>
+            <li>Priority Nairobi engineering onboarding &amp; WhatsApp SLA</li>
+          </ul>
+        </div>
+        <a class="btn primary" href="#auth" data-pick-plan="Enterprise (KSh 9,500/mo)">Start Free Trial · Enterprise</a>
+      </article>
     </div>
   </section>
 
-  <footer>© 2026 Kadi Loyalty OS · A 7Star Labs Product · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="https://7starlabs.com/">7starlabs.com</a></footer>
-</div>
-<script src="/qrcode.js?v=25"></script>
-<script src="/lib.js?v=25"></script>
-<script src="/index.js?v=25"></script>
+  <section id="benchmark" class="bench-box" aria-labelledby="benchHeading">
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px;margin-bottom:16px">
+      <div>
+        <span class="badge-pill">2026 Kenya Market Benchmark</span>
+        <h2 id="benchHeading" style="margin:8px 0 4px">How 7Star Kadi Compares to Tappi Kenya</h2>
+        <p class="muted" style="margin:0">Benchmarked in Kenyan Shillings against Tappi&#39;s Safaricom M-Pesa for Business MSME package (<b>KSh 1,350/mo</b>) and Tappi&#39;s full Loyalty &amp; Reputation SaaS tiers (<b>~KSh 3,200 / KSh 6,400 / KSh 12,800/mo</b>).</p>
+      </div>
+      <a class="btn small brand" href="#auth">Switch to Native KSh →</a>
+    </div>
+    <div class="table-wrap">
+      <table class="bench-table">
+        <thead>
+          <tr>
+            <th>Capability / Cost</th>
+            <th>Tappi M-Pesa Mini-App (Kenya MSME)</th>
+            <th>Tappi Full Loyalty SaaS (tappi.app)</th>
+            <th>7Star Kadi Kenya (kadi.7starlabs.com)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>Entry Price (Kenyan Shillings)</b></td>
+            <td>KSh 1,350 / mo (M-Pesa Ratiba)</td>
+            <td>~KSh 3,200 / mo (Foreign FX Billing)</td>
+            <td class="win">KSh 1,500 / mo (Native KSh · Zero FX)</td>
+          </tr>
+          <tr>
+            <td><b>Full All-7-Formats Growth Plan</b></td>
+            <td>Not included (no wallet cards)</td>
+            <td>~KSh 6,400 / mo (Foreign FX Billing)</td>
+            <td class="win">KSh 4,500 / mo (Save ~KSh 22,800/yr)</td>
+          </tr>
+          <tr>
+            <td><b>Scale / Webhooks &amp; Multi-Branch</b></td>
+            <td>Not included</td>
+            <td>~KSh 12,800 / mo + ~KSh 1,950/branch</td>
+            <td class="win">KSh 9,500 / mo + KSh 1,200/branch</td>
+          </tr>
+          <tr>
+            <td><b>Digital Wallet Cards &amp; Monthly Quota</b></td>
+            <td>Webpage + 50 review SMS + 250 bulk SMS cap</td>
+            <td>Unlimited cards (2 / 5 / 10 staff cap)</td>
+            <td class="win">Unlimited members &amp; cards (3 / 10 / Unlimited staff)</td>
+          </tr>
+          <tr>
+            <td><b>Automatic M-Pesa Payment Auto-Stamp</b></td>
+            <td>No loyalty stamping</td>
+            <td>Manual QR scan / external card rail</td>
+            <td class="win">✓ Built-In M-Pesa Till, Paybill &amp; KES Auto-Stamp</td>
+          </tr>
+          <tr>
+            <td><b>Anti-Fraud Single-Scan Staff Rewards PWA</b></td>
+            <td>N/A</td>
+            <td>Standard static customer QR code</td>
+            <td class="win">✓ Zero Generic Camera Access · Burns After 1 Scan</td>
+          </tr>
+          <tr>
+            <td><b>24/7 Swahili / Sheng WhatsApp AI Upgrade</b></td>
+            <td>Not available</td>
+            <td>Not available</td>
+            <td class="win">✓ Native 7Star Labs WhatsApp AI Suite Integration</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="compare-strip">
+    <h2>Engineered in Nairobi on 7Star Labs Zero-Trust Cloud</h2>
+    <div class="compare-grid">
+      <div class="compare-item"><b>100% Kenyan Shillings</b>No foreign card conversion fees — pay and collect strictly in KSh via M-Pesa, Airtel Money, or Pesapal/Paystack KES.</div>
+      <div class="compare-item"><b>Direct to Your Own Till</b>0% commission on customer top-ups, VIP memberships, and punch passes — funds settle straight into your business account.</div>
+      <div class="compare-item"><b>Scans Strictly Once</b>Cryptographic HMAC reward tokens + 6-character zero-camera codes block screenshot sharing and camera snooping.</div>
+      <div class="compare-item"><b>14-Day Free Trial</b>Launch in 60 seconds with KSh 0 upfront, printable A5 table standees, and hands-on Nairobi support.</div>
+    </div>
+  </section>
+
+  <footer>© 2026 Kadi Loyalty &amp; Reputation OS · A 7Star Labs Kenya Product · Strictly Priced in KSh (KES) · <a href="/privacy">Privacy &amp; KDPA</a> · <a href="/terms">Terms</a> · <a href="https://7starlabs.com/">7starlabs.com</a></footer>
+</main>
+<script src="/qrcode.js?v=26"></script>
+<script src="/lib.js?v=26"></script>
+<script src="/index.js?v=26"></script>
 </body>
 </html>`;
 
@@ -237,7 +419,7 @@ export const KADI_DASHBOARD_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Merchant Studio · Kadi Loyalty &amp; Reviews</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=25">
+<link rel="stylesheet" href="/style.css?v=26">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head><body>
 <div class="wrap">
@@ -251,21 +433,21 @@ export const KADI_DASHBOARD_HTML = `<!DOCTYPE html>
     <button type="button" data-t="reviews">Tap-to-Review</button>
     <button type="button" data-t="push">Push &amp; Geofence</button>
     <button type="button" data-t="share">QR, NFC &amp; Staff</button>
-    <button type="button" data-t="account">Account</button>
+    <button type="button" data-t="account">KSh Plan &amp; Account</button>
   </div>
   <div class="dash">
     <div id="content"><div class="card-box"><p class="muted" style="margin:0">Loading Merchant Studio…</p></div></div>
     <aside><div style="position:sticky;top:16px"><p class="muted" style="margin-top:0;font-weight:600">Live preview of your customer's pass</p><div id="preview"></div></div></aside>
   </div>
 </div>
-<script src="/qrcode.js?v=25"></script><script src="/lib.js?v=25"></script><script src="/dashboard.js?v=25"></script>
+<script src="/qrcode.js?v=26"></script><script src="/lib.js?v=26"></script><script src="/dashboard.js?v=26"></script>
 </body></html>`;
 
 export const KADI_JOIN_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Join Loyalty Club · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=25">
+<link rel="stylesheet" href="/style.css?v=26">
 </head><body>
 <div class="center"><div class="panel">
   <div id="tablePill" class="badge-pill" hidden style="margin:0 auto 12px;display:table"></div>
@@ -273,7 +455,7 @@ export const KADI_JOIN_HTML = `<!DOCTYPE html>
   <form id="f" class="card-box" style="margin-top:18px" hidden>
     <h3>Add your digital card in 10 seconds</h3>
     <label for="name">Your first &amp; last name</label><input id="name" maxlength="60" required autocomplete="name">
-    <label for="phone" id="phoneLbl">Mobile / M-Pesa / WhatsApp Number (required so payments auto-tick your stamp)</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0722 000 000 or +44 7700 900123" required>
+    <label for="phone" id="phoneLbl">M-Pesa / WhatsApp Mobile Number (required so KSh payments auto-tick your stamp)</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0722 000 000 or +254 722 000 000" required>
     <label for="bm">Birthday (optional, for an automatic birthday treat)</label>
     <div class="row"><select id="bm" aria-label="Birth month"><option value="">Month</option></select><select id="bd" aria-label="Birth day"><option value="">Day</option></select></div>
     <div class="err" id="err" role="alert"></div>
@@ -292,7 +474,7 @@ export const KADI_JOIN_HTML = `<!DOCTYPE html>
   </div>
   <p id="missing" class="muted" hidden>This QR or NFC link is not active.</p>
 </div></div>
-<script src="/qrcode.js?v=25"></script><script src="/lib.js?v=25"></script><script src="/join.js?v=25"></script>
+<script src="/qrcode.js?v=26"></script><script src="/lib.js?v=26"></script><script src="/join.js?v=26"></script>
 </body></html>`;
 
 export const KADI_CARD_HTML = `<!DOCTYPE html>
@@ -301,7 +483,7 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
 <title>My Digital Wallet Card</title><meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#214660" id="theme">
-<link rel="stylesheet" href="/style.css?v=25">
+<link rel="stylesheet" href="/style.css?v=26">
 </head><body>
 <div class="center"><div class="panel">
   <div id="tableBanner" class="badge-pill" hidden style="margin:0 auto 10px;display:table"></div>
@@ -338,12 +520,13 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
           </div>
         </div>
       </div>
-      <label for="buyRail">Payment Method</label>
+      <label for="buyRail">Kenyan Shilling (KSh / KES) Payment Method</label>
       <select id="buyRail">
-        <option value="mpesa_stk">M-Pesa (Auto-Ticks Stamp)</option>
-        <option value="stripe_card">Visa / Mastercard / Apple Pay (Stripe)</option>
-        <option value="paypal">PayPal</option>
-        <option value="till_verified">Pay at Counter Till (Card / Cash)</option>
+        <option value="mpesa_stk">Safaricom M-Pesa STK / Buy Goods Till (KSh · Auto-Ticks Stamp)</option>
+        <option value="mpesa_paybill">Safaricom M-Pesa Paybill (KSh · Auto-Ticks Stamp)</option>
+        <option value="airtel_money">Airtel Money Kenya (KSh)</option>
+        <option value="pesapal_card">Pesapal / Paystack Visa &amp; Mastercard (KSh)</option>
+        <option value="till_verified">Counter Bank PDQ / Cash Till (KSh)</option>
       </select>
       <button type="button" class="btn brand" id="buyBtn" style="width:100%;margin-top:10px">Continue to Payment</button>
       <div id="buyStatus" class="muted" style="margin-top:10px;font-size:12.5px"></div>
@@ -354,14 +537,14 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
   </div>
   <p class="err" id="err" style="text-align:center"></p>
 </div></div>
-<script src="/qrcode.js?v=25"></script><script src="/lib.js?v=25"></script><script src="/cardpage.js?v=25"></script>
+<script src="/qrcode.js?v=26"></script><script src="/lib.js?v=26"></script><script src="/cardpage.js?v=26"></script>
 </body></html>`;
 
 export const KADI_REVIEW_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>How was your visit? · Tap-to-Review</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=25">
+<link rel="stylesheet" href="/style.css?v=26">
 </head><body>
 <div class="center"><div class="panel">
   <div class="card-box" id="revBox">
@@ -403,7 +586,7 @@ export const KADI_REVIEW_HTML = `<!DOCTYPE html>
     <div id="revDone" hidden style="text-align:center;padding:12px 0"></div>
   </div>
 </div></div>
-<script src="/qrcode.js?v=25"></script><script src="/lib.js?v=25"></script><script src="/review.js?v=25"></script>
+<script src="/qrcode.js?v=26"></script><script src="/lib.js?v=26"></script><script src="/review.js?v=26"></script>
 </body></html>`;
 
 export const KADI_STAFF_HTML = `<!DOCTYPE html>
@@ -416,7 +599,7 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
 <meta name="theme-color" content="#0D1E2D">
 <link rel="manifest" id="staffManifest" href="/staff-manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css?v=25">
+<link rel="stylesheet" href="/style.css?v=26">
 </head><body class="staff-pwa">
 <div class="wrap" style="max-width:490px;padding-top:16px;padding-bottom:44px">
   <div class="nav">
@@ -493,14 +676,14 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
     </details>
   </div>
 </div>
-<script src="/qrcode.js?v=25"></script><script src="/lib.js?v=25"></script><script src="/staff.js?v=25"></script>
+<script src="/qrcode.js?v=26"></script><script src="/lib.js?v=26"></script><script src="/staff.js?v=26"></script>
 </body></html>`;
 
 export const KADI_POSTER_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Printable A5 QR &amp; NFC Standee · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=25">
+<link rel="stylesheet" href="/style.css?v=26">
 </head><body>
 <div class="noprint" style="text-align:center;padding:14px;display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap">
   <button type="button" class="btn primary" id="modeJoin">Loyalty Club Standee</button>
@@ -509,10 +692,10 @@ export const KADI_POSTER_HTML = `<!DOCTYPE html>
   <button type="button" class="btn brand" id="print">🖨️ Print A5 / Save PDF</button>
 </div>
 <div id="poster"></div>
-<script src="/qrcode.js?v=25"></script><script src="/lib.js?v=25"></script><script src="/poster.js?v=25"></script>
+<script src="/qrcode.js?v=26"></script><script src="/lib.js?v=26"></script><script src="/poster.js?v=26"></script>
 </body></html>`;
 
-export const KADI_SW_JS = `const CACHE = "kadi-trytappi-v2.5-pin-fix";
+export const KADI_SW_JS = `const CACHE = "kadi-trytappi-v2.6-kes-security";
 const SHELL = [
   "/", "/dashboard", "/card", "/join", "/review", "/staff", "/poster", "/privacy", "/terms",
   "/style.css", "/lib.js", "/qrcode.js", "/index.js", "/dashboard.js", "/cardpage.js", "/join.js", "/review.js", "/staff.js", "/poster.js",

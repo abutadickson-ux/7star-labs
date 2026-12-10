@@ -65,29 +65,48 @@ export const KadiPasswordResetSchema = z.object({
   newPassword: z.string().min(8, 'New password must be at least 8 characters').max(200),
 });
 
+const KenyanShillingCurrencySchema = z
+  .string()
+  .trim()
+  .default('KSh ')
+  .refine((v) => /^(?:ksh|kes)\.?\s*$/i.test(v) || v === '', {
+    message: 'Strictly Kenyan Shillings (KSh / KES) is supported',
+  })
+  .transform(() => 'KSh ');
+
+export const KadiPaymentRailEnum = z.enum([
+  'mpesa_stk',
+  'mpesa_paybill',
+  'airtel_money',
+  'pesapal_card',
+  'stripe_card',
+  'till_verified',
+]);
+export type KadiPaymentRail = z.infer<typeof KadiPaymentRailEnum>;
+
 export const KadiProgramUpsertSchema = z
   .object({
     name: z.string().trim().min(1, 'Business name is required').max(48),
     tagline: z.string().trim().max(80).default(''),
     reward: z.string().trim().min(1, 'Reward description is required').max(80),
-    c1: HexColorSchema.default('#1b2e26'),
-    c2: HexColorSchema.default('#f4a823'),
-    fg: HexColorSchema.default('#ffffff'),
+    c1: HexColorSchema.default('#214660'),
+    c2: HexColorSchema.default('#e275a0'),
+    fg: HexColorSchema.default('#faf5ed'),
     kind: KadiCardKindEnum.default('stamp'),
-    currency: z.string().trim().min(1).max(6).default('£'),
+    currency: KenyanShillingCurrencySchema,
     stamp_goal: z.coerce.number().int().min(3).max(20).default(10),
-    stamp_min_spend: z.coerce.number().int().min(0).max(1_000_000).default(0),
-    spend_per_point: z.coerce.number().int().min(1).max(1_000_000).default(10),
+    stamp_min_spend: z.coerce.number().int().min(0).max(1_000_000).default(500),
+    spend_per_point: z.coerce.number().int().min(1).max(1_000_000).default(100),
     point_goal: z.coerce.number().int().min(5).max(100_000).default(100),
     silver_at: z.coerce.number().int().min(1).max(1_000_000).default(500),
     gold_at: z.coerce.number().int().min(2).max(1_000_000).default(1500),
-    welcome_stamps: z.coerce.number().int().min(0).max(5).default(0),
-    prepaid_topup_price: z.coerce.number().int().min(1).max(1_000_000).default(20),
+    welcome_stamps: z.coerce.number().int().min(0).max(5).default(1),
+    prepaid_topup_price: z.coerce.number().int().min(1).max(1_000_000).default(2500),
     prepaid_bonus_pct: z.coerce.number().int().min(0).max(100).default(10),
-    membership_price: z.coerce.number().int().min(1).max(1_000_000).default(25),
+    membership_price: z.coerce.number().int().min(1).max(1_000_000).default(3000),
     membership_days: z.coerce.number().int().min(7).max(365).default(30),
     pass_visits: z.coerce.number().int().min(2).max(100).default(10),
-    pass_price: z.coerce.number().int().min(1).max(1_000_000).default(35),
+    pass_price: z.coerce.number().int().min(1).max(1_000_000).default(4500),
     auto_stamp_enabled: z.coerce.boolean().default(true),
     auto_stamp_cooldown_min: z.coerce.number().int().min(0).max(1440).default(30),
     require_phone_on_join: z.coerce.boolean().default(true),
@@ -231,7 +250,7 @@ export const KadiResolveReviewSchema = z.object({
 
 export const KadiInitiateCheckoutSchema = z.object({
   purchaseKind: z.enum(['prepaid_topup', 'membership', 'multivisit_pass', 'bill_auto_stamp']),
-  rail: z.enum(['stripe_card', 'paypal', 'mpesa_stk', 'till_verified']),
+  rail: KadiPaymentRailEnum,
   billAmount: z.coerce.number().int().min(1).max(10_000_000).optional(),
   tableLabel: z
     .string()
@@ -257,7 +276,7 @@ export const KadiExternalAutoStampWebhookSchema = z
     slug: z.string().trim().toLowerCase().min(2).max(64),
     providerRef: z.string().trim().min(4).max(80),
     paidAmount: z.coerce.number().int().min(1).max(10_000_000),
-    rail: z.enum(['mpesa_stk', 'stripe_card', 'paypal', 'till_verified']).default('mpesa_stk'),
+    rail: KadiPaymentRailEnum.default('mpesa_stk'),
     phone: z.string().trim().max(32).default(''),
     customerCode: z.string().trim().max(20).default(''),
     tableLabel: z

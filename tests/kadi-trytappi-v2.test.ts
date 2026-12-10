@@ -104,7 +104,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       '/poster.js',
       '/sw.js',
     ]) {
-      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=25`), env);
+      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=26`), env);
       expect(jsRes.status, `Expected 200 on ${jsRoute}`).toBe(200);
       const jsSource = await jsRes.text();
       expect(() => new vm.Script(jsSource, { filename: jsRoute }), `SyntaxError in ${jsRoute}`).not.toThrow();
@@ -114,10 +114,17 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     }
 
     // Verify both Merchant Studio (/dashboard.js) and Staff PWA (/staff) emit valid [0-9]{4,8} PIN patterns
-    const dashJs = await (await worker.fetch(new Request(`${ORIGIN}/dashboard.js?v=25`), env)).text();
+    const dashJs = await (await worker.fetch(new Request(`${ORIGIN}/dashboard.js?v=26`), env)).text();
     const staffHtml = await (await worker.fetch(new Request(`${ORIGIN}/staff`), env)).text();
+    const landingHtml = await (await worker.fetch(new Request(`${ORIGIN}/`), env)).text();
     expect(dashJs).toContain('pattern="[0-9]{4,8}"');
     expect(staffHtml).toContain('pattern="[0-9]{4,8}"');
+    expect(landingHtml).toContain('KSh 1,500');
+    expect(landingHtml).toContain('KSh 4,500');
+    expect(landingHtml).toContain('KSh 9,500');
+    expect(landingHtml).toContain('Tappi');
+    expect(landingHtml).not.toContain('£');
+    expect(landingHtml).not.toContain('$');
     const html5PinRegex = new RegExp('^(?:[0-9]{4,8})$');
     expect(html5PinRegex.test('1234')).toBe(true);
     expect(html5PinRegex.test('482910')).toBe(true);
@@ -174,18 +181,36 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     );
     const mCookie = `kadi_m=${extractCookieValue(sRes, 'kadi_m')}`;
 
-    // Create a Prepaid Wallet programme (£20 top-up + 15% bonus = £23 credit)
+    // Foreign currency (£ / USD) MUST be rejected — strictly Kenyan Shillings (KSh / KES) only!
+    const foreignRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Foreign Currency Shop',
+          reward: 'Bonus Credit',
+          kind: 'prepaid',
+          currency: '£',
+          prepaid_topup_price: 2000,
+          staffPin: '4826',
+        }),
+      }),
+      env
+    );
+    expect(foreignRes.status).toBe(400);
+
+    // Create a Kenyan Shilling Prepaid Wallet programme (KSh 2,000 top-up + 15% bonus = KSh 2,300 credit)
     const pRes = await worker.fetch(
       new Request(`${ORIGIN}/api/programs`, {
         method: 'POST',
         headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: 'Camden Espresso',
-          tagline: 'Prepaid Coffee Club',
+          name: 'Lavington Espresso',
+          tagline: 'Prepaid M-Pesa Coffee Club',
           reward: '+15% Coffee Bonus Credit',
           kind: 'prepaid',
-          currency: '£',
-          prepaid_topup_price: 20,
+          currency: 'KES',
+          prepaid_topup_price: 2000,
           prepaid_bonus_pct: 15,
           staffPin: '4826',
         }),
@@ -200,35 +225,36 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       new Request(`${ORIGIN}/api/join/${prog.slug}`, {
         method: 'POST',
         headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: 'Liam Davies', phone: '+447700900123', birthday: '12-10' }),
+        body: JSON.stringify({ name: 'Liam Mwangi', phone: '+254722900123', birthday: '12-10' }),
       }),
       env
     );
     const joined = (await jRes.json()) as { token: string; code: string };
 
-    // Initiate £20 Stripe checkout -> balance MUST remain £0 while pending!
+    // Initiate KSh 2,000 Pesapal/Paystack KES checkout -> balance MUST remain KSh 0 while pending!
     const chkRes = await worker.fetch(
       new Request(`${ORIGIN}/api/card/${joined.token}/checkout`, {
         method: 'POST',
         headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ purchaseKind: 'prepaid_topup', rail: 'stripe_card' }),
+        body: JSON.stringify({ purchaseKind: 'prepaid_topup', rail: 'pesapal_card' }),
       }),
       env
     );
-    const chk = (await chkRes.json()) as { checkoutId: string; expectedAmount: number; creditValue: number };
-    expect(chk.expectedAmount).toBe(20);
-    expect(chk.creditValue).toBe(23);
+    const chk = (await chkRes.json()) as { checkoutId: string; expectedAmount: number; creditValue: number; currency: string };
+    expect(chk.expectedAmount).toBe(2000);
+    expect(chk.creditValue).toBe(2300);
+    expect(chk.currency).toBe('KSh ');
 
     const cardBefore = await (await worker.fetch(new Request(`${ORIGIN}/api/card/${joined.token}`), env)).json() as {
       customer: { prepaid_balance: number };
     };
     expect(cardBefore.customer.prepaid_balance).toBe(0);
 
-    // Underpaid webhook (£19 instead of £20) MUST fail with 422 and credit £0!
+    // Underpaid webhook (KSh 1,900 instead of KSh 2,000) MUST fail with 422 and credit KSh 0!
     const underPayload = JSON.stringify({
       checkoutId: chk.checkoutId,
-      providerRef: 'pi_stripe_underpaid_01',
-      paidAmount: 19,
+      providerRef: 'pesapal_kes_underpaid_01',
+      paidAmount: 1900,
     });
     const underRes = await worker.fetch(
       new Request(`${ORIGIN}/api/webhooks/payment`, {
@@ -243,11 +269,11 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     );
     expect(underRes.status).toBe(422);
 
-    // Exact verified settlement (£20) credits £23 (+15% bonus)
+    // Exact verified settlement (KSh 2,000) credits KSh 2,300 (+15% bonus)
     const validPayload = JSON.stringify({
       checkoutId: chk.checkoutId,
-      providerRef: 'pi_stripe_settled_01',
-      paidAmount: 20,
+      providerRef: 'pesapal_kes_settled_01',
+      paidAmount: 2000,
     });
     const sig = await hmacHex(secret, validPayload);
     const okRes = await worker.fetch(
@@ -260,7 +286,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     );
     expect(okRes.status).toBe(200);
 
-    // Duplicate webhook replay is idempotent (balance stays £23, NOT £46!)
+    // Duplicate webhook replay is idempotent (balance stays KSh 2,300, NOT KSh 4,600!)
     const replayRes = await worker.fetch(
       new Request(`${ORIGIN}/api/webhooks/payment`, {
         method: 'POST',
@@ -272,9 +298,9 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     expect(replayRes.status).toBe(200);
     const replayJson = (await replayRes.json()) as { idempotentReplay: boolean; customer: { prepaid_balance: number } };
     expect(replayJson.idempotentReplay).toBe(true);
-    expect(replayJson.customer.prepaid_balance).toBe(23);
+    expect(replayJson.customer.prepaid_balance).toBe(2300);
 
-    // Staff logs in with PIN 4826, deducts £5 prepaid coffee, then tests 15-min Undo
+    // Staff logs in with PIN 4826, deducts KSh 500 prepaid coffee, then tests 15-min Undo
     const stfLogin = await worker.fetch(
       new Request(`${ORIGIN}/api/staff/login`, {
         method: 'POST',
@@ -289,28 +315,28 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       new Request(`${ORIGIN}/api/staff/act`, {
         method: 'POST',
         headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: joined.code, action: 'prepaid_spend', amount: 5, clientId: 'offline_tx_001' }),
+        body: JSON.stringify({ code: joined.code, action: 'prepaid_spend', amount: 500, clientId: 'offline_tx_001' }),
       }),
       env
     );
     expect(spendRes.status).toBe(200);
     const afterSpend = (await spendRes.json()) as { customer: { prepaid_balance: number } };
-    expect(afterSpend.customer.prepaid_balance).toBe(18);
+    expect(afterSpend.customer.prepaid_balance).toBe(1800);
 
     // Offline duplicate replay with same clientId does NOT deduct twice
     const dupSpend = await worker.fetch(
       new Request(`${ORIGIN}/api/staff/act`, {
         method: 'POST',
         headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: joined.code, action: 'prepaid_spend', amount: 5, clientId: 'offline_tx_001' }),
+        body: JSON.stringify({ code: joined.code, action: 'prepaid_spend', amount: 500, clientId: 'offline_tx_001' }),
       }),
       env
     );
     const dupJson = (await dupSpend.json()) as { duplicate: boolean; customer: { prepaid_balance: number } };
     expect(dupJson.duplicate).toBe(true);
-    expect(dupJson.customer.prepaid_balance).toBe(18);
+    expect(dupJson.customer.prepaid_balance).toBe(1800);
 
-    // Undo restores prepaid balance back to £23
+    // Undo restores prepaid balance back to KSh 2,300
     const undoRes = await worker.fetch(
       new Request(`${ORIGIN}/api/staff/act`, {
         method: 'POST',
@@ -320,7 +346,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       env
     );
     const afterUndo = (await undoRes.json()) as { customer: { prepaid_balance: number } };
-    expect(afterUndo.customer.prepaid_balance).toBe(23);
+    expect(afterUndo.customer.prepaid_balance).toBe(2300);
   });
 
   it('3. routes 4-5 star Tap-to-Review to Google/TripAdvisor (+bonus points) while intercepting 1-3 star complaints privately, plus Geofence & Anti-SSRF Push', async () => {
@@ -345,19 +371,19 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
         method: 'POST',
         headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: 'Soho Bistro',
-          reward: '£10 Bistro Reward',
+          name: 'Kilimani Bistro',
+          reward: 'KSh 1,500 Bistro Reward',
           kind: 'points',
-          currency: '£',
-          spend_per_point: 1,
+          currency: 'KSh ',
+          spend_per_point: 100,
           point_goal: 100,
-          google_review_url: 'https://g.page/r/sohobistro/review',
-          tripadvisor_url: 'https://www.tripadvisor.co.uk/SohoBistro',
+          google_review_url: 'https://g.page/r/kilimanibistro/review',
+          tripadvisor_url: 'https://www.tripadvisor.com/KilimaniBistro',
           review_bonus_points: 30,
           latitude: 51.5136,
           longitude: -0.1365,
           geofence_radius_m: 200,
-          geofence_message: 'You are right outside Soho Bistro — pop in for double points!',
+          geofence_message: 'You are right outside Kilimani Bistro — pop in for double points!',
           staffPin: '1984',
         }),
       }),
@@ -394,7 +420,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     );
     const rev5Json = (await rev5.json()) as { mode: string; redirectUrl: string; bonusAwarded: number };
     expect(rev5Json.mode).toBe('public_review');
-    expect(rev5Json.redirectUrl).toBe('https://g.page/r/sohobistro/review');
+    expect(rev5Json.redirectUrl).toBe('https://g.page/r/kilimanibistro/review');
     expect(rev5Json.bonusAwarded).toBe(30);
 
     // 2-star review -> intercepted into private_recovery (redirectUrl === null!)
@@ -426,7 +452,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     );
     const geoJson = (await geoIn.json()) as { insideGeofence: boolean; welcomeMessage: string };
     expect(geoJson.insideGeofence).toBe(true);
-    expect(geoJson.welcomeMessage).toContain('Soho Bistro');
+    expect(geoJson.welcomeMessage).toContain('Kilimani Bistro');
 
     // Anti-SSRF Web Push guard blocks non-vendor internal hostnames
     const badPush = await worker.fetch(
@@ -554,6 +580,17 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     expect(card2.reunitedExistingCard).toBe(true);
     expect(card2.token).toBe(card1.token);
     expect(card2.code).toBe(card1.code);
+
+    // 3b. Phone-only Account Takeover Attempt (victim's phone + attacker's name) MUST be blocked with 409!
+    const hijackJoin = await worker.fetch(
+      new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Mallory Intruder', phone: '+254722112233', tableLabel: 'T9' }),
+      }),
+      env
+    );
+    expect(hijackJoin.status).toBe(409);
 
     // 4. Returning phone scanning Table T7 updates active_table seamlessly
     const checkinRes = await worker.fetch(
@@ -1008,5 +1045,59 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     expect(redFeedRes.status).toBe(200);
     const redFeed = (await redFeedRes.json()) as { redemptions: Array<{ customer_name: string }> };
     expect(redFeed.redemptions.length).toBe(2);
+  });
+
+  it('6. enforces Multi-Layer CSRF Shield (Origin null, cross-site Sec-Fetch-Site, form-urlencoded) & 32 KB Bounded Webhooks', async () => {
+    const env: KadiWorkerEnv = {
+      DB: createSqliteD1Harness(),
+      PBKDF2_ITERATIONS: '2000',
+      PAYMENT_WEBHOOK_SECRET: 'whsec_csrf_test_2026',
+    };
+    const worker = createKadiWorkerHandler();
+
+    // 1. Sandboxed iframe Origin: null POST -> 403
+    const nullOrigin = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/login`, {
+        method: 'POST',
+        headers: { Origin: 'null', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'a@b.co.ke', password: 'StrongPassword123!' }),
+      }),
+      env
+    );
+    expect(nullOrigin.status).toBe(403);
+
+    // 2. Sec-Fetch-Site: cross-site POST (even when Origin omitted) -> 403
+    const crossSite = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Sec-Fetch-Site': 'cross-site', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'a@b.co.ke', password: 'StrongPassword123!' }),
+      }),
+      env
+    );
+    expect(crossSite.status).toBe(403);
+
+    // 3. HTML <form> simple-request CSRF (application/x-www-form-urlencoded) -> 415
+    const formCsrf = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/logout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'csrf=1',
+      }),
+      env
+    );
+    expect(formCsrf.status).toBe(415);
+
+    // 4. Oversized (>32 KB) webhook body rejected with 413 before wasting HMAC CPU
+    const hugeBody = JSON.stringify({ pad: 'x'.repeat(40_000) });
+    const hugeWebhook = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/payment`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-kadi-webhook-signature': 'deadbeef' },
+        body: hugeBody,
+      }),
+      env
+    );
+    expect(hugeWebhook.status).toBe(413);
   });
 });

@@ -151,12 +151,12 @@ function makeCookie(name: string, value: string, maxAgeSec: number): string {
   return `${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSec}`;
 }
 
-async function readBoundedJson(req: Request, maxBytes = 32_768): Promise<Record<string, unknown>> {
+async function readBoundedText(req: Request, maxBytes = 32_768): Promise<string> {
   const len = Number.parseInt(req.headers.get('content-length') ?? '0', 10);
   if (Number.isFinite(len) && len > maxBytes) {
     throw new KadiHttpError(413, 'Request payload too large');
   }
-  if (!req.body) throw new KadiHttpError(400, 'Missing JSON body');
+  if (!req.body) return '';
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -182,9 +182,15 @@ async function readBoundedJson(req: Request, maxBytes = 32_768): Promise<Record<
     merged.set(c, off);
     off += c.byteLength;
   }
+  return dec.decode(merged);
+}
+
+async function readBoundedJson(req: Request, maxBytes = 32_768): Promise<Record<string, unknown>> {
+  const raw = await readBoundedText(req, maxBytes);
+  if (!raw) throw new KadiHttpError(400, 'Missing JSON body');
   let parsed: unknown;
   try {
-    parsed = JSON.parse(dec.decode(merged));
+    parsed = JSON.parse(raw);
   } catch {
     throw new KadiHttpError(400, 'Invalid JSON');
   }
@@ -369,7 +375,7 @@ export function serializePublicProgram(p: ProgramRow) {
     c2: p.c2,
     fg: p.fg,
     kind: p.kind,
-    currency: p.currency,
+    currency: 'KSh ',
     stamp_goal: p.stamp_goal,
     stamp_min_spend: p.stamp_min_spend,
     spend_per_point: p.spend_per_point,
@@ -378,12 +384,12 @@ export function serializePublicProgram(p: ProgramRow) {
     gold_at: p.gold_at,
     reward: p.reward,
     welcome_stamps: p.welcome_stamps,
-    prepaid_topup_price: p.prepaid_topup_price ?? 20,
+    prepaid_topup_price: p.prepaid_topup_price ?? 2500,
     prepaid_bonus_pct: p.prepaid_bonus_pct ?? 10,
-    membership_price: p.membership_price ?? 25,
+    membership_price: p.membership_price ?? 3000,
     membership_days: p.membership_days ?? 30,
     pass_visits: p.pass_visits ?? 10,
-    pass_price: p.pass_price ?? 35,
+    pass_price: p.pass_price ?? 4500,
     google_review_url: p.google_review_url ?? '',
     tripadvisor_url: p.tripadvisor_url ?? '',
     review_bonus_points: p.review_bonus_points ?? 25,
@@ -391,6 +397,7 @@ export function serializePublicProgram(p: ProgramRow) {
     geofence_radius_m: p.geofence_radius_m ?? 150,
     geofence_message: p.geofence_message ?? '',
     stripe_enabled: Boolean(p.stripe_checkout_url),
+    pesapal_enabled: Boolean(p.paypal_checkout_url),
     paypal_enabled: Boolean(p.paypal_checkout_url),
     mpesa_till: p.mpesa_till ?? '',
     auto_stamp_enabled: Boolean(p.auto_stamp_enabled ?? 1),
@@ -942,17 +949,18 @@ export async function handleKadiApiRequest(
     const probe = await env.DB.prepare('SELECT 1 AS ok').first<{ ok: number }>();
     return jsonResp({
       ok: probe?.ok === 1,
-      service: '7Star Kadi Loyalty & Reputation OS (TryTappi-UK v2)',
-      version: '2.0.0',
+      service: '7Star Kadi Loyalty & Reputation OS (Kenya KES Edition v2.6)',
+      version: '2.6.0',
+      currency: 'KES',
       formats: ['stamp', 'points', 'tier', 'prepaid', 'membership', 'multivisit', 'coupon'],
     });
   }
 
-  // Signed payment webhook (HMAC-verified, exempt from browser Origin cookie check)
+  // Signed payment webhook (HMAC-verified, bounded 32 KB body, exempt from browser Origin cookie check)
   if (path === '/api/webhooks/payment' && method === 'POST') {
     const secret = env.PAYMENT_WEBHOOK_SECRET?.trim();
     if (!secret) throw new KadiHttpError(503, 'Payment webhook secret not configured');
-    const rawText = await req.text();
+    const rawText = await readBoundedText(req, 32_768);
     const sig = req.headers.get('x-kadi-webhook-signature')?.trim() ?? '';
     const expected = await hmacSha256Hex(secret, rawText);
     if (!sig || !safeEqual(sig.toLowerCase(), expected.toLowerCase())) {
@@ -969,11 +977,11 @@ export async function handleKadiApiRequest(
     return jsonResp({ ok: true, ...settled });
   }
 
-  // Signed External M-Pesa Till C2B / Stripe / 7Star Hospitality OS Auto-Stamp Webhook (Phone or Card Code Match)
+  // Signed External M-Pesa Till/Paybill C2B / Pesapal / Hospitality OS Auto-Stamp Webhook (Phone or Card Code Match)
   if (path === '/api/webhooks/auto-stamp' && method === 'POST') {
     const secret = env.PAYMENT_WEBHOOK_SECRET?.trim();
     if (!secret) throw new KadiHttpError(503, 'Payment webhook secret not configured');
-    const rawText = await req.text();
+    const rawText = await readBoundedText(req, 32_768);
     const sig = req.headers.get('x-kadi-webhook-signature')?.trim() ?? '';
     const expected = await hmacSha256Hex(secret, rawText);
     if (!sig || !safeEqual(sig.toLowerCase(), expected.toLowerCase())) {
@@ -1094,11 +1102,42 @@ export async function handleKadiApiRequest(
     return jsonResp({ ok: true, matchedCustomer: true, ...settled });
   }
 
-  // Strict CSRF Origin verification on all browser mutating endpoints
+  // Multi-layer CSRF shield on all browser state-mutating endpoints
   if (method !== 'GET' && method !== 'HEAD') {
+    const fetchSite = (req.headers.get('sec-fetch-site') ?? '').toLowerCase();
+    if (fetchSite === 'cross-site') {
+      throw new KadiHttpError(403, 'Cross-site state mutation blocked');
+    }
+    const ct = (req.headers.get('content-type') ?? '').toLowerCase();
+    if (
+      ct.includes('application/x-www-form-urlencoded') ||
+      ct.includes('multipart/form-data') ||
+      ct.includes('text/plain')
+    ) {
+      throw new KadiHttpError(415, 'Simple-request form CSRF blocked; JSON required');
+    }
     const origin = req.headers.get('origin');
-    if (origin && new URL(origin).host !== url.host) {
-      throw new KadiHttpError(403, 'Cross-origin mutation blocked');
+    const referer = req.headers.get('referer');
+    if (origin !== null) {
+      let originHost = '';
+      try {
+        originHost = origin === 'null' ? '' : new URL(origin).host;
+      } catch {
+        originHost = '';
+      }
+      if (originHost !== url.host) {
+        throw new KadiHttpError(403, 'Cross-origin mutation blocked');
+      }
+    } else if (referer !== null) {
+      let refHost = '';
+      try {
+        refHost = new URL(referer).host;
+      } catch {
+        refHost = '';
+      }
+      if (refHost !== url.host) {
+        throw new KadiHttpError(403, 'Cross-origin referer blocked');
+      }
     }
   }
 
@@ -1193,7 +1232,11 @@ export async function handleKadiApiRequest(
     await env.DB.prepare('UPDATE merchants SET pass_hash=?, pass_salt=? WHERE id=?')
       .bind(await pbkdf2Hex(newPassword, salt, iter), salt, id)
       .run();
-    return jsonResp({ ok: true });
+    await env.DB.prepare("DELETE FROM sessions WHERE kind='merchant' AND ref_id=?").bind(id).run();
+    const rotated = await createSession(env, 'merchant', id, 30);
+    return jsonResp({ ok: true }, 200, {
+      'set-cookie': makeCookie('kadi_m', rotated, 30 * DAY_SEC),
+    });
   }
 
   if (path === '/api/account/recovery-key' && method === 'POST') {
@@ -1622,14 +1665,20 @@ export async function handleKadiApiRequest(
       );
     }
 
-    // Reunite returning guest with their existing card if phone number is already registered
+    // Reunite returning guest with their existing card ONLY when BOTH phone AND name match (prevents phone-only card hijack)
     if (phoneKey) {
       const existing = await env.DB.prepare(
-        'SELECT token, code FROM customers WHERE program_id=? AND phone_norm=? ORDER BY id DESC LIMIT 1'
+        'SELECT token, code, name FROM customers WHERE program_id=? AND phone_norm=? ORDER BY id DESC LIMIT 1'
       )
         .bind(p.id, phoneKey)
-        .first<{ token: string; code: string }>();
+        .first<{ token: string; code: string; name: string }>();
       if (existing) {
+        if (existing.name.trim().toLowerCase() !== input.name.trim().toLowerCase()) {
+          throw new KadiHttpError(
+            409,
+            'A loyalty card is already registered to this mobile number — tap "Already a member? Find my existing card" and enter your registered name + number.'
+          );
+        }
         if (input.tableLabel) {
           await env.DB.prepare('UPDATE customers SET active_table=? WHERE token=?')
             .bind(input.tableLabel, existing.token)
@@ -2004,17 +2053,18 @@ export async function handleKadiApiRequest(
       expectedAmount = rawBill;
       creditValue = p.kind === 'stamp' ? 1 : Math.max(1, Math.floor(rawBill / p.spend_per_point));
     } else if (input.purchaseKind === 'prepaid_topup') {
-      expectedAmount = p.prepaid_topup_price ?? 20;
+      expectedAmount = p.prepaid_topup_price ?? 2500;
       const bonus = Math.round((expectedAmount * (p.prepaid_bonus_pct ?? 0)) / 100);
       creditValue = expectedAmount + bonus;
     } else if (input.purchaseKind === 'membership') {
-      expectedAmount = p.membership_price ?? 25;
+      expectedAmount = p.membership_price ?? 3000;
       creditValue = p.membership_days ?? 30;
     } else {
-      expectedAmount = p.pass_price ?? 35;
+      expectedAmount = p.pass_price ?? 4500;
       creditValue = p.pass_visits ?? 10;
     }
 
+    const kesCurrency = 'KSh ';
     const tableLabel = input.tableLabel || c.active_table || '';
     const checkoutId = `chk_${randomCode(10).toLowerCase()}`;
     await env.DB.prepare(
@@ -2027,7 +2077,7 @@ export async function handleKadiApiRequest(
         c.id,
         input.purchaseKind,
         input.rail,
-        p.currency,
+        kesCurrency,
         expectedAmount,
         creditValue,
         tableLabel,
@@ -2036,10 +2086,10 @@ export async function handleKadiApiRequest(
       .run();
 
     const basePayUrl =
-      input.rail === 'stripe_card' && p.stripe_checkout_url
-        ? p.stripe_checkout_url
-        : input.rail === 'paypal' && p.paypal_checkout_url
-          ? p.paypal_checkout_url
+      input.rail === 'stripe_card'
+        ? (p.stripe_checkout_url || p.paypal_checkout_url || null)
+        : input.rail === 'pesapal_card'
+          ? (p.paypal_checkout_url || p.stripe_checkout_url || null)
           : null;
 
     const redirectUrl = basePayUrl
@@ -2052,7 +2102,7 @@ export async function handleKadiApiRequest(
       status: 'pending',
       purchaseKind: input.purchaseKind,
       rail: input.rail,
-      currency: p.currency,
+      currency: kesCurrency,
       expectedAmount,
       creditValue,
       tableLabel,
@@ -2144,6 +2194,7 @@ export async function handleKadiApiRequest(
   // Staff PWA One-Scan ("Scans Once") Single-Use Reward Redemption (Blocks Generic Cameras & Screenshot Replay)
   if (path === '/api/staff/redeem-once' && method === 'POST') {
     const pid = await requireStaff(env, req);
+    await throttle(env, `redeem_once:${clientIp(req)}:${pid}`, 30, 300);
     const p = await env.DB.prepare('SELECT * FROM programs WHERE id=?').bind(pid).first<ProgramRow>();
     if (!p) throw new KadiHttpError(404, 'Programme not found');
     const input = parseZod(KadiStaffRedeemOnceSchema, await readBoundedJson(req));
