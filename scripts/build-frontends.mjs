@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
  * 7Star Labs — Modular Frontend Static Bundle Builder
- * Compiles & minifies `apps/hq-site`, `apps/hq-console`, and `apps/hospitality-pwa`
- * into deployable Cloudflare Pages / CDN directories under `dist/`, enforcing
- * build-time accessibility & zero-inline-JS CSP audits on every generated HTML shell.
+ * Compiles & minifies all 6 web surfaces (`hq-site`, `hq-console`, `hospitality-pwa`,
+ * `kadi-loyalty`, `marketing-os`, `media-studio`) into deployable Cloudflare Pages
+ * directories under `dist/`, enforcing build-time WCAG accessibility & zero-inline-JS
+ * CSP audits on every generated HTML shell.
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -14,7 +15,6 @@ const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const DIST = join(ROOT, 'dist');
 
 async function main() {
-  // 1. Bundle a temporary SSR helper so Node 20/22 can execute the TS renderers & a11y auditor cleanly
   const ssrBundlePath = join(DIST, '_ssr-frontends-entry.mjs');
   mkdirSync(DIST, { recursive: true });
 
@@ -25,6 +25,9 @@ async function main() {
         export { renderHqFlagshipDocument } from './apps/hq-site/src/index.ts';
         export { renderHqConsoleDocument } from './apps/hq-console/src/index.ts';
         export { renderHospitalityStaffPwaDocument, buildHospitalityWebManifestJson } from './apps/hospitality-pwa/src/index.ts';
+        export { renderKadiLoyaltyPortalDocument } from './apps/kadi-loyalty/src/index.ts';
+        export { renderMarketingOsPortalDocument } from './apps/marketing-os/src/index.ts';
+        export { renderMediaStudioPortalDocument } from './apps/media-studio/src/index.ts';
       `,
       resolveDir: ROOT,
       loader: 'ts',
@@ -74,6 +77,24 @@ async function main() {
       }),
       isPwa: true,
     },
+    {
+      name: 'kadi-loyalty',
+      browserEntry: join(ROOT, 'apps/kadi-loyalty/src/browser.ts'),
+      html: ssr.renderKadiLoyaltyPortalDocument({ apiOrigin: 'https://api.7starlabs.com' }),
+      isPwa: false,
+    },
+    {
+      name: 'marketing-os',
+      browserEntry: join(ROOT, 'apps/marketing-os/src/browser.ts'),
+      html: ssr.renderMarketingOsPortalDocument({ apiOrigin: 'https://api.7starlabs.com' }),
+      isPwa: false,
+    },
+    {
+      name: 'media-studio',
+      browserEntry: join(ROOT, 'apps/media-studio/src/browser.ts'),
+      html: ssr.renderMediaStudioPortalDocument({ apiOrigin: 'https://api.7starlabs.com' }),
+      isPwa: false,
+    },
   ];
 
   for (const t of targets) {
@@ -90,7 +111,7 @@ async function main() {
       entryPoints: [t.browserEntry],
       bundle: true,
       minify: true,
-      sourcemap: true,
+      sourcemap: false,
       format: 'esm',
       target: 'es2022',
       platform: 'browser',
@@ -119,7 +140,7 @@ async function main() {
   }
 
   rmSync(ssrBundlePath, { force: true });
-  console.log('FRONTEND_BUILD_OK: Built & audited hq-site, hq-console, and hospitality-pwa.');
+  console.log('FRONTEND_BUILD_OK: Built & audited hq-site, hq-console, hospitality-pwa, kadi-loyalty, marketing-os, and media-studio.');
 }
 
 main().catch((err) => {

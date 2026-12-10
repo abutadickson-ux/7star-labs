@@ -52,7 +52,7 @@ export interface HqConsoleRenderState {
 
 function renderOverviewPanel(state: AsyncViewState<HqOverviewSnapshot>): SafeHtmlFragment {
   if (state.status === 'idle' || state.status === 'loading') {
-    return safeHtml`<div class="status-banner" role="status" aria-live="polite">Loading 7Star Labs HQ real-time telemetry...</div>`;
+    return safeHtml`<div class="status-banner" role="status" aria-live="polite">Authenticate above as <strong>7star_founder</strong> to load real-time MRR, pilots, tenant fleet, and Off-Host DR telemetry.</div>`;
   }
   if (state.status === 'error') {
     return safeHtml`<div class="status-banner" role="alert"><strong>${state.code}:</strong> ${state.message}</div>`;
@@ -137,32 +137,55 @@ export function renderHqConsoleDocument(state: HqConsoleRenderState): string {
             `
           )
         )}
+        <button type="button" class="btn btn-secondary" data-hq-nav="all">ALL MODULES</button>
       </div>
     </header>
 
     <main id="main-content">
       <h1>7Star Labs Parent Company Control Plane</h1>
       <div id="hq-console-alert" class="status-banner" role="status" aria-live="polite">
-        Zero-LocalStorage JWT session &amp; TOTP 2FA protection active.
+        Memory-only Bearer JWT &amp; RFC 6238 TOTP 2FA active. Connected to live Edge API (${state.apiOrigin ?? 'https://api.7starlabs.com'}).
       </div>
 
-      <section class="card" aria-labelledby="hq-auth-heading" style="margin-bottom: 20px;">
-        <h2 id="hq-auth-heading">Founder Sign-In &amp; RFC 6238 TOTP Verification</h2>
+      <section class="card" aria-labelledby="hq-suite-heading" style="margin-bottom: 20px;">
+        <h2 id="hq-suite-heading">Live 7Star Labs Portfolio Suite</h2>
+        <div class="rail-grid">
+          <a class="btn btn-secondary" href="https://7starlabs.com/" target="_blank" rel="noopener">Flagship Site (7starlabs.com)</a>
+          <a class="btn btn-secondary" href="https://app.7starlabs.com/os/" target="_blank" rel="noopener">Hospitality OS (app.7starlabs.com/os)</a>
+          <a class="btn btn-secondary" href="https://kadi.7starlabs.com/" target="_blank" rel="noopener">Kadi Loyalty OS (kadi.7starlabs.com)</a>
+          <a class="btn btn-secondary" href="https://marketing.7starlabs.com/" target="_blank" rel="noopener">AI Marketing OS (marketing.7starlabs.com)</a>
+          <a class="btn btn-secondary" href="https://studio.7starlabs.com/" target="_blank" rel="noopener">Hookforge Studio (studio.7starlabs.com)</a>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="hq-auth-heading" style="margin-bottom: 20px;" id="hq-auth-card">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;">
+          <h2 id="hq-auth-heading" style="margin:0;">Founder Sign-In &amp; RFC 6238 TOTP Verification</h2>
+          <a class="btn btn-secondary" href="https://app.7starlabs.com/os/?action=forgot" target="_blank" rel="noopener">Forgot / Reset Password</a>
+        </div>
         <form id="hq-login-form" class="grid-cards" novalidate>
           <div class="field">
-            <label for="hq-email">Founder Email</label>
-            <input id="hq-email" name="email" type="email" autocomplete="username" required placeholder="founder@7starlabs.com" />
+            <label for="hq-tenant">Workspace / Scope Code</label>
+            <input id="hq-tenant" name="tenantSlug" type="text" required placeholder="Enter workspace code" />
+          </div>
+          <div class="field">
+            <label for="hq-email">Founder Username or Email</label>
+            <input id="hq-email" name="email" type="text" autocomplete="username" required value="7star_founder" placeholder="7star_founder" />
           </div>
           <div class="field">
             <label for="hq-password">Master Password</label>
-            <input id="hq-password" name="password" type="password" autocomplete="current-password" required />
+            <div style="display:flex;gap:8px;">
+              <input id="hq-password" name="password" type="password" autocomplete="current-password" required style="flex:1;" placeholder="Enter Founder password" />
+              <button type="button" id="hq-toggle-pass" class="btn btn-secondary" aria-label="Show or hide master password">Show</button>
+            </div>
           </div>
           <div class="field">
-            <label for="hq-totp">6-Digit Authenticator / Recovery Code (When 2FA Prompted)</label>
-            <input id="hq-totp" name="totpCode" type="text" inputmode="numeric" placeholder="123456" value="${state.mfaRequiredPrompt ? '' : ''}" />
+            <label for="hq-totp">6-Digit Authenticator / Recovery Code (If 2FA Enabled)</label>
+            <input id="hq-totp" name="totpCode" type="text" inputmode="numeric" placeholder="Optional unless 2FA prompted" value="${state.mfaRequiredPrompt ? '' : ''}" />
           </div>
-          <div class="field" style="justify-content: flex-end;">
-            <button type="submit" class="btn btn-primary">Authenticate HQ Session</button>
+          <div class="field" style="justify-content: flex-end; gap: 8px;">
+            <button type="submit" class="btn btn-primary" id="hq-login-submit">Authenticate HQ Session</button>
+            <button type="button" class="btn btn-secondary" id="hq-refresh-btn" disabled>Refresh Live Telemetry</button>
           </div>
         </form>
       </section>
@@ -170,6 +193,13 @@ export function renderHqConsoleDocument(state: HqConsoleRenderState): string {
       <section aria-labelledby="hq-overview-heading" data-hq-panel="founder_overview_mrr">
         <h2 id="hq-overview-heading">Executive MRR, Multi-Rail Ledger &amp; Fleet Overview</h2>
         <div id="hq-overview-mount">${renderOverviewPanel(state.overviewState)}</div>
+      </section>
+
+      <section class="card" aria-labelledby="hq-crm-heading" data-hq-panel="crm_leads_and_pilots" style="margin-top: 22px;">
+        <h2 id="hq-crm-heading">Live Pilot Signups, Leads &amp; Retainer Pipeline</h2>
+        <div id="hq-crm-mount" class="status-banner" role="status">
+          Sign in above to inspect live 14-day paid pilots, onboarding kits, and lead conversions.
+        </div>
       </section>
 
       <section class="card" aria-labelledby="hq-prov-heading" data-hq-panel="multi_product_tenant_provisioning" style="margin-top: 22px;">
@@ -210,15 +240,15 @@ export function renderHqConsoleDocument(state: HqConsoleRenderState): string {
             </div>
             <div class="field">
               <label for="prov-owner-name">Owner Full Name</label>
-              <input id="prov-owner-name" name="ownerFullName" type="text" required />
+              <input id="prov-owner-name" name="ownerFullName" type="text" required placeholder="Jane Wanjiku" />
             </div>
             <div class="field">
               <label for="prov-owner-phone">Owner Phone (E.164 / 07...)</label>
-              <input id="prov-owner-phone" name="ownerPhone" type="tel" required />
+              <input id="prov-owner-phone" name="ownerPhone" type="tel" required placeholder="0722000111" />
             </div>
             <div class="field">
               <label for="prov-owner-pass">Initial Strong Owner Password (12+ chars)</label>
-              <input id="prov-owner-pass" name="ownerPassword" type="password" required minlength="12" />
+              <input id="prov-owner-pass" name="ownerPassword" type="password" required minlength="12" placeholder="Strong initial password" />
             </div>
           </div>
           <button type="submit" class="btn btn-primary">Provision Isolated Tenant Atomically</button>
@@ -227,10 +257,13 @@ export function renderHqConsoleDocument(state: HqConsoleRenderState): string {
 
       <section class="card" aria-labelledby="hq-billing-heading" data-hq-panel="client_subscriptions_and_retainers" style="margin-top: 22px;">
         <h2 id="hq-billing-heading">HQ Retainer Invoicing &amp; Multi-Rail Checkout (M-Pesa, Visa/Stripe, PayPal)</h2>
+        <div id="hq-tenants-mount" class="status-banner" role="status" style="margin-bottom: 16px;">
+          Sign in above to manage active client tenants, custom subdomains, and monthly retainer checkouts.
+        </div>
         <form id="hq-invoice-checkout-form" class="grid-cards" novalidate>
           <div class="field">
-            <label for="hq-inv-id">HQ Invoice ID</label>
-            <input id="hq-inv-id" name="invoiceId" type="text" required placeholder="inv_..." />
+            <label for="hq-inv-id">Pilot Ref (PLT-...) or HQ Invoice ID (inv_...)</label>
+            <input id="hq-inv-id" name="invoiceId" type="text" required placeholder="PLT-261210-1234 or inv_..." />
           </div>
           <div class="field">
             <label for="hq-inv-rail">Payment Rail</label>
@@ -260,7 +293,7 @@ export function renderHqConsoleDocument(state: HqConsoleRenderState): string {
         <form id="hq-vault-form" class="grid-cards" novalidate>
           <div class="field">
             <label for="vlt-tenant">Target Tenant ID</label>
-            <input id="vlt-tenant" name="tenantId" type="text" required placeholder="tnt_..." />
+            <input id="vlt-tenant" name="tenantId" type="text" required placeholder="Select or paste Tenant ID" />
           </div>
           <div class="field">
             <label for="vlt-product">Product Scope (AAD Bound)</label>
@@ -286,6 +319,16 @@ export function renderHqConsoleDocument(state: HqConsoleRenderState): string {
             <button type="submit" class="btn btn-primary">Seal Credential in AES-256-GCM Vault</button>
           </div>
         </form>
+      </section>
+
+      <section class="card" aria-labelledby="hq-dr-heading" data-hq-panel="dr_and_cluster_telemetry" style="margin-top: 22px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;">
+          <h2 id="hq-dr-heading" style="margin:0;">Off-Host Encrypted DR &amp; Edge Cluster Watchdog</h2>
+          <button type="button" class="btn btn-secondary" id="hq-watchdog-btn" disabled>Run Live Watchdog Probe</button>
+        </div>
+        <div id="hq-dr-mount" class="status-banner" role="status">
+          Sign in above to inspect live Cloudflare D1/KV readiness, GCE cluster heartbeat, and encrypted off-host DR backups.
+        </div>
       </section>
     </main>
   </div>
