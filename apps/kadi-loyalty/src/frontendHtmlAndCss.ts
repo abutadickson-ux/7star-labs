@@ -75,10 +75,35 @@ footer{padding:30px 0;color:var(--mute);font-size:13px;text-align:center;border-
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;opacity:0;pointer-events:none;transition:.2s;z-index:50;max-width:90vw;font-weight:600}
 #toast.show{opacity:1;transform:translate(-50%,0)}#toast.bad{background:var(--danger)}
 
-/* ---- Digital Wallet Pass (All 7 Formats) ---- */
+/* ---- Digital Wallet Pass (All 7 Formats + 120s Rotating Anti-Spoof TOTP) ---- */
+@keyframes kadiHoloShimmer{0%{transform:translateX(-130%) skewX(-18deg)}100%{transform:translateX(230%) skewX(-18deg)}}
+@keyframes kadiEatPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.42;transform:scale(.82)}}
 .pass{width:100%;max-width:365px;margin:0 auto;border-radius:24px;padding:22px;background:var(--c1);color:var(--fg);box-shadow:0 18px 40px rgba(0,0,0,.24);position:relative;overflow:hidden}
 .pass::before{content:"";position:absolute;right:-60px;top:-70px;width:210px;height:210px;border-radius:50%;background:var(--c2);opacity:.9}
-.pass>*{position:relative}
+.pass.live-anti-spoof::after{content:"";position:absolute;inset:0;width:55%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.16),rgba(255,255,255,.04),transparent);pointer-events:none;animation:kadiHoloShimmer 4.6s ease-in-out infinite}
+.pass>*{position:relative;z-index:1}
+.totp-ring-wrap{position:relative;width:120px;height:120px;margin:0 auto;display:grid;place-items:center}
+.totp-svg-ring{position:absolute;inset:0;width:120px;height:120px;transform:rotate(-90deg);pointer-events:none}
+.totp-svg-ring circle{fill:none;stroke-width:4.5}
+.totp-svg-ring .ring-bg{stroke:rgba(255,255,255,.22)}
+.totp-svg-ring .ring-fg{stroke:var(--c2);stroke-linecap:round;stroke-dasharray:358.14;stroke-dashoffset:0;transition:stroke-dashoffset .45s linear}
+.totp-ring-wrap .qrbox{width:96px;height:96px;border-radius:12px;padding:6px;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.eat-clock{display:inline-flex;align-items:center;gap:5px;margin-top:5px;padding:3px 8px;border-radius:999px;background:rgba(0,0,0,.26);font:700 10.5px ui-monospace,Consolas,monospace;letter-spacing:.03em;white-space:nowrap}
+.eat-dot{width:7px;height:7px;border-radius:50%;background:#34D399;display:inline-block;animation:kadiEatPulse 1.2s ease-in-out infinite}
+.join-code-strip{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#FFFDF9;border:1.5px dashed rgba(33,70,96,.32);border-radius:16px;padding:12px 14px;max-width:420px;margin-top:14px}
+.wiz-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:18px}
+.wiz-step-pill{padding:9px 10px;border-radius:12px;background:#FFFDF9;border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--mute);text-align:center}
+.wiz-step-pill.on{background:var(--brand);color:#FFFDF9;border-color:var(--brand)}
+.wiz-step-pill.done{background:#E8F7EF;color:#0F6B41;border-color:#A3CFBB}
+.industry-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.industry-btn{padding:14px 12px;border-radius:14px;border:1.5px solid var(--line);background:#FFFDF9;text-align:left;cursor:pointer;font:inherit;transition:border-color .14s,transform .14s}
+.industry-btn:hover{transform:translateY(-2px);border-color:var(--brand)}
+.industry-btn.on{border:2px solid var(--rose);background:var(--rose-soft)}
+.industry-btn b{display:block;font-size:14.5px;color:var(--ink);margin-top:4px}
+.industry-btn small{display:block;font-size:12px;color:var(--mute);margin-top:3px}
+.contrast-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;font-size:12px;font-weight:700;margin-top:8px}
+.contrast-pill.ok{background:#E8F7EF;color:#0F6B41;border:1px solid #A3CFBB}
+.contrast-pill.warn{background:#FFF3CD;color:#7A5200;border:1px solid #FFE08A}
 .pass-head{padding-right:64px;min-height:62px}
 .pass .format-chip{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;padding:3px 8px;border-radius:99px;background:rgba(255,255,255,.18);margin-bottom:6px}
 .pass .brand{font-weight:900;font-size:22px;text-transform:uppercase;letter-spacing:.02em;line-height:1.05;word-break:break-word}
@@ -172,7 +197,7 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kadi by 7Star Labs Kenya — Digital Wallet Loyalty, M-Pesa Auto-Stamp &amp; Tap-to-Review (Strictly KSh)</title>
 <meta name="description" content="Kenya's no-app digital loyalty cards, automatic M-Pesa Till &amp; Paybill auto-stamping, PIN-locked single-scan Staff Rewards PWA, and Tap-to-Review stands. Transparent Kenyan Shilling plans from KSh 1,500/mo.">
-<link rel="stylesheet" href="/style.css?v=27">
+<link rel="stylesheet" href="/style.css?v=28">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head>
 <body>
@@ -183,11 +208,13 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
     <nav class="nav-links" aria-label="Primary">
       <a href="#features">Features</a>
       <a href="#pricing">KSh Pricing</a>
+      <a href="/start">5-Min Card Builder</a>
       <a href="/staff">Staff PWA</a>
     </nav>
     <div style="display:flex;gap:8px;align-items:center">
       <a class="btn small" href="https://7starlabs.com/">7Star Suite</a>
-      <a class="btn primary small" href="#auth" id="navLogin">Start 14-Day Free Trial</a>
+      <a class="btn brand small" href="/start">⚡ Launch in 5 Min</a>
+      <a class="btn primary small" href="#auth" id="navLogin">Merchant Login</a>
     </div>
   </div>
 </header>
@@ -195,9 +222,23 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
 <main id="mainContent" class="wrap">
   <section class="hero">
     <div>
-      <span class="badge-pill" style="margin-bottom:14px">14-Day Free Trial (KSh 0) · Unlimited Members · Strictly Kenyan Shillings</span>
+      <span class="badge-pill" style="margin-bottom:14px">14-Day Free Trial (KSh 0) · 2-Min Anti-Fraud Rotating QR · Strictly Kenyan Shillings</span>
       <h1>Digital loyalty cards, M-Pesa Auto-Stamp &amp; Tap-to-Review built for Kenyan businesses.</h1>
-      <p class="lead">Built in Nairobi for cafés, lounges, restaurants, salons, clinics, and retail shops. Guests scan your table QR once to join — every M-Pesa, Airtel Money, or KES Card payment auto-ticks their stamp, and rewards scan strictly once in your PIN-locked Staff PWA.</p>
+      <p class="lead">Built in Nairobi for cafés, lounges, restaurants, salons, clinics, and retail shops. Launch a print-ready A5/A4 counter poster in 5 minutes — every M-Pesa payment auto-ticks stamps, and 2-minute rotating passes block screenshot fraud.</p>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+        <a class="btn brand" href="/start">⚡ Build Card &amp; Download Poster (5 Min) →</a>
+        <a class="btn" href="/staff">🔒 Open Staff Rewards PWA</a>
+      </div>
+
+      <form id="joinCodeForm" class="join-code-strip" autocomplete="off">
+        <div style="width:100%;font-size:12.5px;font-weight:700;color:var(--brand)">📱 Guest at a counter with a broken camera? Enter 6-character Venue Code:</div>
+        <div style="display:flex;gap:8px;width:100%">
+          <input id="joinCodeIn" aria-label="6-character venue join code" placeholder="e.g. ROAS42" maxlength="24" autocapitalize="characters" style="font:800 15px ui-monospace,Consolas,monospace;letter-spacing:.12em" required>
+          <button class="btn primary small" type="submit" id="joinCodeBtn" style="white-space:nowrap">Open Card →</button>
+        </div>
+        <div class="err" id="joinCodeErr" role="alert" style="min-height:0;margin:0;font-size:12.5px"></div>
+      </form>
 
       <div id="auth" class="card-box" style="max-width:420px;margin-top:22px">
         <div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:6px">
@@ -335,11 +376,11 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
     </div>
   </section>
 
-  <footer>© 2026 Kadi Loyalty &amp; Reputation OS · A 7Star Labs Kenya Product · Strictly Priced in KSh (KES) · <a href="/privacy">Privacy &amp; KDPA</a> · <a href="/terms">Terms</a> · <a href="https://7starlabs.com/">7starlabs.com</a></footer>
+  <footer>© 2026 Kadi Loyalty &amp; Reputation OS · A 7Star Labs Kenya Product · Strictly Priced in KSh (KES) · <a href="/start">5-Min Self-Serve Builder</a> · <a href="/privacy">Privacy &amp; KDPA</a> · <a href="/terms">Terms</a> · <a href="https://7starlabs.com/">7starlabs.com</a></footer>
 </main>
-<script src="/qrcode.js?v=27"></script>
-<script src="/lib.js?v=27"></script>
-<script src="/index.js?v=27"></script>
+<script src="/qrcode.js?v=28"></script>
+<script src="/lib.js?v=28"></script>
+<script src="/index.js?v=28"></script>
 </body>
 </html>`;
 
@@ -347,7 +388,7 @@ export const KADI_DASHBOARD_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Merchant Studio · Kadi Loyalty &amp; Reviews</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=27">
+<link rel="stylesheet" href="/style.css?v=28">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head><body>
 <div class="wrap">
@@ -368,14 +409,14 @@ export const KADI_DASHBOARD_HTML = `<!DOCTYPE html>
     <aside><div style="position:sticky;top:16px"><p class="muted" style="margin-top:0;font-weight:600">Live preview of your customer's pass</p><div id="preview"></div></div></aside>
   </div>
 </div>
-<script src="/qrcode.js?v=27"></script><script src="/lib.js?v=27"></script><script src="/dashboard.js?v=27"></script>
+<script src="/qrcode.js?v=28"></script><script src="/lib.js?v=28"></script><script src="/dashboard.js?v=28"></script>
 </body></html>`;
 
 export const KADI_JOIN_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Join Loyalty Club · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=27">
+<link rel="stylesheet" href="/style.css?v=28">
 </head><body>
 <div class="center"><div class="panel">
   <div id="tablePill" class="badge-pill" hidden style="margin:0 auto 12px;display:table"></div>
@@ -402,7 +443,7 @@ export const KADI_JOIN_HTML = `<!DOCTYPE html>
   </div>
   <p id="missing" class="muted" hidden>This QR or NFC link is not active.</p>
 </div></div>
-<script src="/qrcode.js?v=27"></script><script src="/lib.js?v=27"></script><script src="/join.js?v=27"></script>
+<script src="/qrcode.js?v=28"></script><script src="/lib.js?v=28"></script><script src="/join.js?v=28"></script>
 </body></html>`;
 
 export const KADI_CARD_HTML = `<!DOCTYPE html>
@@ -411,7 +452,7 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
 <title>My Digital Wallet Card</title><meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#214660" id="theme">
-<link rel="stylesheet" href="/style.css?v=27">
+<link rel="stylesheet" href="/style.css?v=28">
 </head><body>
 <div class="center"><div class="panel">
   <div id="tableBanner" class="badge-pill" hidden style="margin:0 auto 10px;display:table"></div>
@@ -431,6 +472,7 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
       <button type="button" class="btn small" id="btnPush">🔔 Lock-Screen &amp; Nearby Alerts</button>
       <a class="btn small" id="btnReview" href="#">⭐ Rate Visit</a>
       <button type="button" class="btn small" id="share">🔗 Save Link</button>
+      <button type="button" class="btn small" id="btnRotateKey" title="Invalidate old screenshots or shared pass sessions">🔒 Reset Pass Security Key</button>
     </div>
 
     <div id="buyBox" class="card-box" hidden style="margin-top:14px">
@@ -465,14 +507,14 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
   </div>
   <p class="err" id="err" style="text-align:center"></p>
 </div></div>
-<script src="/qrcode.js?v=27"></script><script src="/lib.js?v=27"></script><script src="/cardpage.js?v=27"></script>
+<script src="/qrcode.js?v=28"></script><script src="/lib.js?v=28"></script><script src="/cardpage.js?v=28"></script>
 </body></html>`;
 
 export const KADI_REVIEW_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>How was your visit? · Tap-to-Review</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=27">
+<link rel="stylesheet" href="/style.css?v=28">
 </head><body>
 <div class="center"><div class="panel">
   <div class="card-box" id="revBox">
@@ -514,7 +556,7 @@ export const KADI_REVIEW_HTML = `<!DOCTYPE html>
     <div id="revDone" hidden style="text-align:center;padding:12px 0"></div>
   </div>
 </div></div>
-<script src="/qrcode.js?v=27"></script><script src="/lib.js?v=27"></script><script src="/review.js?v=27"></script>
+<script src="/qrcode.js?v=28"></script><script src="/lib.js?v=28"></script><script src="/review.js?v=28"></script>
 </body></html>`;
 
 export const KADI_STAFF_HTML = `<!DOCTYPE html>
@@ -527,7 +569,7 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
 <meta name="theme-color" content="#0D1E2D">
 <link rel="manifest" id="staffManifest" href="/staff-manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css?v=27">
+<link rel="stylesheet" href="/style.css?v=28">
 </head><body class="staff-pwa">
 <div class="wrap" style="max-width:490px;padding-top:16px;padding-bottom:44px">
   <div class="nav">
@@ -560,17 +602,17 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
   <div id="main" hidden>
     <div class="card-box">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-        <span class="badge-pill">🔒 Single-Use Protocol · Scans Once Only</span>
+        <span class="badge-pill">🔒 2-Min Rotating TOTP · Replay-Locked</span>
         <span class="muted" style="font-size:12px" id="rewardSummary"></span>
       </div>
       <h3 style="margin-bottom:4px">Redeem Customer Reward</h3>
-      <p class="muted" style="margin:0 0 12px;font-size:13px">Enter the guest&#39;s <b>6-character 1-Time Reward Code</b> (zero camera needed) or tap Single-Scan Reader below. Token burns immediately after 1 use.</p>
+      <p class="muted" style="margin:0 0 12px;font-size:13px">Enter the guest&#39;s <b>8-digit 2-Minute Rotating Pass Code</b> (or 6-char 1-Time Code, zero camera needed) or tap Single-Scan Reader below. Screenshots expire after 120s and every window burns strictly once.</p>
 
       <video id="cam" playsinline muted hidden style="margin-bottom:10px;border:2px solid #F28FB2"></video>
 
-      <label for="claimIn" style="margin-top:0">1-Time Reward Claim Code (Zero-Camera) or Token</label>
+      <label for="claimIn" style="margin-top:0">2-Minute Rotating Pass Code (8 Digits) or 1-Time Code</label>
       <div class="row" style="grid-template-columns:1fr auto">
-        <input id="claimIn" placeholder="e.g. R7K-94P" maxlength="140" autocapitalize="characters" autocomplete="off" style="font:800 17px ui-monospace,Consolas,monospace;letter-spacing:.12em">
+        <input id="claimIn" placeholder="e.g. 4829-1037 or R7K-94P" maxlength="140" autocapitalize="characters" autocomplete="off" style="font:800 17px ui-monospace,Consolas,monospace;letter-spacing:.10em">
         <button type="button" class="btn primary" id="redeemOnceBtn">✓ Redeem Once</button>
       </div>
 
@@ -604,29 +646,33 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
     </details>
   </div>
 </div>
-<script src="/qrcode.js?v=27"></script><script src="/lib.js?v=27"></script><script src="/staff.js?v=27"></script>
+<script src="/qrcode.js?v=28"></script><script src="/lib.js?v=28"></script><script src="/staff.js?v=28"></script>
 </body></html>`;
 
 export const KADI_POSTER_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Printable A5 QR &amp; NFC Standee · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=27">
+<title>Print-Ready Vector A5 / A4 QR Poster · Kadi</title><meta name="robots" content="noindex">
+<link rel="stylesheet" href="/style.css?v=28">
 </head><body>
-<div class="noprint" style="text-align:center;padding:14px;display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap">
-  <button type="button" class="btn primary" id="modeJoin">Loyalty Club Standee</button>
-  <button type="button" class="btn" id="modeReview">Tap-to-Review Standee</button>
-  <input id="tableIn" aria-label="Optional table number" placeholder="Optional Table # (e.g. T4)" maxlength="24" style="width:205px">
-  <button type="button" class="btn brand" id="print">🖨️ Print A5 / Save PDF</button>
+<div class="noprint" style="text-align:center;padding:14px;display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);background:#FFFDF9">
+  <button type="button" class="btn primary small" id="modeJoin">Loyalty Club Standee</button>
+  <button type="button" class="btn small" id="modeReview">Tap-to-Review Standee</button>
+  <input id="tableIn" aria-label="Optional table number" placeholder="Optional Table # (e.g. T4)" maxlength="24" style="width:190px">
+  <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--ink)"><input type="checkbox" id="bleedToggle" style="width:auto"> 3mm Print-Shop Bleed &amp; Crop Marks</label>
+  <button type="button" class="btn brand small" id="dlA5Pdf">📄 Vector A5 PDF</button>
+  <button type="button" class="btn primary small" id="dlA4Pdf">📄 Vector A4 PDF</button>
+  <button type="button" class="btn small" id="dlWaPng">📱 WhatsApp Status PNG (1080×1920)</button>
+  <button type="button" class="btn small" id="print">🖨️ Browser Print</button>
 </div>
 <div id="poster"></div>
-<script src="/qrcode.js?v=27"></script><script src="/lib.js?v=27"></script><script src="/poster.js?v=27"></script>
+<script src="/qrcode.js?v=28"></script><script src="/lib.js?v=28"></script><script src="/poster.js?v=28"></script>
 </body></html>`;
 
-export const KADI_SW_JS = `const CACHE = "kadi-7star-v2.7-kes";
+export const KADI_SW_JS = `const CACHE = "kadi-7star-v2.8-totp-wizard";
 const SHELL = [
-  "/", "/dashboard", "/card", "/join", "/review", "/staff", "/poster", "/privacy", "/terms",
-  "/style.css", "/lib.js", "/qrcode.js", "/index.js", "/dashboard.js", "/cardpage.js", "/join.js", "/review.js", "/staff.js", "/poster.js",
+  "/", "/start", "/dashboard", "/card", "/join", "/review", "/staff", "/poster", "/privacy", "/terms",
+  "/style.css", "/lib.js", "/qrcode.js", "/index.js", "/start.js", "/dashboard.js", "/cardpage.js", "/join.js", "/review.js", "/staff.js", "/poster.js",
   "/icon.svg", "/manifest.webmanifest", "/staff-manifest.webmanifest"
 ];
 function shellFor(path) {

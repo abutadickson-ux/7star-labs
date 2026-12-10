@@ -19,6 +19,7 @@ import {
   KADI_REVIEW_JS,
   KADI_STAFF_JS,
 } from './frontendScripts.ts';
+import { KADI_START_HTML, KADI_START_JS } from './vectorPosterAndWizard.ts';
 import {
   handleKadiApiRequest,
   isKadiHttpError,
@@ -146,6 +147,7 @@ export function createKadiWorkerHandler(vendorOverride?: Partial<KadiVendorAsset
 
   const staticMap: Readonly<Record<string, { readonly body: string; readonly type: string; readonly cache: string }>> = {
     '/': { body: KADI_INDEX_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
+    '/start': { body: KADI_START_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
     '/dashboard': { body: KADI_DASHBOARD_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
     '/join': { body: KADI_JOIN_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
     '/card': { body: KADI_CARD_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
@@ -159,6 +161,7 @@ export function createKadiWorkerHandler(vendorOverride?: Partial<KadiVendorAsset
     '/lib.js': { body: KADI_LIB_JS, type: 'application/javascript; charset=utf-8', cache: 'no-cache' },
     '/qrcode.js': { body: vendor.qrcodeJs, type: 'application/javascript; charset=utf-8', cache: 'public, max-age=86400' },
     '/index.js': { body: KADI_INDEX_JS, type: 'application/javascript; charset=utf-8', cache: 'no-cache' },
+    '/start.js': { body: KADI_START_JS, type: 'application/javascript; charset=utf-8', cache: 'no-cache' },
     '/dashboard.js': { body: KADI_DASHBOARD_JS, type: 'application/javascript; charset=utf-8', cache: 'no-cache' },
     '/join.js': { body: KADI_JOIN_JS, type: 'application/javascript; charset=utf-8', cache: 'no-cache' },
     '/cardpage.js': { body: KADI_CARDPAGE_JS, type: 'application/javascript; charset=utf-8', cache: 'no-cache' },

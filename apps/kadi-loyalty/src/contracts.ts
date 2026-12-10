@@ -84,6 +84,12 @@ export const KadiPaymentRailEnum = z.enum([
 ]);
 export type KadiPaymentRail = z.infer<typeof KadiPaymentRailEnum>;
 
+export const KadiIndustryEnum = z.enum(['salon', 'cafe', 'lounge', 'carwash', 'retail']);
+export type KadiIndustry = z.infer<typeof KadiIndustryEnum>;
+
+export const KadiPlanTierEnum = z.enum(['trial_paylock', 'duka', 'biashara', 'enterprise']);
+export type KadiPlanTier = z.infer<typeof KadiPlanTierEnum>;
+
 export const KadiProgramUpsertSchema = z
   .object({
     name: z.string().trim().min(1, 'Business name is required').max(48),
@@ -93,6 +99,14 @@ export const KadiProgramUpsertSchema = z
     c2: HexColorSchema.default('#e275a0'),
     fg: HexColorSchema.default('#faf5ed'),
     kind: KadiCardKindEnum.default('stamp'),
+    industry: KadiIndustryEnum.default('cafe'),
+    logo_monogram: z
+      .string()
+      .trim()
+      .max(6)
+      .default('')
+      .transform((s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3)),
+    point_ttl_days: z.coerce.number().int().min(30).max(1095).default(365),
     currency: KenyanShillingCurrencySchema,
     stamp_goal: z.coerce.number().int().min(3).max(20).default(10),
     stamp_min_spend: z.coerce.number().int().min(0).max(1_000_000).default(500),
@@ -211,12 +225,41 @@ export const KadiStaffActSchema = z.object({
   checkoutId: z.string().trim().max(64).optional(),
   providerRef: z.string().trim().max(80).optional(),
   paidAmount: z.coerce.number().int().min(1).max(10_000_000).optional(),
+  totpCode: z.string().trim().max(64).optional(),
   clientId: z
     .string()
     .trim()
     .regex(/^[\w-]{8,48}$/)
     .optional(),
   force: z.coerce.boolean().optional(),
+});
+
+export const KadiOtpRequestSchema = z.object({
+  businessName: z.string().trim().min(1, 'Enter your business name').max(48),
+  phone: z
+    .string()
+    .trim()
+    .min(9, 'Enter a valid Kenyan mobile number (e.g. 0722 000 000)')
+    .max(20)
+    .refine((p) => normalizePhoneMatchKey(p).length === 9, {
+      message: 'Enter a valid 9+ digit mobile number (e.g. 0712 345 678)',
+    }),
+});
+
+export const KadiOtpVerifySchema = z.object({
+  businessName: z.string().trim().min(1, 'Enter your business name').max(48),
+  phone: z
+    .string()
+    .trim()
+    .min(9)
+    .max(20)
+    .refine((p) => normalizePhoneMatchKey(p).length === 9, {
+      message: 'Enter a valid mobile number',
+    }),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^[0-9]{4,6}$/, 'Enter the 4-digit verification code'),
 });
 
 /**

@@ -7,6 +7,8 @@ import {
   KadiGeofenceCheckSchema,
   KadiInitiateCheckoutSchema,
   KadiMerchantAuthSchema,
+  KadiOtpRequestSchema,
+  KadiOtpVerifySchema,
   KadiPasswordResetSchema,
   KadiProgramUpsertSchema,
   KadiPushSubscribeSchema,
@@ -19,7 +21,17 @@ import {
   KadiVerifyCheckoutWebhookSchema,
   normalizePhoneMatchKey,
   type KadiCardKind,
+  type KadiIndustry,
 } from './contracts.ts';
+import {
+  buildCompactKadiTotpQr,
+  currentTotpStep,
+  deriveWalletTotpSeedHex,
+  generateTotp8FromSeedHex,
+  parseSubmittedTotpPayload,
+  TOTP_TIME_STEP_SECONDS,
+  verifyRedemptionTotp,
+} from './totp120.ts';
 
 // ---------------------------------------------------------------------------
 // Minimal Cloudflare D1 Binding Interface (compatible with Workers D1 & Node SQLite test harness)
@@ -38,7 +50,10 @@ export interface KadiD1DatabaseLike {
 export interface KadiWorkerEnv {
   readonly DB: KadiD1DatabaseLike;
   readonly PBKDF2_ITERATIONS?: string | undefined;
+  readonly KADI_MASTER_KMS_KEY?: string | undefined;
   readonly PAYMENT_WEBHOOK_SECRET?: string | undefined;
+  readonly WHATSAPP_ACCESS_TOKEN?: string | undefined;
+  readonly WHATSAPP_PHONE_NUMBER_ID?: string | undefined;
   readonly GOOGLE_WALLET_ISSUER_EMAIL?: string | undefined;
   readonly GOOGLE_WALLET_PRIVATE_KEY_PEM?: string | undefined;
   readonly GOOGLE_WALLET_ISSUER_ID?: string | undefined;
@@ -261,6 +276,10 @@ interface ProgramRow {
   auto_stamp_enabled?: number;
   auto_stamp_cooldown_min?: number;
   require_phone_on_join?: number;
+  join_code?: string;
+  industry?: KadiIndustry;
+  logo_monogram?: string;
+  point_ttl_days?: number;
   members?: number;
 }
 
@@ -290,6 +309,9 @@ interface CustomerRow {
   active_table?: string;
   last_auto_stamp_at?: number;
   reward_nonce?: string;
+  qr_secret_version?: number;
+  last_redeemed_step?: number;
+  marketing_opt_out?: number;
 }
 
 const getIter = (env: KadiWorkerEnv): number =>
@@ -366,9 +388,250 @@ async function ownedProgram(env: KadiWorkerEnv, merchantId: number, programId: n
   return p;
 }
 
+async function allocateUniqueJoinCode(env: KadiWorkerEnv, businessName: string): Promise<string> {
+  let prefix = businessName
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+    .slice(0, 4);
+  if (/^(?:TRIB|SONN)/.test(prefix)) {
+    prefix = 'KADI';
+  }
+  while (prefix.length < 4) {
+    prefix += ALPHABET[crypto.getRandomValues(new Uint8Array(1))[0]! % 20]!;
+  }
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const suffix = randomCode(2);
+    const candidate = `${prefix}${suffix}`.slice(0, 6);
+    const hit = await env.DB.prepare('SELECT id FROM programs WHERE join_code=?')
+      .bind(candidate)
+      .first<{ id: number }>();
+    if (!hit) return candidate;
+  }
+  return randomCode(6);
+}
+
+async function ensureProgramJoinCode(env: KadiWorkerEnv, p: ProgramRow): Promise<ProgramRow> {
+  if (p.join_code && p.join_code.trim().length >= 5) return p;
+  const code = await allocateUniqueJoinCode(env, p.name);
+  await env.DB.prepare('UPDATE programs SET join_code=? WHERE id=?').bind(code, p.id).run();
+  return { ...p, join_code: code };
+}
+
+function getMasterTotpSecret(env: KadiWorkerEnv, p: ProgramRow): string {
+  const base = (env.KADI_MASTER_KMS_KEY || env.PAYMENT_WEBHOOK_SECRET || 'kadi-7star-kms-dev-seed').trim();
+  return `${base}:${p.staff_pin_salt}`;
+}
+
+function customerHasRedeemableValue(p: ProgramRow, c: CustomerRow): boolean {
+  if (c.rewards_available > 0) return true;
+  if ((c.prepaid_balance ?? 0) > 0) return true;
+  if ((c.pass_remaining ?? 0) > 0) return true;
+  if ((p.kind === 'points' || p.kind === 'tier') && c.points >= p.point_goal) return true;
+  return false;
+}
+
+async function recordEarnedPointsBatch(
+  env: KadiWorkerEnv,
+  p: ProgramRow,
+  customerId: number,
+  pointsEarned: number,
+  providerRef: string,
+  now: number
+): Promise<void> {
+  if (pointsEarned < 1 || (p.kind !== 'points' && p.kind !== 'tier')) return;
+  const ttlDays = Math.max(30, p.point_ttl_days ?? 365);
+  const expiresAt = now + ttlDays * DAY_SEC;
+  await env.DB.prepare(
+    `INSERT INTO loyalty_point_batches(program_id,customer_id,provider_ref,points_earned,points_remaining,status,earned_at,expires_at)
+     VALUES(?,?,?,?,?,'ACTIVE',?,?)`
+  )
+    .bind(p.id, customerId, providerRef.slice(0, 64), pointsEarned, pointsEarned, now, expiresAt)
+    .run();
+}
+
+async function consumePointsFifo(
+  env: KadiWorkerEnv,
+  p: ProgramRow,
+  c: CustomerRow,
+  pointsToBurn: number,
+  transactionId: number,
+  now: number
+): Promise<void> {
+  if (pointsToBurn < 1) return;
+  const activeSum = await env.DB.prepare(
+    "SELECT COALESCE(SUM(points_remaining),0) AS rem FROM loyalty_point_batches WHERE program_id=? AND customer_id=? AND status='ACTIVE' AND expires_at>?"
+  )
+    .bind(p.id, c.id, now)
+    .first<{ rem: number }>();
+  const currentRem = Number(activeSum?.rem ?? 0);
+  if (currentRem < pointsToBurn) {
+    const gap = pointsToBurn - currentRem;
+    const ttlDays = Math.max(30, p.point_ttl_days ?? 365);
+    await env.DB.prepare(
+      `INSERT INTO loyalty_point_batches(program_id,customer_id,provider_ref,points_earned,points_remaining,status,earned_at,expires_at)
+       VALUES(?,?,'LEGACY_BACKFILL',?,?,'ACTIVE',?,?)`
+    )
+      .bind(p.id, c.id, gap, gap, now, now + ttlDays * DAY_SEC)
+      .run();
+  }
+
+  const { results: batches } = await env.DB.prepare(
+    `SELECT id, points_remaining FROM loyalty_point_batches
+     WHERE program_id=? AND customer_id=? AND status='ACTIVE' AND points_remaining>0 AND expires_at>?
+     ORDER BY expires_at ASC, earned_at ASC, id ASC`
+  )
+    .bind(p.id, c.id, now)
+    .all<{ id: number; points_remaining: number }>();
+
+  let left = pointsToBurn;
+  for (const b of batches) {
+    if (left <= 0) break;
+    const deduct = Math.min(b.points_remaining, left);
+    const nextRem = b.points_remaining - deduct;
+    await env.DB.prepare(
+      "UPDATE loyalty_point_batches SET points_remaining=?, status=CASE WHEN ?=0 THEN 'DEPLETED' ELSE 'ACTIVE' END WHERE id=?"
+    )
+      .bind(nextRem, nextRem, b.id)
+      .run();
+    await env.DB.prepare(
+      'INSERT INTO point_batch_consumptions(transaction_id,batch_id,points_deducted,created_at) VALUES(?,?,?,?)'
+    )
+      .bind(transactionId, b.id, deduct, now)
+      .run();
+    left -= deduct;
+  }
+}
+
+async function restoreFifoBatchesOnUndo(
+  env: KadiWorkerEnv,
+  transactionId: number,
+  clientId?: string | null
+): Promise<void> {
+  const { results } = await env.DB.prepare(
+    'SELECT batch_id, points_deducted FROM point_batch_consumptions WHERE transaction_id=?'
+  )
+    .bind(transactionId)
+    .all<{ batch_id: number; points_deducted: number }>();
+  for (const r of results) {
+    await env.DB.prepare(
+      "UPDATE loyalty_point_batches SET points_remaining=points_remaining+?, status='ACTIVE' WHERE id=?"
+    )
+      .bind(r.points_deducted, r.batch_id)
+      .run();
+  }
+  await env.DB.prepare('DELETE FROM point_batch_consumptions WHERE transaction_id=?')
+    .bind(transactionId)
+    .run();
+
+  // Also retire any points batch created by this undone earn transaction
+  await env.DB.prepare('DELETE FROM loyalty_point_batches WHERE provider_ref=?')
+    .bind(`TILL_${transactionId}`)
+    .run();
+  if (clientId && clientId.startsWith('autostamp_')) {
+    const chkId = clientId.slice('autostamp_'.length);
+    const chk = await env.DB.prepare('SELECT provider_ref FROM payment_checkouts WHERE id=?')
+      .bind(chkId)
+      .first<{ provider_ref: string | null }>();
+    if (chk?.provider_ref) {
+      await env.DB.prepare('DELETE FROM loyalty_point_batches WHERE provider_ref=?')
+        .bind(chk.provider_ref)
+        .run();
+    }
+  }
+}
+
+async function verifyAndLockCustomerTotp(
+  env: KadiWorkerEnv,
+  p: ProgramRow,
+  c: CustomerRow,
+  rawSubmittedTotp: string,
+  nowUnixSec = nowSec()
+): Promise<number> {
+  const parsed = parseSubmittedTotpPayload(rawSubmittedTotp);
+  const digits =
+    parsed.kind === 'kadi1_qr' || parsed.kind === 'code_and_totp' || parsed.kind === 'totp_only'
+      ? parsed.totp8
+      : rawSubmittedTotp.replace(/[\s-]/g, '');
+
+  if (
+    (parsed.kind === 'kadi1_qr' || parsed.kind === 'code_and_totp') &&
+    parsed.memberCode !== c.code.toUpperCase()
+  ) {
+    throw new KadiHttpError(400, 'Pass code belongs to a different member card');
+  }
+
+  const check = await verifyRedemptionTotp({
+    masterSecret: getMasterTotpSecret(env, p),
+    programId: p.id,
+    customerId: c.id,
+    customerCode: c.code,
+    secretVersion: Math.max(1, c.qr_secret_version ?? 1),
+    submittedTotp: digits,
+    lastRedeemedStep: c.last_redeemed_step ?? 0,
+    nowUnixSec,
+  });
+
+  if (!check.valid || check.matchedStep === undefined) {
+    if (check.reason === 'REPLAY_BLOCKED') {
+      throw new KadiHttpError(
+        409,
+        '⛔ QR_REPLAY_DETECTED — This 2-minute rotating pass was already scanned once. Wait for the next 2-minute rotation.'
+      );
+    }
+    if (check.reason === 'MALFORMED_CODE') {
+      throw new KadiHttpError(400, 'Enter the live 8-digit 2-minute rotating pass code from the customer card');
+    }
+    throw new KadiHttpError(
+      401,
+      '⛔ EXPIRED_SCREENSHOT_OR_INVALID — Screenshot or expired 2-minute pass rejected. Ask guest to show their live rotating pass.'
+    );
+  }
+
+  const upd = await env.DB.prepare(
+    'UPDATE customers SET last_redeemed_step=? WHERE id=? AND COALESCE(last_redeemed_step,0) < ?'
+  )
+    .bind(check.matchedStep, c.id, check.matchedStep)
+    .run();
+  if (upd.meta.changes < 1) {
+    throw new KadiHttpError(409, '⛔ QR_REPLAY_DETECTED — Concurrent double-scan blocked.');
+  }
+  return check.matchedStep;
+}
+
+async function assertMerchantTrialActiveForExportsAndCampaigns(
+  env: KadiWorkerEnv,
+  merchantId: number
+): Promise<void> {
+  const m = await env.DB.prepare('SELECT plan_tier, trial_ends_at FROM merchants WHERE id=?')
+    .bind(merchantId)
+    .first<{ plan_tier?: string; trial_ends_at?: number }>();
+  if (!m) return;
+  const tier = m.plan_tier ?? 'trial_paylock';
+  const ends = m.trial_ends_at ?? 0;
+  if (tier === 'trial_paylock' && ends > 0 && nowSec() > ends) {
+    throw new KadiHttpError(
+      402,
+      'Your 14-day Free Trial has ended — activate Duka (KSh 1,500/mo), Biashara (KSh 4,500/mo), or Enterprise (KSh 9,500/mo) via M-Pesa in the KSh Plan tab to unlock campaigns & CSV exports. Customer stamp earning remains active.'
+    );
+  }
+}
+
 export function serializePublicProgram(p: ProgramRow) {
+  const monogram =
+    (p.logo_monogram && p.logo_monogram.trim()) ||
+    p.name
+      .split(/\s+/)
+      .map((w) => w.replace(/[^A-Za-z0-9]/g, '')[0] ?? '')
+      .join('')
+      .toUpperCase()
+      .slice(0, 2) ||
+    'K';
   return {
     slug: p.slug,
+    join_code: p.join_code ?? '',
+    industry: p.industry ?? 'cafe',
+    logo_monogram: monogram,
+    point_ttl_days: p.point_ttl_days ?? 365,
     name: p.name,
     tagline: p.tagline,
     c1: p.c1,
@@ -408,10 +671,18 @@ export function serializePublicProgram(p: ProgramRow) {
 
 export function serializePublicCustomer(
   c: CustomerRow,
-  rewardTokens?: { singleUseQr: string | null; singleUseClaimCode: string | null }
+  rewardTokens?: {
+    singleUseQr: string | null;
+    singleUseClaimCode: string | null;
+    totpDisplayCode?: string | null;
+    totpSeedHex?: string | null;
+    totpStepSeconds?: number;
+    qrSecretVersion?: number;
+    hasRedeemableValue?: boolean;
+  }
 ) {
   const activeMembership = (c.membership_until ?? 0) > nowSec();
-  return {
+  const base: Record<string, unknown> = {
     name: c.name,
     code: c.code,
     stamps: c.stamps,
@@ -427,7 +698,15 @@ export function serializePublicCustomer(
     active_table: c.active_table ?? '',
     single_use_qr: rewardTokens?.singleUseQr ?? null,
     single_use_claim_code: rewardTokens?.singleUseClaimCode ?? null,
+    totp_display_code: rewardTokens?.totpDisplayCode ?? null,
+    totp_step_seconds: rewardTokens?.totpStepSeconds ?? TOTP_TIME_STEP_SECONDS,
+    qr_secret_version: rewardTokens?.qrSecretVersion ?? (c.qr_secret_version ?? 1),
+    has_redeemable_value: rewardTokens?.hasRedeemableValue ?? false,
   };
+  if (rewardTokens?.totpSeedHex) {
+    base.totp_seed_hex = rewardTokens.totpSeedHex;
+  }
+  return base;
 }
 
 async function deriveSingleUseRewardSecrets(
@@ -453,21 +732,56 @@ async function deriveSingleUseRewardSecrets(
 async function serializeCustomerWithSingleUseReward(
   env: KadiWorkerEnv,
   p: ProgramRow,
-  c: CustomerRow
+  c: CustomerRow,
+  opts?: { readonly includePrivatePassSeed?: boolean }
 ) {
-  if (c.rewards_available < 1) {
-    return serializePublicCustomer(c, { singleUseQr: null, singleUseClaimCode: null });
+  const secretVersion = Math.max(1, c.qr_secret_version ?? 1);
+  const seedHex = await deriveWalletTotpSeedHex({
+    masterSecret: getMasterTotpSecret(env, p),
+    programId: p.id,
+    customerId: c.id,
+    customerCode: c.code,
+    secretVersion,
+  });
+
+  const hasRedeemable = customerHasRedeemableValue(p, c);
+  if (!hasRedeemable) {
+    return serializePublicCustomer(c, {
+      singleUseQr: null,
+      singleUseClaimCode: null,
+      totpDisplayCode: null,
+      totpSeedHex: opts?.includePrivatePassSeed ? seedHex : null,
+      totpStepSeconds: TOTP_TIME_STEP_SECONDS,
+      qrSecretVersion: secretVersion,
+      hasRedeemableValue: false,
+    });
   }
-  let nonce = (c.reward_nonce ?? '').trim();
-  if (nonce.length < 10) {
-    nonce = randomCode(14);
-    await env.DB.prepare('UPDATE customers SET reward_nonce=? WHERE id=?').bind(nonce, c.id).run();
-    c = { ...c, reward_nonce: nonce };
+
+  const step = currentTotpStep(nowSec());
+  const totp8 = await generateTotp8FromSeedHex(seedHex, step);
+  const compactTotpQr = buildCompactKadiTotpQr(c.code, totp8);
+  const formattedTotp = `${totp8.slice(0, 4)}-${totp8.slice(4)}`;
+
+  let claim6Formatted: string | null = null;
+  if (c.rewards_available > 0) {
+    let nonce = (c.reward_nonce ?? '').trim();
+    if (nonce.length < 10) {
+      nonce = randomCode(14);
+      await env.DB.prepare('UPDATE customers SET reward_nonce=? WHERE id=?').bind(nonce, c.id).run();
+      c = { ...c, reward_nonce: nonce };
+    }
+    const derived = await deriveSingleUseRewardSecrets(p, c, nonce);
+    claim6Formatted = `${derived.claim6.slice(0, 3)}-${derived.claim6.slice(3)}`;
   }
-  const derived = await deriveSingleUseRewardSecrets(p, c, nonce);
+
   return serializePublicCustomer(c, {
-    singleUseQr: derived.qrPayload,
-    singleUseClaimCode: `${derived.claim6.slice(0, 3)}-${derived.claim6.slice(3)}`,
+    singleUseQr: compactTotpQr,
+    singleUseClaimCode: claim6Formatted,
+    totpDisplayCode: formattedTotp,
+    totpSeedHex: opts?.includePrivatePassSeed ? seedHex : null,
+    totpStepSeconds: TOTP_TIME_STEP_SECONDS,
+    qrSecretVersion: secretVersion,
+    hasRedeemableValue: true,
   });
 }
 
@@ -671,7 +985,7 @@ async function settleVerifiedCheckout(
       )
       .run();
 
-    await env.DB.prepare(
+    const txRes = await env.DB.prepare(
       `INSERT INTO transactions(program_id,customer_id,type,amount,prev_stamps,prev_points,prev_lifetime,prev_rewards,prev_redeemed,prev_visits,prev_last_visit,prev_prepaid,prev_pass,prev_membership_until,created_at,client_id)
        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     )
@@ -694,6 +1008,14 @@ async function settleVerifiedCheckout(
         `autostamp_${row.id}`
       )
       .run();
+
+    if (earn.earned > 0 && (prog.kind === 'points' || prog.kind === 'tier')) {
+      await recordEarnedPointsBatch(env, prog, cust.id, earn.earned, params.providerRef, t);
+      if (prog.kind === 'points' && earn.rew > cust.rewards_available) {
+        const converted = (earn.rew - cust.rewards_available) * prog.point_goal;
+        await consumePointsFifo(env, prog, cust, converted, txRes.meta.last_row_id, t);
+      }
+    }
 
     const updatedCust = await env.DB.prepare('SELECT * FROM customers WHERE id=?')
       .bind(cust.id)
@@ -1141,22 +1463,151 @@ export async function handleKadiApiRequest(
     }
   }
 
-  // ---------------- Merchant Auth ----------------
+  // ---------------- Merchant Auth (Email+Password + Safaricom Phone OTP) ----------------
+  if (path === '/api/auth/otp/request' && method === 'POST') {
+    await throttle(env, `otp_req:${clientIp(req)}`, 8, 900);
+    const input = parseZod(KadiOtpRequestSchema, await readBoundedJson(req));
+    const phoneKey = normalizePhoneMatchKey(input.phone);
+    const phoneE164 = `+254${phoneKey}`;
+    const otpDigits = String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0]! % 9000));
+    const salt = newSalt();
+    const t = nowSec();
+
+    await env.DB.prepare(
+      `INSERT INTO merchant_otps(phone_norm,phone_e164,otp_hash,otp_salt,expires_at,attempts,created_at)
+       VALUES(?,?,?,?,?,0,?)
+       ON CONFLICT(phone_norm) DO UPDATE SET
+         phone_e164=excluded.phone_e164,
+         otp_hash=excluded.otp_hash,
+         otp_salt=excluded.otp_salt,
+         expires_at=excluded.expires_at,
+         attempts=0,
+         created_at=excluded.created_at`
+    )
+      .bind(phoneKey, phoneE164, await pbkdf2Hex(otpDigits, salt, iter), salt, t + 300, t)
+      .run();
+
+    let dispatchedLive = false;
+    if (env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID) {
+      try {
+        const waRes = await fetch(
+          `https://graph.facebook.com/v21.0/${encodeURIComponent(env.WHATSAPP_PHONE_NUMBER_ID)}/messages`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              messaging_product: 'whatsapp',
+              to: `254${phoneKey}`,
+              type: 'text',
+              text: { body: `Kadi Verification Code: ${otpDigits} (expires in 5 minutes).` },
+            }),
+          }
+        );
+        dispatchedLive = waRes.ok;
+      } catch {
+        dispatchedLive = false;
+      }
+    }
+
+    return jsonResp({
+      ok: true,
+      phoneE164,
+      expiresInSeconds: 300,
+      deliveryChannel: dispatchedLive ? 'whatsapp' : 'instant_trial_code',
+      instantTrialOtp: dispatchedLive ? undefined : otpDigits,
+    });
+  }
+
+  if (path === '/api/auth/otp/verify' && method === 'POST') {
+    await throttle(env, `otp_ver:${clientIp(req)}`, 10, 900);
+    const input = parseZod(KadiOtpVerifySchema, await readBoundedJson(req));
+    const phoneKey = normalizePhoneMatchKey(input.phone);
+    const phoneE164 = `+254${phoneKey}`;
+    const t = nowSec();
+
+    const row = await env.DB.prepare('SELECT * FROM merchant_otps WHERE phone_norm=?')
+      .bind(phoneKey)
+      .first<{ otp_hash: string; otp_salt: string; expires_at: number; attempts: number }>();
+
+    if (!row || row.expires_at < t || row.attempts >= 5) {
+      throw new KadiHttpError(401, 'Verification code expired — tap Send Code to get a fresh 4-digit code');
+    }
+
+    const candidateHash = await pbkdf2Hex(input.otp, row.otp_salt, iter);
+    if (!safeEqual(candidateHash, row.otp_hash)) {
+      await env.DB.prepare('UPDATE merchant_otps SET attempts=attempts+1 WHERE phone_norm=?')
+        .bind(phoneKey)
+        .run();
+      throw new KadiHttpError(401, 'Incorrect 4-digit verification code');
+    }
+
+    await env.DB.prepare('DELETE FROM merchant_otps WHERE phone_norm=?').bind(phoneKey).run();
+
+    let existing = await env.DB.prepare('SELECT id, email FROM merchants WHERE phone=? OR email=?')
+      .bind(phoneE164, `${phoneKey}@phone.kadi.7starlabs.com`)
+      .first<{ id: number; email: string }>();
+
+    let recoveryKey: string | undefined;
+    if (!existing) {
+      const salt = newSalt();
+      const autoPass = randomToken(18);
+      recoveryKey = newRecoveryKey();
+      const synthEmail = `${phoneKey}@phone.kadi.7starlabs.com`;
+      const ins = await env.DB.prepare(
+        `INSERT INTO merchants(email,pass_hash,pass_salt,created_at,recovery_hash,phone,plan_tier,trial_ends_at,msg_quota_limit,msg_quota_used,quota_cycle_ym)
+         VALUES(?,?,?,?,?,?,'trial_paylock',?,50,0,?)`
+      )
+        .bind(
+          synthEmail,
+          await pbkdf2Hex(autoPass, salt, iter),
+          salt,
+          t,
+          await sha256Hex(normRecoveryKey(recoveryKey)),
+          phoneE164,
+          t + 14 * DAY_SEC,
+          new Date().toISOString().slice(0, 7)
+        )
+        .run();
+      existing = { id: ins.meta.last_row_id, email: synthEmail };
+    }
+
+    const token = await createSession(env, 'merchant', existing.id, 30);
+    return jsonResp(
+      {
+        ok: true,
+        merchantId: existing.id,
+        phoneE164,
+        planTier: 'trial_paylock',
+        trialDays: 14,
+        recoveryKey,
+      },
+      200,
+      { 'set-cookie': makeCookie('kadi_m', token, 30 * DAY_SEC) }
+    );
+  }
+
   if (path === '/api/auth/signup' && method === 'POST') {
     await throttle(env, `signup:${clientIp(req)}`, 10, 3600);
     const input = parseZod(KadiMerchantAuthSchema, await readBoundedJson(req));
     const salt = newSalt();
     const recoveryKey = newRecoveryKey();
+    const t = nowSec();
     try {
       const r = await env.DB.prepare(
-        'INSERT INTO merchants(email,pass_hash,pass_salt,created_at,recovery_hash) VALUES(?,?,?,?,?)'
+        `INSERT INTO merchants(email,pass_hash,pass_salt,created_at,recovery_hash,plan_tier,trial_ends_at,msg_quota_limit,msg_quota_used,quota_cycle_ym)
+         VALUES(?,?,?,?,?,'trial_paylock',?,50,0,?)`
       )
         .bind(
           input.email,
           await pbkdf2Hex(input.password, salt, iter),
           salt,
-          nowSec(),
-          await sha256Hex(normRecoveryKey(recoveryKey))
+          t,
+          await sha256Hex(normRecoveryKey(recoveryKey)),
+          t + 14 * DAY_SEC,
+          new Date().toISOString().slice(0, 7)
         )
         .run();
       const token = await createSession(env, 'merchant', r.meta.last_row_id, 30);
@@ -1266,10 +1717,33 @@ export async function handleKadiApiRequest(
 
   if (path === '/api/me' && method === 'GET') {
     const id = await requireMerchant(env, req);
-    const m = await env.DB.prepare('SELECT email FROM merchants WHERE id=?')
+    const m = await env.DB.prepare(
+      'SELECT email, phone, plan_tier, trial_ends_at, msg_quota_limit, msg_quota_used, created_at FROM merchants WHERE id=?'
+    )
       .bind(id)
-      .first<{ email: string }>();
-    return jsonResp({ email: m?.email ?? '' });
+      .first<{
+        email: string;
+        phone?: string;
+        plan_tier?: string;
+        trial_ends_at?: number;
+        msg_quota_limit?: number;
+        msg_quota_used?: number;
+        created_at: number;
+      }>();
+    const t = nowSec();
+    const planTier = m?.plan_tier || 'trial_paylock';
+    const trialEnds = m?.trial_ends_at && m.trial_ends_at > 0 ? m.trial_ends_at : (m?.created_at ?? t) + 14 * DAY_SEC;
+    const trialDaysLeft = planTier === 'trial_paylock' ? Math.max(0, Math.ceil((trialEnds - t) / DAY_SEC)) : null;
+    return jsonResp({
+      email: m?.email ?? '',
+      phone: m?.phone ?? '',
+      planTier,
+      trialEndsAt: trialEnds,
+      trialDaysLeft,
+      trialExpired: planTier === 'trial_paylock' && t > trialEnds,
+      msgQuotaLimit: m?.msg_quota_limit ?? 50,
+      msgQuotaUsed: m?.msg_quota_used ?? 0,
+    });
   }
 
   // ---------------- Merchant Programmes (All 7 Formats + Geofence + Reviews + Automations) ----------------
@@ -1281,8 +1755,12 @@ export async function handleKadiApiRequest(
     )
       .bind(mid)
       .all<ProgramRow>();
+    const withCodes: ProgramRow[] = [];
+    for (const p of results) {
+      withCodes.push(await ensureProgramJoinCode(env, p));
+    }
     return jsonResp({
-      programs: results.map((p) => ({
+      programs: withCodes.map((p) => ({
         id: p.id,
         members: p.members ?? 0,
         ...serializePublicProgram(p),
@@ -1310,21 +1788,27 @@ export async function handleKadiApiRequest(
         .replace(/^-|-$/g, '')
         .slice(0, 30) || 'shop';
     const slug = `${base}-${randomCode(4).toLowerCase()}`;
+    const joinCode = await allocateUniqueJoinCode(env, f.name);
     const salt = newSalt();
     const r = await env.DB.prepare(
       `INSERT INTO programs(
-        merchant_id,slug,name,tagline,c1,c2,fg,kind,currency,stamp_goal,stamp_min_spend,spend_per_point,
+        merchant_id,slug,join_code,industry,logo_monogram,point_ttl_days,
+        name,tagline,c1,c2,fg,kind,currency,stamp_goal,stamp_min_spend,spend_per_point,
         point_goal,silver_at,gold_at,reward,welcome_stamps,staff_pin_hash,staff_pin_salt,created_at,
         prepaid_topup_price,prepaid_bonus_pct,membership_price,membership_days,pass_visits,pass_price,
         google_review_url,tripadvisor_url,review_bonus_points,latitude,longitude,geofence_radius_m,geofence_message,
         auto_birthday_enabled,birthday_message,auto_winback_enabled,winback_days,winback_message,
         stripe_checkout_url,paypal_checkout_url,mpesa_till,
         auto_stamp_enabled,auto_stamp_cooldown_min,require_phone_on_join
-      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     )
       .bind(
         mid,
         slug,
+        joinCode,
+        f.industry,
+        f.logo_monogram,
+        f.point_ttl_days,
         f.name,
         f.tagline,
         f.c1,
@@ -1369,13 +1853,13 @@ export async function handleKadiApiRequest(
         f.require_phone_on_join ? 1 : 0
       )
       .run();
-    return jsonResp({ id: r.meta.last_row_id, slug });
+    return jsonResp({ id: r.meta.last_row_id, slug, join_code: joinCode, joinCode });
   }
 
   let match = path.match(/^\/api\/programs\/(\d+)$/);
   if (match && method === 'PUT') {
     const mid = await requireMerchant(env, req);
-    const p = await ownedProgram(env, mid, Number(match[1]));
+    const p = await ensureProgramJoinCode(env, await ownedProgram(env, mid, Number(match[1])));
     const f = parseZod(KadiProgramUpsertSchema, await readBoundedJson(req));
     let pinHash = p.staff_pin_hash;
     let pinSalt = p.staff_pin_salt;
@@ -1385,6 +1869,7 @@ export async function handleKadiApiRequest(
     }
     await env.DB.prepare(
       `UPDATE programs SET
+        industry=?,logo_monogram=?,point_ttl_days=?,
         name=?,tagline=?,c1=?,c2=?,fg=?,kind=?,currency=?,stamp_goal=?,stamp_min_spend=?,spend_per_point=?,
         point_goal=?,silver_at=?,gold_at=?,reward=?,welcome_stamps=?,staff_pin_hash=?,staff_pin_salt=?,
         prepaid_topup_price=?,prepaid_bonus_pct=?,membership_price=?,membership_days=?,pass_visits=?,pass_price=?,
@@ -1395,6 +1880,9 @@ export async function handleKadiApiRequest(
        WHERE id=?`
     )
       .bind(
+        f.industry,
+        f.logo_monogram,
+        f.point_ttl_days,
         f.name,
         f.tagline,
         f.c1,
@@ -1442,7 +1930,7 @@ export async function handleKadiApiRequest(
     if (f.staffPin) {
       await env.DB.prepare("DELETE FROM sessions WHERE kind='staff' AND ref_id=?").bind(p.id).run();
     }
-    return jsonResp({ ok: true });
+    return jsonResp({ ok: true, join_code: p.join_code });
   }
 
   match = path.match(/^\/api\/programs\/(\d+)\/customers\/(\d+)$/);
@@ -1450,6 +1938,12 @@ export async function handleKadiApiRequest(
     const mid = await requireMerchant(env, req);
     const p = await ownedProgram(env, mid, Number(match[1]));
     const cid = Number(match[2]);
+    await env.DB.prepare(
+      'DELETE FROM point_batch_consumptions WHERE batch_id IN (SELECT id FROM loyalty_point_batches WHERE customer_id=? AND program_id=?)'
+    )
+      .bind(cid, p.id)
+      .run();
+    await env.DB.prepare('DELETE FROM loyalty_point_batches WHERE customer_id=? AND program_id=?').bind(cid, p.id).run();
     await env.DB.prepare('DELETE FROM used_reward_nonces WHERE customer_id=? AND program_id=?').bind(cid, p.id).run();
     await env.DB.prepare('DELETE FROM push_subscriptions WHERE customer_id=? AND program_id=?').bind(cid, p.id).run();
     await env.DB.prepare('DELETE FROM payment_checkouts WHERE customer_id=? AND program_id=?').bind(cid, p.id).run();
@@ -1506,7 +2000,8 @@ export async function handleKadiApiRequest(
       return jsonResp({ checkouts: results });
     }
 
-    // CSV export with formula-injection neutralization
+    // CSV export with formula-injection neutralization & trial_paylock check
+    await assertMerchantTrialActiveForExportsAndCampaigns(env, mid);
     const { results } = await env.DB.prepare('SELECT * FROM customers WHERE program_id=? ORDER BY id')
       .bind(p.id)
       .all<CustomerRow>();
@@ -1571,6 +2066,7 @@ export async function handleKadiApiRequest(
   match = path.match(/^\/api\/programs\/(\d+)\/push-broadcast$/);
   if (match && method === 'POST') {
     const mid = await requireMerchant(env, req);
+    await assertMerchantTrialActiveForExportsAndCampaigns(env, mid);
     const p = await ownedProgram(env, mid, Number(match[1]));
     const input = parseZod(KadiSendPushCampaignSchema, await readBoundedJson(req));
 
@@ -1625,13 +2121,36 @@ export async function handleKadiApiRequest(
     return jsonResp({ ok: true, ...res });
   }
 
-  // ---------------- Public: Programme, Join, Card, Wallet, Geofence, Checkouts & Tap-to-Review ----------------
+  // ---------------- Public: Programme, 6-Char Join Code, Join, Card, Wallet, Geofence, Checkouts & Tap-to-Review ----------------
+  match = path.match(/^\/api\/public\/by-code\/([A-Za-z0-9_-]{3,40})$/);
+  if (match && method === 'GET') {
+    const rawCode = match[1]!.trim();
+    const upper = rawCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    let p = await env.DB.prepare('SELECT * FROM programs WHERE join_code=?')
+      .bind(upper)
+      .first<ProgramRow>();
+    if (!p) {
+      p = await env.DB.prepare('SELECT * FROM programs WHERE slug=?')
+        .bind(rawCode.toLowerCase())
+        .first<ProgramRow>();
+    }
+    if (!p) throw new KadiHttpError(404, 'Venue code not found — check the 6-character code on the counter poster');
+    const ensured = await ensureProgramJoinCode(env, p);
+    return jsonResp({
+      ok: true,
+      slug: ensured.slug,
+      joinCode: ensured.join_code,
+      name: ensured.name,
+    });
+  }
+
   match = path.match(/^\/api\/public\/([a-z0-9-]+)$/);
   if (match && method === 'GET') {
-    const p = await env.DB.prepare('SELECT * FROM programs WHERE slug=?')
+    const rawProg = await env.DB.prepare('SELECT * FROM programs WHERE slug=?')
       .bind(match[1])
       .first<ProgramRow>();
-    if (!p) throw new KadiHttpError(404, 'Not found');
+    if (!rawProg) throw new KadiHttpError(404, 'Not found');
+    const p = await ensureProgramJoinCode(env, rawProg);
     const revSummary = await env.DB.prepare(
       "SELECT ROUND(AVG(rating),1) AS avg_r, COUNT(*) AS cnt FROM reviews WHERE program_id=? AND rating >= 4"
     )
@@ -1808,10 +2327,12 @@ export async function handleKadiApiRequest(
         let nextPts = customer.points + bonusCfg;
         const nextLife = customer.lifetime_points + bonusCfg;
         let nextRew = customer.rewards_available;
+        let convertedPts = 0;
         if (p.kind === 'points') {
           while (nextPts >= p.point_goal) {
             nextPts -= p.point_goal;
             nextRew++;
+            convertedPts += p.point_goal;
           }
         }
         await env.DB.prepare(
@@ -1819,6 +2340,10 @@ export async function handleKadiApiRequest(
         )
           .bind(nextPts, nextLife, nextRew, t, customer.id)
           .run();
+        await recordEarnedPointsBatch(env, p, customer.id, bonusCfg, 'REVIEW_BONUS', t);
+        if (convertedPts > 0) {
+          await consumePointsFifo(env, p, customer, convertedPts, 0, t);
+        }
       }
     }
 
@@ -1853,12 +2378,42 @@ export async function handleKadiApiRequest(
     });
   }
 
+  match = path.match(/^\/api\/card\/([A-Za-z0-9_-]{10,40})\/rotate-key$/);
+  if (match && method === 'POST') {
+    await throttle(env, `rotkey:${clientIp(req)}`, 10, 900);
+    const c = await env.DB.prepare('SELECT * FROM customers WHERE token=?')
+      .bind(match[1])
+      .first<CustomerRow>();
+    if (!c) throw new KadiHttpError(404, 'Card not found');
+    const p = await env.DB.prepare('SELECT * FROM programs WHERE id=?')
+      .bind(c.program_id)
+      .first<ProgramRow>();
+    if (!p) throw new KadiHttpError(404, 'Programme not found');
+    const nextVer = Math.max(1, c.qr_secret_version ?? 1) + 1;
+    const nextNonce = c.rewards_available > 0 ? randomCode(14) : '';
+    await env.DB.prepare('UPDATE customers SET qr_secret_version=?, reward_nonce=? WHERE id=?')
+      .bind(nextVer, nextNonce, c.id)
+      .run();
+    const fresh = await env.DB.prepare('SELECT * FROM customers WHERE id=?').bind(c.id).first<CustomerRow>();
+    return jsonResp({
+      ok: true,
+      qrSecretVersion: nextVer,
+      customer: fresh ? await serializeCustomerWithSingleUseReward(env, p, fresh, { includePrivatePassSeed: true }) : null,
+    });
+  }
+
   match = path.match(/^\/api\/card\/([A-Za-z0-9_-]{10,40})\/delete$/);
   if (match && method === 'POST') {
     const c = await env.DB.prepare('SELECT id FROM customers WHERE token=?')
       .bind(match[1])
       .first<{ id: number }>();
     if (!c) throw new KadiHttpError(404, 'Card not found');
+    await env.DB.prepare(
+      'DELETE FROM point_batch_consumptions WHERE batch_id IN (SELECT id FROM loyalty_point_batches WHERE customer_id=?)'
+    )
+      .bind(c.id)
+      .run();
+    await env.DB.prepare('DELETE FROM loyalty_point_batches WHERE customer_id=?').bind(c.id).run();
     await env.DB.prepare('DELETE FROM used_reward_nonces WHERE customer_id=?').bind(c.id).run();
     await env.DB.prepare('DELETE FROM push_subscriptions WHERE customer_id=?').bind(c.id).run();
     await env.DB.prepare('DELETE FROM payment_checkouts WHERE customer_id=?').bind(c.id).run();
@@ -2131,9 +2686,11 @@ export async function handleKadiApiRequest(
       .bind(c.id)
       .all();
 
-    const cardCustomer = await serializeCustomerWithSingleUseReward(env, p, c);
+    const cardCustomer = await serializeCustomerWithSingleUseReward(env, p, c, {
+      includePrivatePassSeed: true,
+    });
     return jsonResp({
-      program: serializePublicProgram(p),
+      program: serializePublicProgram(await ensureProgramJoinCode(env, p)),
       customer: cardCustomer,
       tier: tierOf(p, c.lifetime_points),
       pendingCheckouts: pendingCheckouts.results,
@@ -2214,17 +2771,87 @@ export async function handleKadiApiRequest(
           singleScanVerified: true,
           rewardTitle: p.reward,
           message: 'Reward already recorded from offline sync',
-          customer: existingCust ? await serializeCustomerWithSingleUseReward(env, p, existingCust) : null,
+          customer: existingCust ? serializePublicCustomer(existingCust) : null,
         });
       }
     }
 
     const raw = input.tokenOrCode.trim();
+    const parsedTotp = parseSubmittedTotpPayload(raw);
     let matchedCustomer: CustomerRow | null = null;
     let verifiedNonce = '';
     let verifiedClaim6 = '';
+    let usedTotpStep: number | null = null;
 
-    if (/^KADI-RWD1:/i.test(raw)) {
+    if (
+      parsedTotp.kind === 'kadi1_qr' ||
+      parsedTotp.kind === 'code_and_totp' ||
+      parsedTotp.kind === 'totp_only'
+    ) {
+      if (parsedTotp.kind === 'totp_only') {
+        const { results: eligible } = await env.DB.prepare(
+          'SELECT * FROM customers WHERE program_id=? ORDER BY rewards_available DESC, last_redeemed_step DESC'
+        )
+          .bind(pid)
+          .all<CustomerRow>();
+        let replayHit = false;
+        let noRewardHit = false;
+        for (const cand of eligible) {
+          const chk = await verifyRedemptionTotp({
+            masterSecret: getMasterTotpSecret(env, p),
+            programId: p.id,
+            customerId: cand.id,
+            customerCode: cand.code,
+            secretVersion: Math.max(1, cand.qr_secret_version ?? 1),
+            submittedTotp: parsedTotp.totp8,
+            lastRedeemedStep: cand.last_redeemed_step ?? 0,
+            nowUnixSec: t,
+          });
+          if (chk.reason === 'REPLAY_BLOCKED') {
+            replayHit = true;
+            continue;
+          }
+          if (chk.valid && chk.matchedStep !== undefined) {
+            if (cand.rewards_available < 1) {
+              noRewardHit = true;
+              continue;
+            }
+            matchedCustomer = cand;
+            usedTotpStep = await verifyAndLockCustomerTotp(env, p, cand, parsedTotp.totp8, t);
+            break;
+          }
+        }
+        if (!matchedCustomer) {
+          if (replayHit) {
+            throw new KadiHttpError(
+              409,
+              '⛔ ALREADY SCANNED & REDEEMED (QR_REPLAY_DETECTED) — This 2-minute rotating pass code was already used once.'
+            );
+          }
+          if (noRewardHit) {
+            throw new KadiHttpError(409, 'No unlocked reward available on this card');
+          }
+          throw new KadiHttpError(
+            401,
+            '⛔ EXPIRED_SCREENSHOT_OR_INVALID — Screenshot or expired 2-minute pass code rejected.'
+          );
+        }
+      } else {
+        const cust = await env.DB.prepare('SELECT * FROM customers WHERE program_id=? AND code=?')
+          .bind(pid, parsedTotp.memberCode)
+          .first<CustomerRow>();
+        if (!cust) {
+          throw new KadiHttpError(404, 'Pass token belongs to another venue or unknown card');
+        }
+        if (cust.rewards_available < 1) {
+          throw new KadiHttpError(409, 'No unlocked reward available on this card');
+        }
+        usedTotpStep = await verifyAndLockCustomerTotp(env, p, cust, parsedTotp.totp8, t);
+        matchedCustomer = cust;
+      }
+      verifiedNonce = `TOTP120_STEP_${usedTotpStep}`;
+      verifiedClaim6 = `T${String(usedTotpStep).slice(-5)}`;
+    } else if (/^KADI-RWD1:/i.test(raw)) {
       const parts = raw.split(':');
       if (parts.length !== 4) {
         throw new KadiHttpError(400, 'Malformed Staff-Only reward token');
@@ -2398,7 +3025,7 @@ export async function handleKadiApiRequest(
       rewardTitle: p.reward,
       redeemedAt: t,
       message: `✓ Single-Use Reward Redeemed for ${fresh.name}: ${p.reward}`,
-      customer: await serializeCustomerWithSingleUseReward(env, p, fresh),
+      customer: serializePublicCustomer(fresh),
       tier: tierOf(p, fresh.lifetime_points),
     });
   }
@@ -2413,10 +3040,15 @@ export async function handleKadiApiRequest(
     )
       .bind(c.id)
       .all();
-    const cardCustomer = await serializeCustomerWithSingleUseReward(env, p, c);
     return jsonResp({
-      program: serializePublicProgram(p),
-      customer: cardCustomer,
+      program: serializePublicProgram(await ensureProgramJoinCode(env, p)),
+      customer: serializePublicCustomer(c, {
+        singleUseQr: null,
+        singleUseClaimCode: null,
+        totpDisplayCode: null,
+        totpSeedHex: null,
+        hasRedeemableValue: customerHasRedeemableValue(p, c),
+      }),
       tier: tierOf(p, c.lifetime_points),
       pendingCheckouts: pendingCheckouts.results,
     });
@@ -2496,21 +3128,34 @@ export async function handleKadiApiRequest(
       )
         .bind(n.stamps, n.points, n.life, n.rew, t, c.id)
         .run();
-      await env.DB.prepare(
+      const txIns = await env.DB.prepare(
         `INSERT INTO transactions(program_id,customer_id,type,amount,prev_stamps,prev_points,prev_lifetime,prev_rewards,prev_redeemed,prev_visits,prev_last_visit,prev_prepaid,prev_pass,prev_membership_until,created_at,client_id)
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
       )
         .bind(pid, c.id, input.action, amt, ...snap, t, input.clientId ?? null)
         .run();
+      if (n.earned > 0 && (p.kind === 'points' || p.kind === 'tier')) {
+        await recordEarnedPointsBatch(env, p, c.id, n.earned, `TILL_${txIns.meta.last_row_id}`, t);
+        if (p.kind === 'points' && n.rew > c.rewards_available) {
+          await consumePointsFifo(env, p, c, (n.rew - c.rewards_available) * p.point_goal, txIns.meta.last_row_id, t);
+        }
+      }
       msg = p.kind === 'stamp' ? `+${n.earned} stamp${n.earned > 1 ? 's' : ''}` : `+${n.earned} points`;
       if (n.rew > c.rewards_available) msg += ' – reward unlocked!';
     } else if (input.action === 'prepaid_spend') {
+      if (!input.totpCode) {
+        throw new KadiHttpError(
+          401,
+          'Enter the live 8-digit 2-minute rotating pass code from the customer card to deduct prepaid balance'
+        );
+      }
       const spend = input.amount ?? 0;
       const curBal = c.prepaid_balance ?? 0;
       if (spend < 1) throw new KadiHttpError(400, 'Enter spend amount');
       if (spend > curBal) {
         throw new KadiHttpError(400, `Insufficient prepaid balance (${p.currency}${curBal} available)`);
       }
+      await verifyAndLockCustomerTotp(env, p, c, input.totpCode, t);
       await env.DB.prepare(
         'UPDATE customers SET prepaid_balance=?, visits=visits+1, last_visit=? WHERE id=?'
       )
@@ -2524,8 +3169,15 @@ export async function handleKadiApiRequest(
         .run();
       msg = `Deducted ${p.currency}${spend} (${p.currency}${curBal - spend} remaining)`;
     } else if (input.action === 'punch_pass') {
+      if (!input.totpCode) {
+        throw new KadiHttpError(
+          401,
+          'Enter the live 8-digit 2-minute rotating pass code from the customer card to punch a visit'
+        );
+      }
       const rem = c.pass_remaining ?? 0;
       if (rem < 1) throw new KadiHttpError(400, 'No remaining visits on pass — top up required');
+      await verifyAndLockCustomerTotp(env, p, c, input.totpCode, t);
       await env.DB.prepare(
         'UPDATE customers SET pass_remaining=?, visits=visits+1, last_visit=? WHERE id=?'
       )
@@ -2553,7 +3205,14 @@ export async function handleKadiApiRequest(
         .run();
       msg = `Active VIP member checked in (${p.reward})`;
     } else if (input.action === 'redeem') {
+      if (!input.totpCode) {
+        throw new KadiHttpError(
+          401,
+          'Enter the live 8-digit 2-minute rotating pass code from the customer card to redeem reward'
+        );
+      }
       if (c.rewards_available < 1) throw new KadiHttpError(400, 'No reward available to redeem');
+      await verifyAndLockCustomerTotp(env, p, c, input.totpCode, t);
       const nextNonce = c.rewards_available - 1 > 0 ? randomCode(14) : '';
       await env.DB.prepare(
         'UPDATE customers SET rewards_available=rewards_available-1, rewards_redeemed=rewards_redeemed+1, reward_nonce=?, visits=CASE WHEN ?=\'coupon\' THEN visits+1 ELSE visits END, last_visit=CASE WHEN ?=\'coupon\' THEN ? ELSE last_visit END WHERE id=?'
@@ -2585,10 +3244,12 @@ export async function handleKadiApiRequest(
           prev_prepaid: number | null;
           prev_pass: number | null;
           prev_membership_until: number | null;
+          client_id?: string | null;
         }>();
       if (!last || t - last.created_at > 900) {
         throw new KadiHttpError(400, 'Nothing to undo (only actions from the last 15 minutes)');
       }
+      await restoreFifoBatchesOnUndo(env, last.id, last.client_id);
       await env.DB.prepare(
         `UPDATE customers SET stamps=?,points=?,lifetime_points=?,rewards_available=?,rewards_redeemed=?,visits=?,last_visit=?,prepaid_balance=?,pass_remaining=?,membership_until=?
          WHERE id=?`

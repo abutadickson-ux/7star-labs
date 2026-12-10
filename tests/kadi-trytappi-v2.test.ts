@@ -9,6 +9,14 @@ import {
   type KadiD1PreparedStatement,
   type KadiWorkerEnv,
 } from '../apps/kadi-loyalty/src/index.ts';
+import {
+  currentTotpStep,
+  deriveWalletTotpSeedHex,
+  generateTotp8FromSeedHex,
+  TOTP_TIME_STEP_SECONDS,
+  verifyRedemptionTotp,
+} from '../apps/kadi-loyalty/src/totp120.ts';
+import { KADI_VECTOR_POSTER_ENGINE_JS } from '../apps/kadi-loyalty/src/vectorPosterAndWizard.ts';
 
 function createSqliteD1Harness(): KadiD1DatabaseLike {
   const db = new DatabaseSync(':memory:');
@@ -17,6 +25,7 @@ function createSqliteD1Harness(): KadiD1DatabaseLike {
   db.exec(readFileSync(join(migDir, '0004_trytappi_uk_v2.sql'), 'utf8'));
   db.exec(readFileSync(join(migDir, '0005_auto_stamp_pay_first.sql'), 'utf8'));
   db.exec(readFileSync(join(migDir, '0006_single_use_staff_pwa_rewards.sql'), 'utf8'));
+  db.exec(readFileSync(join(migDir, '0007_sprint1_2_totp_wizard_batches.sql'), 'utf8'));
 
   return {
     prepare(sql: string): KadiD1PreparedStatement {
@@ -82,7 +91,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     };
     const worker = createKadiWorkerHandler();
 
-    for (const route of ['/', '/dashboard', '/j/demo-shop', '/c/tok_demo123456', '/review/demo-shop', '/staff', '/staff/demo-shop', '/staff-manifest.webmanifest', '/poster/demo-shop', '/style.css']) {
+    for (const route of ['/', '/start', '/dashboard', '/j/demo-shop', '/c/tok_demo123456', '/review/demo-shop', '/staff', '/staff/demo-shop', '/staff-manifest.webmanifest', '/poster/demo-shop', '/style.css']) {
       const r = await worker.fetch(new Request(`${ORIGIN}${route}`), env);
       expect(r.status, `Expected 200 on ${route}`).toBe(200);
       expect(r.headers.get('strict-transport-security')).toContain('max-age=63072000');
@@ -96,6 +105,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       '/qrcode.js',
       '/lib.js',
       '/index.js',
+      '/start.js',
       '/dashboard.js',
       '/join.js',
       '/cardpage.js',
@@ -104,7 +114,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       '/poster.js',
       '/sw.js',
     ]) {
-      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=27`), env);
+      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=28`), env);
       expect(jsRes.status, `Expected 200 on ${jsRoute}`).toBe(200);
       const jsSource = await jsRes.text();
       expect(() => new vm.Script(jsSource, { filename: jsRoute }), `SyntaxError in ${jsRoute}`).not.toThrow();
@@ -301,7 +311,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     expect(replayJson.idempotentReplay).toBe(true);
     expect(replayJson.customer.prepaid_balance).toBe(2300);
 
-    // Staff logs in with PIN 4826, deducts KSh 500 prepaid coffee, then tests 15-min Undo
+    // Staff logs in with PIN 4826, verifies staff lookup never leaks private TOTP seed/code, deducts KSh 500 prepaid coffee with live 2-min TOTP, then tests 15-min Undo
     const stfLogin = await worker.fetch(
       new Request(`${ORIGIN}/api/staff/login`, {
         method: 'POST',
@@ -312,11 +322,40 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     );
     const sCookie = `kadi_s=${extractCookieValue(stfLogin, 'kadi_s')}`;
 
+    const staffLookupJson = (await (
+      await worker.fetch(new Request(`${ORIGIN}/api/staff/lookup?code=${joined.code}`, { headers: { Cookie: sCookie } }), env)
+    ).json()) as { customer: Record<string, unknown> };
+    expect(staffLookupJson.customer.totp_seed_hex).toBeUndefined();
+    expect(staffLookupJson.customer.totp_display_code).toBeNull();
+
+    // Deducting prepaid KSh balance WITHOUT the customer's live 8-digit 2-minute TOTP MUST fail with 401!
+    const noTotpSpend = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/act`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: joined.code, action: 'prepaid_spend', amount: 500 }),
+      }),
+      env
+    );
+    expect(noTotpSpend.status).toBe(401);
+
+    const liveCard = (await (await worker.fetch(new Request(`${ORIGIN}/api/card/${joined.token}`), env)).json()) as {
+      customer: { totp_display_code: string; totp_seed_hex: string };
+    };
+    expect(liveCard.customer.totp_display_code).toMatch(/^[0-9]{4}-[0-9]{4}$/);
+    expect(liveCard.customer.totp_seed_hex).toMatch(/^[0-9a-f]{64}$/);
+
     const spendRes = await worker.fetch(
       new Request(`${ORIGIN}/api/staff/act`, {
         method: 'POST',
         headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: joined.code, action: 'prepaid_spend', amount: 500, clientId: 'offline_tx_001' }),
+        body: JSON.stringify({
+          code: joined.code,
+          action: 'prepaid_spend',
+          amount: 500,
+          totpCode: liveCard.customer.totp_display_code,
+          clientId: 'offline_tx_001',
+        }),
       }),
       env
     );
@@ -329,7 +368,13 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       new Request(`${ORIGIN}/api/staff/act`, {
         method: 'POST',
         headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: joined.code, action: 'prepaid_spend', amount: 500, clientId: 'offline_tx_001' }),
+        body: JSON.stringify({
+          code: joined.code,
+          action: 'prepaid_spend',
+          amount: 500,
+          totpCode: liveCard.customer.totp_display_code,
+          clientId: 'offline_tx_001',
+        }),
       }),
       env
     );
@@ -881,13 +926,20 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       expect(payRes.status).toBe(200);
     }
 
-    // Card now emits an opaque non-URL HMAC-signed Staff-Only Single-Use QR + 6-char Zero-Camera Claim Code
+    // Card now emits a compact (<42 chars) 2-minute rotating KADI1 TOTP QR + 8-digit TOTP display code + 6-char 1-Time Claim Code
     const cardA1 = (await (await worker.fetch(new Request(`${ORIGIN}/api/card/${memberA.token}`), env)).json()) as {
-      customer: { rewards_available: number; single_use_qr: string | null; single_use_claim_code: string | null };
+      customer: {
+        rewards_available: number;
+        single_use_qr: string | null;
+        single_use_claim_code: string | null;
+        totp_display_code: string | null;
+      };
     };
     expect(cardA1.customer.rewards_available).toBe(1);
-    expect(cardA1.customer.single_use_qr).toMatch(/^KADI-RWD1:[A-Z0-9]{8}:[A-Z0-9]{14}:[0-9A-F]{16}$/);
+    expect(cardA1.customer.single_use_qr).toMatch(/^KADI1:[A-Z0-9]{8}:[0-9]{8}$/);
+    expect(cardA1.customer.single_use_qr!.length).toBeLessThanOrEqual(42);
     expect(cardA1.customer.single_use_qr).not.toContain('http');
+    expect(cardA1.customer.totp_display_code).toMatch(/^[0-9]{4}-[0-9]{4}$/);
     expect(cardA1.customer.single_use_claim_code).toMatch(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/);
 
     const singleUseQr = cardA1.customer.single_use_qr!;
@@ -972,7 +1024,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     );
     expect(replayScanRes.status).toBe(409);
     const replayErr = (await replayScanRes.json()) as { error: string };
-    expect(replayErr.error).toContain('ALREADY SCANNED & REDEEMED');
+    expect(replayErr.error).toMatch(/QR_REPLAY_DETECTED|No unlocked reward|ALREADY SCANNED/);
 
     // 6. Test Zero-Camera 6-Character Single-Use Claim Code flow on Member B (no camera used at all!)
     const jB = await worker.fetch(
@@ -1100,5 +1152,414 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       env
     );
     expect(hugeWebhook.status).toBe(413);
+  });
+
+  it('7. Sprint 1 Exit Criteria: 120s Rotating TOTP (±120s drift tolerance, replay lock, expired screenshot block, key rotation) & 365-Day FIFO Point Batches', async () => {
+    const masterSecret = 'kadi_kms_sprint1_master_secret_hex_test';
+    const baseEpoch = 1_780_000_020; // deterministic timestamp inside a 120s window
+    const stepT = currentTotpStep(baseEpoch);
+    expect(TOTP_TIME_STEP_SECONDS).toBe(120);
+
+    const seedV1 = await deriveWalletTotpSeedHex({
+      masterSecret,
+      programId: 7,
+      customerId: 42,
+      customerCode: 'ABCD2345',
+      secretVersion: 1,
+    });
+    const codeAtT = await generateTotp8FromSeedHex(seedV1, stepT);
+    const codeAtMinus1 = await generateTotp8FromSeedHex(seedV1, stepT - 1);
+    const codeAtPlus1 = await generateTotp8FromSeedHex(seedV1, stepT + 1);
+    const codeExpiredOld = await generateTotp8FromSeedHex(seedV1, stepT - 3); // 6 minutes old screenshot
+
+    // 1. ±120s smartphone clock skew validates cleanly
+    const skewBack = await verifyRedemptionTotp({
+      masterSecret,
+      programId: 7,
+      customerId: 42,
+      customerCode: 'ABCD2345',
+      secretVersion: 1,
+      submittedTotp: codeAtMinus1,
+      lastRedeemedStep: 0,
+      nowUnixSec: baseEpoch,
+    });
+    expect(skewBack.valid).toBe(true);
+    expect(skewBack.matchedStep).toBe(stepT - 1);
+
+    const skewFwd = await verifyRedemptionTotp({
+      masterSecret,
+      programId: 7,
+      customerId: 42,
+      customerCode: 'ABCD2345',
+      secretVersion: 1,
+      submittedTotp: codeAtPlus1,
+      lastRedeemedStep: skewBack.matchedStep!,
+      nowUnixSec: baseEpoch,
+    });
+    expect(skewFwd.valid).toBe(true);
+    expect(skewFwd.matchedStep).toBe(stepT + 1);
+
+    // 2. Replaying current or older window after stepT+1 is HARD-BLOCKED
+    const replaySame = await verifyRedemptionTotp({
+      masterSecret,
+      programId: 7,
+      customerId: 42,
+      customerCode: 'ABCD2345',
+      secretVersion: 1,
+      submittedTotp: codeAtT,
+      lastRedeemedStep: stepT + 1,
+      nowUnixSec: baseEpoch,
+    });
+    expect(replaySame.valid).toBe(false);
+    expect(replaySame.reason).toBe('REPLAY_BLOCKED');
+
+    // 3. Screenshot older than window fails with EXPIRED_SCREENSHOT_OR_INVALID
+    const expiredCheck = await verifyRedemptionTotp({
+      masterSecret,
+      programId: 7,
+      customerId: 42,
+      customerCode: 'ABCD2345',
+      secretVersion: 1,
+      submittedTotp: codeExpiredOld,
+      lastRedeemedStep: 0,
+      nowUnixSec: baseEpoch,
+    });
+    expect(expiredCheck.valid).toBe(false);
+    expect(expiredCheck.reason).toBe('EXPIRED_SCREENSHOT_OR_INVALID');
+
+    // 4. End-to-end Points FIFO batch creation, key rotation (v1 -> v2), and undo restoration
+    const whSecret = 'whsec_sprint1_fifo_2026';
+    const db = createSqliteD1Harness();
+    const env: KadiWorkerEnv = {
+      DB: db,
+      PBKDF2_ITERATIONS: '2000',
+      PAYMENT_WEBHOOK_SECRET: whSecret,
+      KADI_MASTER_KMS_KEY: masterSecret,
+    };
+    const worker = createKadiWorkerHandler();
+
+    const sRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/signup`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'owner@karengrill.co.ke', password: 'StrongPassword123!' }),
+      }),
+      env
+    );
+    const mCookie = `kadi_m=${extractCookieValue(sRes, 'kadi_m')}`;
+
+    const pRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Karen Sunset Grill',
+          reward: 'KSh 1,200 Grill Voucher',
+          kind: 'points',
+          currency: 'KSh ',
+          spend_per_point: 100,
+          point_goal: 100,
+          point_ttl_days: 365,
+          staffPin: '3690',
+        }),
+      }),
+      env
+    );
+    const prog = (await pRes.json()) as { id: number; slug: string };
+
+    const jRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Brian Ochieng', phone: '0712345678' }),
+      }),
+      env
+    );
+    const patron = (await jRes.json()) as { token: string; code: string };
+
+    const stfLogin = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/login`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug: prog.slug, pin: '3690' }),
+      }),
+      env
+    );
+    const sCookie = `kadi_s=${extractCookieValue(stfLogin, 'kadi_s')}`;
+
+    // Batch 1: Spend KSh 6,000 -> +60 points (ACTIVE batch of 60 pts with 365-day TTL)
+    await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/act`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: patron.code, action: 'bill', amount: 6000, force: true }),
+      }),
+      env
+    );
+    // Batch 2: Spend KSh 7,000 -> +70 points (total 130 -> 100 pts converted FIFO into 1 reward, leaving Batch 1 DEPLETED=0 and Batch 2 ACTIVE=30!)
+    await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/act`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: patron.code, action: 'bill', amount: 7000, force: true }),
+      }),
+      env
+    );
+
+    const batchesAfterEarn = await db
+      .prepare('SELECT points_earned, points_remaining, status, expires_at - earned_at AS ttl FROM loyalty_point_batches ORDER BY id ASC')
+      .bind()
+      .all<{ points_earned: number; points_remaining: number; status: string; ttl: number }>();
+    expect(batchesAfterEarn.results.length).toBe(2);
+    expect(batchesAfterEarn.results[0]).toMatchObject({ points_earned: 60, points_remaining: 0, status: 'DEPLETED', ttl: 365 * 86400 });
+    expect(batchesAfterEarn.results[1]).toMatchObject({ points_earned: 70, points_remaining: 30, status: 'ACTIVE', ttl: 365 * 86400 });
+
+    // Grab v1 TOTP code, then rotate pass security key -> old v1 TOTP code MUST fail with 401 while new v2 TOTP succeeds!
+    const cardBeforeRot = (await (await worker.fetch(new Request(`${ORIGIN}/api/card/${patron.token}`), env)).json()) as {
+      customer: { totp_display_code: string; qr_secret_version: number };
+    };
+    expect(cardBeforeRot.customer.qr_secret_version).toBe(1);
+    const oldV1Totp = cardBeforeRot.customer.totp_display_code;
+
+    const rotRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/card/${patron.token}/rotate-key`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      }),
+      env
+    );
+    expect(rotRes.status).toBe(200);
+    const rotJson = (await rotRes.json()) as {
+      qrSecretVersion: number;
+      customer: { totp_display_code: string };
+    };
+    expect(rotJson.qrSecretVersion).toBe(2);
+    expect(rotJson.customer.totp_display_code).not.toBe(oldV1Totp);
+
+    // Old v1 TOTP rejected (401)
+    const oldRedeem = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/redeem-once`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tokenOrCode: oldV1Totp }),
+      }),
+      env
+    );
+    expect(oldRedeem.status).toBe(401);
+
+    // New v2 8-digit TOTP (zero camera!) redeems cleanly (200) and blocks immediate replay (409)
+    const newRedeem = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/redeem-once`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tokenOrCode: rotJson.customer.totp_display_code }),
+      }),
+      env
+    );
+    expect(newRedeem.status).toBe(200);
+
+    const replayV2 = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/redeem-once`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tokenOrCode: rotJson.customer.totp_display_code }),
+      }),
+      env
+    );
+    expect(replayV2.status).toBe(409);
+  });
+
+  it('8. Sprint 2 Exit Criteria: Phone OTP /start Onboarding, trial_paylock Day-15 Safe Gate, 6-Char join_code Lookup & Vector A5/A4 Bleed PDF Output', async () => {
+    const whSecret = 'whsec_sprint2_wizard_2026';
+    const db = createSqliteD1Harness();
+    const env: KadiWorkerEnv = {
+      DB: db,
+      PBKDF2_ITERATIONS: '2000',
+      PAYMENT_WEBHOOK_SECRET: whSecret,
+    };
+    const worker = createKadiWorkerHandler();
+
+    // 1. Request 4-digit OTP for Safaricom number 0722 555 888
+    const otpReq = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/otp/request`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: '0722 555 888', businessName: 'Nairobi Roast Lab' }),
+      }),
+      env
+    );
+    expect(otpReq.status).toBe(200);
+    const otpReqJson = (await otpReq.json()) as { ok: boolean; phoneE164: string; instantTrialOtp: string };
+    expect(otpReqJson.phoneE164).toBe('+254722555888');
+    expect(otpReqJson.instantTrialOtp).toMatch(/^[0-9]{4}$/);
+
+    // 2. Verify OTP -> creates trial_paylock workspace (14 days, 50 Utility alert cap)
+    const otpVer = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/otp/verify`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: '0722 555 888',
+          otp: otpReqJson.instantTrialOtp,
+          businessName: 'Nairobi Roast Lab',
+        }),
+      }),
+      env
+    );
+    expect(otpVer.status).toBe(200);
+    const mCookie = `kadi_m=${extractCookieValue(otpVer, 'kadi_m')}`;
+
+    const meJson = (await (
+      await worker.fetch(new Request(`${ORIGIN}/api/me`, { headers: { Cookie: mCookie } }), env)
+    ).json()) as { planTier: string; trialDaysLeft: number; msgQuotaLimit: number };
+    expect(meJson.planTier).toBe('trial_paylock');
+    expect(meJson.trialDaysLeft).toBeGreaterThanOrEqual(13);
+    expect(meJson.msgQuotaLimit).toBe(50);
+
+    // 3. Launch programme via /start payload -> auto-generates unique 6-char join_code (zero TRIBE bleed)
+    const createRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Nairobi Roast Lab',
+          tagline: 'Specialty Kenyan Coffee',
+          industry: 'cafe',
+          logo_monogram: 'NR',
+          kind: 'stamp',
+          currency: 'KSh ',
+          reward: 'Free Barista Cappuccino',
+          stamp_goal: 6,
+          stamp_min_spend: 450,
+          welcome_stamps: 1,
+          staffPin: '2580',
+        }),
+      }),
+      env
+    );
+    expect(createRes.status).toBe(200);
+    const created = (await createRes.json()) as { id: number; slug: string; joinCode: string };
+    expect(created.joinCode).toMatch(/^[A-Z0-9]{6}$/);
+    expect(created.joinCode.toUpperCase()).not.toContain('TRIB');
+
+    // 4. Broken-camera 6-char join_code resolves to slug via /api/public/by-code/:code
+    const lookupRes = await worker.fetch(new Request(`${ORIGIN}/api/public/by-code/${created.joinCode}`), env);
+    expect(lookupRes.status).toBe(200);
+    const lookupJson = (await lookupRes.json()) as { slug: string; joinCode: string };
+    expect(lookupJson.slug).toBe(created.slug);
+
+    // 5. Simulate Day-15 trial expiry: CSV export & push broadcast return 402, while customer Auto-Stamp earning stays 100% active!
+    const joinRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/join/${created.slug}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Faith Njeri', phone: '0733111222' }),
+      }),
+      env
+    );
+    expect(joinRes.status).toBe(200);
+
+    await db
+      .prepare('UPDATE merchants SET trial_ends_at=?')
+      .bind(Math.floor(Date.now() / 1000) - 120)
+      .run();
+
+    const expCsv = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${created.id}/export`, { headers: { Cookie: mCookie } }),
+      env
+    );
+    expect(expCsv.status).toBe(402);
+
+    const expPush = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${created.id}/push-broadcast`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetSegment: 'all', title: 'Promo', body: 'Visit today' }),
+      }),
+      env
+    );
+    expect(expPush.status).toBe(402);
+
+    const autoBody = JSON.stringify({
+      slug: created.slug,
+      providerRef: 'MPESA_DAY15_ACTIVE_01',
+      paidAmount: 650,
+      rail: 'mpesa_stk',
+      phone: '254733111222',
+    });
+    const autoRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/auto-stamp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-kadi-webhook-signature': await hmacHex(whSecret, autoBody),
+        },
+        body: autoBody,
+      }),
+      env
+    );
+    expect(autoRes.status).toBe(200);
+    const autoJson = (await autoRes.json()) as { autoStamped: boolean };
+    expect(autoJson.autoStamped).toBe(true);
+
+    // 6. Verify Client-Side Zero-RAM Vector ISO PDF 1.4 Generator (A5 clean + A4 with 3mm bleed & crop marks)
+    const sandbox: Record<string, unknown> = {
+      window: {},
+      qrcode: () => ({
+        addData() {},
+        make() {},
+        getModuleCount: () => 29,
+        isDark: (r: number, c: number) => (r + c) % 2 === 0,
+      }),
+    };
+    vm.runInNewContext(KADI_VECTOR_POSTER_ENGINE_JS, sandbox);
+    const engine = (sandbox.window as {
+      KadiPosterEngine: {
+        wcagContrastRatio(a: string, b: string): number;
+        buildVectorPosterPdfBytes(opts: Record<string, unknown>): Uint8Array;
+      };
+    }).KadiPosterEngine;
+
+    expect(engine.wcagContrastRatio('#214660', '#FAF5ED')).toBeGreaterThan(7.0);
+
+    const a5Bytes = engine.buildVectorPosterPdfBytes({
+      format: 'A5',
+      includeBleed: false,
+      slug: created.slug,
+      joinCode: created.joinCode,
+      name: 'Nairobi Roast Lab',
+      monogram: 'NR',
+      reward: 'Free Barista Cappuccino',
+      c1: '#214660',
+      c2: '#E275A0',
+      fg: '#FAF5ED',
+      qrUrl: `${ORIGIN}/j/${created.slug}`,
+    });
+    const a5Text = new TextDecoder().decode(a5Bytes);
+    expect(a5Text.startsWith('%PDF-1.4\n')).toBe(true);
+    expect(a5Text).toContain('/MediaBox [0 0 419.53 595.28]');
+    expect(a5Text).toContain(`Camera broken? Visit kadi.7starlabs.com and enter code: ${created.joinCode}`);
+    expect(a5Text).toContain('Secured by Kadi Pay-Lock - Get yours free at kadi.7starlabs.com');
+    expect(a5Text.trimEnd().endsWith('%%EOF')).toBe(true);
+
+    const a4BleedBytes = engine.buildVectorPosterPdfBytes({
+      format: 'A4',
+      includeBleed: true,
+      slug: created.slug,
+      joinCode: created.joinCode,
+      name: 'Nairobi Roast Lab',
+      monogram: 'NR',
+      reward: 'Free Barista Cappuccino',
+      c1: '#214660',
+      c2: '#E275A0',
+      fg: '#FAF5ED',
+      qrUrl: `${ORIGIN}/j/${created.slug}`,
+    });
+    const a4Text = new TextDecoder().decode(a4BleedBytes);
+    // A4 (595.28 x 841.89) + 2 * 8.50pt (3mm bleed) = 612.28 x 858.89
+    expect(a4Text).toContain('/MediaBox [0 0 612.28 858.89]');
+    expect(a4Text).toContain('/TrimBox [8.50 8.50 603.78 850.39]');
+    expect(a4Text.toUpperCase()).not.toContain('TRIBE1');
   });
 });

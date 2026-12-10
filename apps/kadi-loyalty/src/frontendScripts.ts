@@ -2,6 +2,7 @@
  * Kadi v2 (TryTappi-UK Parity + 7Star Multi-Rail Engine) — Browser Client Scripts
  * Every dynamic value rendered into HTML passes through `esc()` to enforce zero-XSS safety.
  */
+import { KADI_VECTOR_POSTER_ENGINE_JS } from './vectorPosterAndWizard.ts';
 
 export const KADI_LIB_JS = `const $ = (s, r = document) => r.querySelector(s);
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
@@ -24,11 +25,61 @@ async function api(path, opts = {}) {
   return data;
 }
 
-function qrSvg(text, size = 4) {
-  const qr = qrcode(0, "M");
+function qrSvg(text, size = 4, ecc = "M") {
+  const qr = qrcode(0, ecc || "M");
   qr.addData(text);
   qr.make();
   return qr.createSvgTag({ cellSize: size, margin: 0, scalable: true });
+}
+
+function qrSvgWithMonogram(text, monogram, c1, fg) {
+  const svg = qrSvg(text, 5, "H");
+  const badge = esc((monogram || "K").slice(0, 3).toUpperCase());
+  return '<div style="position:relative;width:100%;height:100%">' + svg +
+    '<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:22%;height:22%;border-radius:50%;background:' + esc(c1 || "#214660") + ';color:' + esc(fg || "#FAF6F0") + ';border:3px solid #FFFFFF;display:grid;place-items:center;font:900 14px system-ui,sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.22)">' + badge + "</div></div>";
+}
+
+function hexToBytesBrowser(hex) {
+  const clean = String(hex || "").trim().replace(/[^0-9a-fA-F]/g, "");
+  const len = Math.floor(clean.length / 2);
+  const out = new Uint8Array(len);
+  for (let i = 0; i < len; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+async function generateTotp8Browser(seedHex, step) {
+  const keyBytes = hexToBytesBrowser(seedHex);
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const stepBuf = new ArrayBuffer(8);
+  const view = new DataView(stepBuf);
+  const hi = Math.floor(step / 4294967296);
+  const lo = step >>> 0;
+  view.setUint32(0, hi, false);
+  view.setUint32(4, lo, false);
+  const hmac = new Uint8Array(await crypto.subtle.sign("HMAC", key, stepBuf));
+  const offset = (hmac[hmac.length - 1] || 0) & 15;
+  const b0 = (hmac[offset] || 0) & 127;
+  const b1 = (hmac[offset + 1] || 0) & 255;
+  const b2 = (hmac[offset + 2] || 0) & 255;
+  const b3 = (hmac[offset + 3] || 0) & 255;
+  const binary = ((b0 << 24) | (b1 << 16) | (b2 << 8) | b3) >>> 0;
+  return String(binary % 100000000).padStart(8, "0");
+}
+
+function formatNairobiEatTime(d) {
+  const dt = d || new Date();
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Africa/Nairobi",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    }).format(dt) + " EAT";
+  } catch {
+    const eat = new Date(dt.getTime() + 3 * 3600 * 1000);
+    return eat.toISOString().slice(11, 19) + " EAT";
+  }
 }
 
 function toast(msg, bad) {
@@ -107,30 +158,51 @@ function renderPass(p, c, opts = {}) {
     ? '<div class="unlocked">🎁 ' + c.rewards_available + " reward" + (c.rewards_available > 1 ? "s" : "") + " ready: " + esc(p.reward) + "</div>"
     : '<div class="goal">Perk: ' + esc(p.reward) + "</div>";
 
+  const hasRedeemable = Boolean(
+    c && (
+      c.has_redeemable_value ||
+      (c.rewards_available > 0) ||
+      ((c.prepaid_balance || 0) > 0) ||
+      ((c.pass_remaining || 0) > 0) ||
+      ((p.kind === "points" || p.kind === "tier") && (c.points || 0) >= (p.point_goal || 100))
+    )
+  );
+  const nowSec = Math.floor(Date.now() / 1000);
+  const remSec = 120 - (nowSec % 120);
+  const dashOffset = (358.14 * (1 - remSec / 120)).toFixed(2);
+  const eatNow = formatNairobiEatTime();
+
   let qr = "";
-  if (c && c.rewards_available > 0 && c.single_use_qr) {
-    qr = '<div class="qrbox">' + qrSvg(c.single_use_qr) + "</div>" +
-      '<div class="code" style="letter-spacing:.08em">1-TIME: ' + esc(c.single_use_claim_code || "") + "</div>" +
-      '<div style="font-size:10px;opacity:.88;margin-top:2px">🔒 Staff PWA · 1 Scan</div>';
+  if (c && hasRedeemable && c.single_use_qr) {
+    qr = '<div class="totp-ring-wrap">' +
+      '<svg class="totp-svg-ring" viewBox="0 0 124 124" aria-hidden="true"><circle class="ring-bg" cx="62" cy="62" r="57"></circle><circle class="ring-fg" id="totpRingArc" cx="62" cy="62" r="57" style="stroke-dashoffset:' + dashOffset + '"></circle></svg>' +
+      '<div class="qrbox" id="liveTotpQrBox">' + qrSvg(c.single_use_qr, 4, "M") + "</div></div>" +
+      '<div class="code" id="liveTotpDigits" style="letter-spacing:.08em">2-MIN: ' + esc(c.totp_display_code || c.single_use_claim_code || "") + "</div>" +
+      (c.single_use_claim_code ? '<div style="font-size:10px;opacity:.86;margin-top:1px">1-TIME: ' + esc(c.single_use_claim_code) + "</div>" : "") +
+      '<div class="eat-clock"><span class="eat-dot"></span><span id="liveEatClock">' + esc(eatNow) + '</span> · <span id="liveTotpRem">' + remSec + "s</span></div>";
   } else if (c && c.single_use_qr === null) {
-    qr = '<div style="border:1.5px dashed rgba(255,255,255,.45);border-radius:12px;padding:10px 11px;text-align:center;min-width:112px;background:rgba(0,0,0,.15)">' +
+    qr = '<div style="border:1.5px dashed rgba(255,255,255,.45);border-radius:12px;padding:10px 11px;text-align:center;min-width:118px;background:rgba(0,0,0,.15)">' +
       '<div style="font-size:16px;line-height:1">⚡</div>' +
       '<div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin-top:4px">Auto-Stamp</div>' +
-      '<div style="font-size:9.5px;opacity:.84;margin-top:2px">1-Time token unlocks with reward</div>' +
-      '<div class="code" style="font-size:10px;opacity:.75;margin-top:4px">' + esc(c.code) + "</div></div>";
+      '<div style="font-size:9.5px;opacity:.84;margin-top:2px">2-Min QR unlocks with reward</div>' +
+      '<div class="code" style="font-size:10px;opacity:.75;margin-top:4px">' + esc(c.code) + "</div></div>" +
+      '<div class="eat-clock"><span class="eat-dot"></span><span id="liveEatClock">' + esc(eatNow) + "</span></div>";
   } else {
-    qr = '<div style="border:1.5px dashed rgba(255,255,255,.45);border-radius:12px;padding:10px 11px;text-align:center;min-width:112px;background:rgba(0,0,0,.15)">' +
+    qr = '<div style="border:1.5px dashed rgba(255,255,255,.45);border-radius:12px;padding:10px 11px;text-align:center;min-width:118px;background:rgba(0,0,0,.15)">' +
       '<div style="font-size:16px;line-height:1">🔒</div>' +
-      '<div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin-top:4px">Staff PWA Only</div>' +
-      '<div style="font-size:9.5px;opacity:.84;margin-top:2px">1-Time Reward Token</div></div>';
+      '<div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin-top:4px">2-Min Rotating QR</div>' +
+      '<div style="font-size:9.5px;opacity:.84;margin-top:2px">Staff PWA · Anti-Screenshot</div></div>';
   }
 
-  return '<div class="pass" style="' + style + '">' +
+  const passCls = c && hasRedeemable && c.single_use_qr ? "pass live-anti-spoof" : "pass";
+  return '<div class="' + passCls + '" style="' + style + '">' +
     '<div class="pass-head"><span class="format-chip">' + esc(KIND_LABELS[p.kind] || "Loyalty Card") + '</span><div class="brand">' + esc(p.name || "Your Venue") + '</div><div class="tag">' + esc(p.tagline || "") + "</div></div>" +
     rewards + body +
     '<div class="pass-foot"><div class="who"><small>Member</small><b>' + esc(c ? c.name : (opts.sampleName || "Your Name")) + "</b></div>" +
     '<div class="qrwrap">' + qr + "</div></div></div>";
-}`;
+}
+
+` + KADI_VECTOR_POSTER_ENGINE_JS;
 
 export const KADI_INDEX_JS = `let mode = "signup";
 const setMode = (m) => {
@@ -199,6 +271,24 @@ $("#resetForm").onsubmit = async (e) => {
 
 api("/api/me").then(() => { $("#navLogin").textContent = "Open Studio →"; $("#navLogin").href = "/dashboard"; $("#navLogin").onclick = null; }).catch(() => {});
 
+const jcf = $("#joinCodeForm");
+if (jcf) {
+  jcf.onsubmit = async (e) => {
+    e.preventDefault();
+    const raw = ($("#joinCodeIn").value || "").trim().replace(/[^A-Za-z0-9-]/g, "");
+    if (!raw) return;
+    $("#joinCodeBtn").disabled = true;
+    $("#joinCodeErr").textContent = "";
+    try {
+      const r = await api("/api/public/by-code/" + encodeURIComponent(raw));
+      location.href = "/j/" + encodeURIComponent(r.slug);
+    } catch (err) {
+      $("#joinCodeErr").textContent = err.message || "Venue code not found";
+      $("#joinCodeBtn").disabled = false;
+    }
+  };
+}
+
 const DEMOS = {
   stamp: { p: { name: "Westlands Artisan Roast", tagline: "Specialty Kenyan Coffee & Bakery", c1: "#214660", c2: "#e275a0", fg: "#faf5ed", kind: "stamp", stamp_goal: 8, stamp_min_spend: 450, currency: "KSh ", reward: "Free Cappuccino + Almond Croissant" }, c: { name: "Wanjiku Kamau", code: "ROAST842", stamps: 6, points: 0, lifetime_points: 0, rewards_available: 0 } },
   points: { p: { name: "Kilimani Bistro & Grill", tagline: "All-Day Dining · Nairobi", c1: "#2a1829", c2: "#f59e0b", fg: "#ffffff", kind: "points", point_goal: 150, spend_per_point: 100, currency: "KSh ", reward: "KSh 1,800 Dining Voucher" }, c: { name: "Brian Ochieng", code: "BIST4419", stamps: 0, points: 110, lifetime_points: 110, rewards_available: 0 } },
@@ -257,7 +347,7 @@ document.querySelectorAll("[data-pick-plan]").forEach((a) => {
 });`;
 
 export const KADI_DASHBOARD_JS = `(() => {
-  let programs = [], cur = null, tab = "overview", draft = null, authed = false;
+  let programs = [], cur = null, tab = "overview", draft = null, authed = false, meInfo = null;
   const DEFAULTS = {
     name: "", tagline: "", c1: "#214660", c2: "#e275a0", fg: "#faf5ed", kind: "stamp", currency: "KSh ",
     stamp_goal: 10, stamp_min_spend: 500, spend_per_point: 100, point_goal: 100, silver_at: 500, gold_at: 1500,
@@ -342,7 +432,8 @@ export const KADI_DASHBOARD_JS = `(() => {
 
   async function init() {
     try {
-      $("#who").textContent = (await api("/api/me")).email;
+      meInfo = await api("/api/me");
+      $("#who").textContent = meInfo.phone || meInfo.email;
       authed = true;
       $("#logout").textContent = "Log out";
       $("#logout").onclick = async () => { await api("/api/auth/logout", { method: "POST" }); renderAuthGate(); };
@@ -386,8 +477,16 @@ export const KADI_DASHBOARD_JS = `(() => {
 
   function render() {
     $("#tabs").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.t === tab));
+    const trialChip = meInfo
+      ? '<span class="badge-pill">' +
+          (meInfo.planTier === "trial_paylock"
+            ? ("14-Day Trial · " + (meInfo.trialDaysLeft ?? 14) + "d left")
+            : ("Plan: " + esc(meInfo.planTier))) +
+          " · Alerts " + (meInfo.msgQuotaUsed ?? 0) + "/" + (meInfo.msgQuotaLimit ?? 50) + "</span>"
+      : "";
     $("#progbar").innerHTML = programs.map((p) => '<button type="button" class="btn small ' + (cur && p.id === cur.id ? "primary" : "") + '" data-p="' + p.id + '">' + esc(p.name) + "</button>").join("") +
-      (programs.length ? '<button type="button" class="btn small" id="newProg">+ New Location / Card</button>' : "");
+      (programs.length ? '<button type="button" class="btn small" id="newProg">+ New Location / Card</button>' : "") +
+      '<a class="btn small" href="/start">⚡ 5-Min Poster Wizard</a>' + trialChip;
     $("#progbar").querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => {
       cur = programs.find((p) => p.id === +b.dataset.p);
       draft = {
@@ -701,13 +800,15 @@ export const KADI_DASHBOARD_JS = `(() => {
     const rev = location.origin + "/review/" + cur.slug;
     const staff = location.origin + "/staff/" + cur.slug;
     const autoHook = location.origin + "/api/webhooks/auto-stamp";
+    const joinCode = cur.join_code || "";
     $("#content").innerHTML =
-      '<div class="card-box"><h3>1. Table QR &amp; NFC Stand URL (First Scan Registers · Payments Auto-Stamp)</h3><p class="muted">Place a QR or NFC sticker on each table. First-time guests enter Name + Mobile once; returning guests open their card instantly and payments auto-tick their stamp.</p>' +
+      '<div class="card-box"><h3>1. Table QR, 6-Char Counter Code &amp; Vector A5 / A4 Poster</h3><p class="muted">Static table/counter QR codes never expire. Guests scan once to join (or enter your 6-char code if their camera is broken), and every M-Pesa payment auto-ticks their stamp.</p>' +
+        (joinCode ? '<div class="netbar ok" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><span>📱 <b>Broken-Camera Counter Code:</b> <code style="font-size:17px;font-weight:900;letter-spacing:.12em">' + esc(joinCode) + '</code> (enter at kadi.7starlabs.com)</span><button type="button" class="btn small" id="copyJoinCodeBtn">Copy Code</button></div>' : "") +
         '<div class="row" style="margin-bottom:10px"><div><label for="tblQrIn" style="margin-top:0">Optional Table Label (e.g. T1, T4, VIP-2)</label><input id="tblQrIn" maxlength="24" placeholder="Leave blank for general counter QR"></div>' +
-        '<div style="display:flex;align-items:flex-end"><a class="btn primary" id="posterLink" style="width:100%" target="_blank" href="/poster/' + esc(cur.slug) + '">🖨️ Print A5 Table / Counter Standee</a></div></div>' +
+        '<div style="display:flex;align-items:flex-end"><a class="btn brand" id="posterLink" style="width:100%" target="_blank" href="/poster/' + esc(cur.slug) + '">📄 Vector A5 / A4 PDF &amp; WhatsApp Poster</a></div></div>' +
         '<div class="linkbox"><input readonly aria-label="Customer join URL" value="' + esc(baseJoin) + '" id="jl"><button type="button" class="btn" data-copy="jl">Copy</button></div>' +
-        '<div style="display:flex;gap:16px;align-items:center;margin-top:14px;flex-wrap:wrap"><div class="qrbox" id="joinQrBox" style="width:130px;height:130px">' + qrSvg(baseJoin) + "</div>" +
-          '<div class="muted" style="max-width:340px;font-size:13px"><b>Venue Slug:</b> <code>' + esc(cur.slug) + '</code><br>Every table QR routes returning phones straight to their saved card and tags their active table automatically.</div></div></div>' +
+        '<div style="display:flex;gap:16px;align-items:center;margin-top:14px;flex-wrap:wrap"><div class="qrbox" id="joinQrBox" style="width:130px;height:130px">' + qrSvgWithMonogram(baseJoin, cur.logo_monogram || cur.name, cur.c1, cur.fg) + "</div>" +
+          '<div class="muted" style="max-width:340px;font-size:13px"><b>Venue Slug:</b> <code>' + esc(cur.slug) + '</code>' + (joinCode ? ' · <b>6-Char Code:</b> <code>' + esc(joinCode) + '</code>' : '') + '<br>Error Correction Level H (30% scratch/spill recovery) with circular brand monogram badge.</div></div></div>' +
       '<div class="card-box" style="margin-top:14px"><h3>2. Tap-to-Review NFC / QR Stand URL</h3><p class="muted">Write this URL onto your NFC review cards or table tents to capture 5★ Google/TripAdvisor reviews and private service recovery.</p>' +
         '<div class="linkbox"><input readonly aria-label="Tap to review URL" value="' + esc(rev) + '" id="rl"><button type="button" class="btn" data-copy="rl">Copy</button></div></div>' +
       '<div class="card-box" style="margin-top:14px"><h3>3. Installable Staff Rewards PWA (Single-Scan · Zero Generic Camera Access)</h3><p class="muted">Normal phone cameras cannot scan or open Kadi reward tokens. Install this PIN-locked Staff PWA on your counter phone — each customer reward scans or claims strictly <b>ONCE</b> and burns immediately.</p>' +
@@ -720,9 +821,11 @@ export const KADI_DASHBOARD_JS = `(() => {
       const clean = tblIn.value.trim().replace(/[^a-zA-Z0-9 _#-]/g, "").slice(0, 24);
       const u = clean ? (baseJoin + "?table=" + encodeURIComponent(clean)) : baseJoin;
       $("#jl").value = u;
-      $("#joinQrBox").innerHTML = qrSvg(u);
+      $("#joinQrBox").innerHTML = qrSvgWithMonogram(u, cur.logo_monogram || cur.name, cur.c1, cur.fg);
       $("#posterLink").href = "/poster/" + encodeURIComponent(cur.slug) + (clean ? "?table=" + encodeURIComponent(clean) : "");
     };
+    const cjBtn = $("#copyJoinCodeBtn");
+    if (cjBtn && joinCode) cjBtn.onclick = () => navigator.clipboard.writeText(joinCode).then(() => toast("6-char venue code copied: " + joinCode));
     $("#content").querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => { const i = $("#" + b.dataset.copy); i.select(); navigator.clipboard.writeText(i.value).then(() => toast("Link copied")); }));
   }
 
@@ -844,7 +947,7 @@ export const KADI_JOIN_JS = `(async () => {
 
 export const KADI_CARDPAGE_JS = `(() => {
   const token = location.pathname.split("/")[2];
-  let last = "", slug = "", name = "", curProg = null, deferred = null;
+  let last = "", slug = "", name = "", curProg = null, activeCustomer = null, activeTotpStep = -1, deferred = null;
 
   const mf = document.createElement("link");
   mf.rel = "manifest"; mf.href = "/c/" + token + "/manifest.webmanifest"; document.head.appendChild(mf);
@@ -905,6 +1008,30 @@ export const KADI_CARDPAGE_JS = `(() => {
       else { await navigator.clipboard.writeText(url); toast("Card link copied"); }
     } catch {}
   };
+
+  const rotBtn = $("#btnRotateKey");
+  if (rotBtn) {
+    rotBtn.onclick = async () => {
+      if (!confirm("Reset your pass security key? Any old screenshots or open sessions on other devices will stop working immediately.")) return;
+      rotBtn.disabled = true;
+      try {
+        const r = await api("/api/card/" + encodeURIComponent(token) + "/rotate-key", { method: "POST", body: {} });
+        if (r.customer && curProg) {
+          activeCustomer = r.customer;
+          activeTotpStep = -1;
+          last = "";
+          try { localStorage.setItem("kadi:card:" + token, JSON.stringify({ program: curProg, customer: r.customer, at: Date.now() })); } catch {}
+          draw(curProg, r.customer, [], null);
+          await refreshOfflineTotpIfNeeded(true);
+        }
+        toast("✓ Security key rotated (v" + r.qrSecretVersion + ") — old screenshots invalidated");
+      } catch (err) {
+        toast(err.message || "Reconnect to rotate security key", true);
+      } finally {
+        rotBtn.disabled = false;
+      }
+    };
+  }
 
   $("#del").onclick = async (e) => {
     e.preventDefault();
@@ -1006,8 +1133,56 @@ export const KADI_CARDPAGE_JS = `(() => {
     };
   }
 
+  async function refreshOfflineTotpIfNeeded(force) {
+    if (!activeCustomer || !curProg) return;
+    const hasRedeemable = Boolean(
+      activeCustomer.has_redeemable_value ||
+      (activeCustomer.rewards_available > 0) ||
+      ((activeCustomer.prepaid_balance || 0) > 0) ||
+      ((activeCustomer.pass_remaining || 0) > 0) ||
+      ((curProg.kind === "points" || curProg.kind === "tier") && (activeCustomer.points || 0) >= (curProg.point_goal || 100))
+    );
+    if (!hasRedeemable || !activeCustomer.totp_seed_hex) return;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const step = Math.floor(nowSec / 120);
+    if (!force && step === activeTotpStep && activeCustomer.single_use_qr) return;
+    try {
+      const totp8 = await generateTotp8Browser(activeCustomer.totp_seed_hex, step);
+      activeTotpStep = step;
+      const fmt = totp8.slice(0, 4) + "-" + totp8.slice(4);
+      const qrVal = "KADI1:" + String(activeCustomer.code || "").toUpperCase() + ":" + totp8;
+      activeCustomer.single_use_qr = qrVal;
+      activeCustomer.totp_display_code = fmt;
+      activeCustomer.has_redeemable_value = true;
+      const qrEl = $("#liveTotpQrBox");
+      const digEl = $("#liveTotpDigits");
+      if (qrEl && digEl) {
+        qrEl.innerHTML = qrSvg(qrVal, 4, "M");
+        digEl.textContent = "2-MIN: " + fmt;
+      } else {
+        last = "";
+        $("#pass").innerHTML = renderPass(curProg, activeCustomer);
+      }
+    } catch {}
+  }
+
+  function tickLiveAntiSpoofClock() {
+    const clockEl = $("#liveEatClock");
+    if (clockEl) clockEl.textContent = formatNairobiEatTime();
+    const nowSec = Math.floor(Date.now() / 1000);
+    const remSec = 120 - (nowSec % 120);
+    const remEl = $("#liveTotpRem");
+    if (remEl) remEl.textContent = remSec + "s";
+    const arcEl = $("#totpRingArc");
+    if (arcEl) arcEl.style.strokeDashoffset = (358.14 * (1 - remSec / 120)).toFixed(2);
+    const step = Math.floor(nowSec / 120);
+    if (step !== activeTotpStep) {
+      refreshOfflineTotpIfNeeded(false);
+    }
+  }
+
   function draw(program, customer, pending, offlineAt) {
-    curProg = program; slug = program.slug; name = program.name;
+    curProg = program; activeCustomer = customer; slug = program.slug; name = program.name;
     const activeTbl = urlTable || customer.active_table || "";
     const tb = $("#tableBanner");
     if (activeTbl) {
@@ -1016,16 +1191,22 @@ export const KADI_CARDPAGE_JS = `(() => {
     } else {
       tb.hidden = true;
     }
-    if (customer.rewards_available > 0 && customer.single_use_claim_code) {
-      $("#hint").textContent = "🎁 Reward ready! Give staff your 1-Time Code (" + customer.single_use_claim_code + ") or scan once in the Kadi Staff App — regular phone cameras cannot scan this token.";
+    const hasRedeemable = Boolean(
+      customer.has_redeemable_value ||
+      (customer.rewards_available > 0) ||
+      ((customer.prepaid_balance || 0) > 0) ||
+      ((customer.pass_remaining || 0) > 0)
+    );
+    if (hasRedeemable && (customer.totp_display_code || customer.totp_seed_hex)) {
+      $("#hint").textContent = "🔒 Live 2-Minute Rotating Pass active — rotates every 120s (even offline) & blocks screenshots after 1 scan.";
     } else if (["stamp", "points", "tier"].includes(program.kind) && Boolean(program.auto_stamp_enabled ?? true)) {
       $("#hint").textContent = "Pay below or via M-Pesa / Till using your registered number — your stamp ticks automatically (no camera scan needed)!";
     } else {
-      $("#hint").textContent = "Your 1-Time Staff Reward Token appears automatically as soon as a reward unlocks.";
+      $("#hint").textContent = "Your 2-Minute Rotating Redemption QR unlocks automatically as soon as a reward or prepaid balance is ready.";
     }
     $("#btnReview").href = "/review/" + encodeURIComponent(program.slug) + "?code=" + encodeURIComponent(customer.code);
     const banner = offlineAt
-      ? '<div class="offline-note">Offline: showing saved card from ' + esc(new Date(offlineAt).toLocaleTimeString()) + ". QR still scans!</div>"
+      ? '<div class="offline-note">Offline: showing saved card from ' + esc(new Date(offlineAt).toLocaleTimeString()) + ". 2-minute rotating pass continues working offline!</div>"
       : "";
     const html = banner + renderPass(program, customer);
     if (html !== last) { $("#pass").innerHTML = html; last = html; }
@@ -1035,6 +1216,7 @@ export const KADI_CARDPAGE_JS = `(() => {
     $("#extras").hidden = false;
     $("#err").textContent = "";
     setupPurchaseBox(program, customer, pending);
+    refreshOfflineTotpIfNeeded(false);
   }
 
   async function load() {
@@ -1074,6 +1256,7 @@ export const KADI_CARDPAGE_JS = `(() => {
     }
   }
   load();
+  setInterval(tickLiveAntiSpoofClock, 1000);
   setInterval(() => { if (!document.hidden) load(); }, 4500);
   addEventListener("online", load);
 })();`;
@@ -1473,10 +1656,17 @@ export const KADI_STAFF_JS = `(() => {
       '<div class="netbar" style="margin-top:10px;background:#162D42;color:#FAF6F0;border-color:#F4B860">Pending ' + esc(pc.purchase_kind) + " (" + esc(pc.currency) + pc.expected_amount + ') <button type="button" class="btn small primary" data-settle="' + esc(pc.id) + '" data-exp="' + pc.expected_amount + '">Confirm Paid at Till</button></div>'
     ).join("");
 
+    const needsTotpField = p.kind === "prepaid" || p.kind === "multivisit" || (c.rewards_available > 0);
+    const totpInputHtml = needsTotpField
+      ? '<label for="actTotp">🔒 Guest&#39;s Live 8-Digit 2-Min Pass Code (required to deduct or redeem)</label>' +
+        '<input id="actTotp" inputmode="numeric" maxlength="24" autocomplete="off" placeholder="e.g. 4829-1037" style="font:800 16px ui-monospace,Consolas,monospace;letter-spacing:.12em">'
+      : "";
+
     $("#cust").innerHTML = '<div class="staff-card" style="margin-top:12px">' +
       '<h3 style="margin-bottom:4px">' + esc(c.name) + "</h3>" +
       '<div class="kv"><span>Card Status</span><b>' + esc(status) + "</b></div>" +
       '<div class="kv"><span>Visits</span><b>' + c.visits + "</b></div>" +
+      totpInputHtml +
       (c.rewards_available > 0 ? '<div class="unlocked" style="background:rgba(42,182,115,.18);color:#FAF6F0;border:1px solid #2AB673;border-radius:10px;padding:10px;margin:12px 0 0;font-weight:700">🎁 ' + c.rewards_available + " ready: " + esc(p.reward) + '<button type="button" class="btn primary" style="width:100%;margin-top:8px" data-a="redeem">Redeem Once Now</button></div>' : "") +
       pendHtml + controls +
       '<button type="button" class="btn small" style="margin-top:12px" data-a="undo">Undo last action (15m)</button></div>';
@@ -1508,6 +1698,16 @@ export const KADI_STAFF_JS = `(() => {
     if (action === "bill" || action === "prepaid_spend") {
       body.amount = Math.round(+$("#amt").value);
       if (!(body.amount >= 1)) { toast("Enter amount", true); return; }
+    }
+    if (action === "prepaid_spend" || action === "punch_pass" || action === "redeem") {
+      const tIn = $("#actTotp");
+      const totpVal = tIn ? tIn.value.trim() : "";
+      if (!totpVal) {
+        toast("Enter the guest's live 8-digit 2-minute rotating pass code first", true);
+        if (tIn) tIn.focus();
+        return;
+      }
+      body.totpCode = totpVal;
     }
     if (current.offline) { enqueue(code, action, body.amount); toast("Queued offline"); current = null; $("#cust").innerHTML = ""; return; }
     b.disabled = true;
@@ -1549,10 +1749,10 @@ export const KADI_STAFF_JS = `(() => {
           const val = String(found[0].rawValue).trim();
           // Immediately halt reader after 1st frame so it NEVER double-scans!
           stopCam();
-          if (/^KADI-RWD1:/i.test(val)) {
+          if (/^KADI1:/i.test(val) || /^KADI-RWD1:/i.test(val)) {
             await redeemOnce(val);
           } else {
-            showVerdict(false, "Not a Single-Use Kadi Reward Token", "Only live Kadi Staff-Only Single-Use Reward tokens are accepted here.", null);
+            showVerdict(false, "Not a Live Kadi Redemption Pass", "Only live 2-minute rotating Kadi passes (KADI1) or Staff-Only tokens are accepted here.", null);
           }
           return;
         }
@@ -1586,29 +1786,80 @@ export const KADI_POSTER_JS = `(async () => {
   $("#modeReview").onclick = () => { mode = "review"; $("#modeReview").classList.add("primary"); $("#modeJoin").classList.remove("primary"); $("#tableIn").hidden = true; draw(); };
   $("#tableIn").oninput = () => draw();
 
+  function currentQrUrl() {
+    if (!prog) return location.origin;
+    const tbl = $("#tableIn").value.trim().replace(/[^a-zA-Z0-9 _#-]/g, "").slice(0, 24);
+    return location.origin + (mode === "join"
+      ? ("/j/" + prog.slug + (tbl ? "?table=" + encodeURIComponent(tbl) : ""))
+      : ("/review/" + prog.slug));
+  }
+
+  function buildPosterOpts(format) {
+    const p = prog;
+    const tbl = $("#tableIn").value.trim().replace(/[^a-zA-Z0-9 _#-]/g, "").slice(0, 24);
+    return {
+      format,
+      includeBleed: Boolean($("#bleedToggle") && $("#bleedToggle").checked),
+      mode,
+      slug: p.slug,
+      joinCode: p.join_code || p.slug.toUpperCase().slice(0, 6),
+      name: p.name,
+      monogram: p.logo_monogram || p.name.slice(0, 2).toUpperCase(),
+      reward: p.reward,
+      reviewBonus: p.review_bonus_points || 0,
+      tableLabel: tbl,
+      c1: p.c1,
+      c2: p.c2,
+      fg: p.fg,
+      qrUrl: currentQrUrl(),
+    };
+  }
+
+  const bA5 = $("#dlA5Pdf");
+  if (bA5) bA5.onclick = () => {
+    if (!prog || !window.KadiPosterEngine) return;
+    window.KadiPosterEngine.downloadVectorPosterPdf(buildPosterOpts("A5"));
+    toast("📄 Downloaded Vector A5 PDF");
+  };
+  const bA4 = $("#dlA4Pdf");
+  if (bA4) bA4.onclick = () => {
+    if (!prog || !window.KadiPosterEngine) return;
+    window.KadiPosterEngine.downloadVectorPosterPdf(buildPosterOpts("A4"));
+    toast("📄 Downloaded Vector A4 PDF");
+  };
+  const bPng = $("#dlWaPng");
+  if (bPng) bPng.onclick = () => {
+    if (!prog || !window.KadiPosterEngine) return;
+    window.KadiPosterEngine.downloadWhatsappStatusPng(buildPosterOpts("A5"));
+    toast("📱 Downloaded 1080×1920 WhatsApp Status PNG");
+  };
+
   function draw() {
     if (!prog) return;
     const p = prog;
     const tbl = $("#tableIn").value.trim().replace(/[^a-zA-Z0-9 _#-]/g, "").slice(0, 24);
-    const url = location.origin + (mode === "join"
-      ? ("/j/" + p.slug + (tbl ? "?table=" + encodeURIComponent(tbl) : ""))
-      : ("/review/" + p.slug));
-    const headline = mode === "join" ? "Scan table QR<br>&amp; get rewarded" : "Loved your<br>visit today?";
-    const cta = mode === "join" ? "First Scan Joins · Payments Auto-Stamp" : "Scan or Tap · Rate in 15s";
+    const url = currentQrUrl();
+    const joinCode = p.join_code || p.slug.toUpperCase().slice(0, 6);
+    const headline = mode === "join" ? "Scan QR to Join<br>&amp; Earn KSh Rewards" : "Loved your<br>visit today?";
+    const cta = mode === "join" ? "First Scan Joins · M-Pesa Auto-Stamps" : "Scan or Tap · Rate in 15s";
     const sub = mode === "join"
       ? (esc(p.reward) + " · zero app download")
       : ("Share a quick review" + (p.review_bonus_points ? " & earn +" + p.review_bonus_points + " bonus pts" : ""));
     const tblChip = mode === "join" && tbl
-      ? '<div style="display:inline-block;margin-top:3mm;padding:1.5mm 4.5mm;border-radius:99mm;background:rgba(255,255,255,.22);font-weight:900;font-size:4.6mm;letter-spacing:.08em">TABLE ' + esc(tbl.toUpperCase()) + "</div>"
+      ? '<div style="display:inline-block;margin-top:3mm;padding:1.5mm 4.5mm;border-radius:99mm;background:rgba(255,255,255,.22);font-weight:900;font-size:4.2mm;letter-spacing:.08em">TABLE ' + esc(tbl.toUpperCase()) + "</div>"
       : "";
     $("#poster").innerHTML = '<div class="poster" style="--c1:' + esc(p.c1) + ";--c2:" + esc(p.c2) + ";--fg:" + esc(p.fg) + '">' +
-      '<div style="font-size:6mm;font-weight:800;text-transform:uppercase;color:' + esc(p.c1) + '">' + esc(p.name) + "</div>" +
+      '<div style="font-size:5.5mm;font-weight:800;text-transform:uppercase;letter-spacing:.04em">' + esc(p.name) + "</div>" +
       tblChip +
-      '<h1 style="margin-top:' + (tblChip ? "30mm" : "40mm") + '">' + headline + "</h1>" +
-      '<div class="qrbig">' + qrSvg(url) + "</div>" +
-      '<div class="cta">' + cta + "</div>" +
-      '<div class="sub">' + sub + "</div></div>";
-    document.title = p.name + (tbl && mode === "join" ? " · Table " + tbl : "") + " · " + (mode === "join" ? "Loyalty" : "Review") + " Standee";
+      '<h1 style="margin-top:' + (tblChip ? "10mm" : "15mm") + ';font-size:11.5mm">' + headline + "</h1>" +
+      '<div class="qrbig" style="width:76mm;height:76mm;margin:6mm auto 5mm">' + qrSvgWithMonogram(url, p.logo_monogram || p.name, p.c1, p.fg) + "</div>" +
+      '<div class="cta" style="font-size:6.2mm">' + cta + "</div>" +
+      '<div class="sub" style="font-size:4.1mm">' + sub + "</div>" +
+      '<div style="margin-top:6mm;padding:3mm 4mm;border-radius:3mm;background:#FFFDF9;color:#122636;font-size:3.4mm;font-weight:800">' +
+        'Camera broken? Visit <b>kadi.7starlabs.com</b> and enter code: <span style="color:#C83E76;letter-spacing:.08em">' + esc(joinCode) + "</span>" +
+      "</div>" +
+      '<div style="margin-top:3.5mm;font-size:3mm;font-weight:700;opacity:.88">Secured by Kadi Pay-Lock · Get yours free at kadi.7starlabs.com</div></div>';
+    document.title = p.name + (tbl && mode === "join" ? " · Table " + tbl : "") + " · " + (mode === "join" ? "Loyalty" : "Review") + " Poster";
   }
 
   try {
