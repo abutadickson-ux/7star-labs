@@ -147,7 +147,7 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kadi by 7Star Labs — Digital Wallet Loyalty Cards &amp; Tap-to-Review for Hospitality &amp; Retail</title>
 <meta name="description" content="No-app digital loyalty cards for Apple Wallet &amp; Google Wallet, lock-screen geofence push notifications, 0%-commission prepaid passes, and Tap-to-Review stands.">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=25">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head>
 <body>
@@ -227,9 +227,9 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
 
   <footer>© 2026 Kadi Loyalty OS · A 7Star Labs Product · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="https://7starlabs.com/">7starlabs.com</a></footer>
 </div>
-<script src="/qrcode.js?v=24"></script>
-<script src="/lib.js?v=24"></script>
-<script src="/index.js?v=24"></script>
+<script src="/qrcode.js?v=25"></script>
+<script src="/lib.js?v=25"></script>
+<script src="/index.js?v=25"></script>
 </body>
 </html>`;
 
@@ -237,7 +237,7 @@ export const KADI_DASHBOARD_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Merchant Studio · Kadi Loyalty &amp; Reviews</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=25">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head><body>
 <div class="wrap">
@@ -258,14 +258,14 @@ export const KADI_DASHBOARD_HTML = `<!DOCTYPE html>
     <aside><div style="position:sticky;top:16px"><p class="muted" style="margin-top:0;font-weight:600">Live preview of your customer's pass</p><div id="preview"></div></div></aside>
   </div>
 </div>
-<script src="/qrcode.js?v=24"></script><script src="/lib.js?v=24"></script><script src="/dashboard.js?v=24"></script>
+<script src="/qrcode.js?v=25"></script><script src="/lib.js?v=25"></script><script src="/dashboard.js?v=25"></script>
 </body></html>`;
 
 export const KADI_JOIN_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Join Loyalty Club · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=25">
 </head><body>
 <div class="center"><div class="panel">
   <div id="tablePill" class="badge-pill" hidden style="margin:0 auto 12px;display:table"></div>
@@ -292,7 +292,7 @@ export const KADI_JOIN_HTML = `<!DOCTYPE html>
   </div>
   <p id="missing" class="muted" hidden>This QR or NFC link is not active.</p>
 </div></div>
-<script src="/qrcode.js?v=24"></script><script src="/lib.js?v=24"></script><script src="/join.js?v=24"></script>
+<script src="/qrcode.js?v=25"></script><script src="/lib.js?v=25"></script><script src="/join.js?v=25"></script>
 </body></html>`;
 
 export const KADI_CARD_HTML = `<!DOCTYPE html>
@@ -301,7 +301,7 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
 <title>My Digital Wallet Card</title><meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#214660" id="theme">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=25">
 </head><body>
 <div class="center"><div class="panel">
   <div id="tableBanner" class="badge-pill" hidden style="margin:0 auto 10px;display:table"></div>
@@ -354,14 +354,14 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
   </div>
   <p class="err" id="err" style="text-align:center"></p>
 </div></div>
-<script src="/qrcode.js?v=24"></script><script src="/lib.js?v=24"></script><script src="/cardpage.js?v=24"></script>
+<script src="/qrcode.js?v=25"></script><script src="/lib.js?v=25"></script><script src="/cardpage.js?v=25"></script>
 </body></html>`;
 
 export const KADI_REVIEW_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>How was your visit? · Tap-to-Review</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=25">
 </head><body>
 <div class="center"><div class="panel">
   <div class="card-box" id="revBox">
@@ -403,7 +403,7 @@ export const KADI_REVIEW_HTML = `<!DOCTYPE html>
     <div id="revDone" hidden style="text-align:center;padding:12px 0"></div>
   </div>
 </div></div>
-<script src="/qrcode.js"></script><script src="/lib.js"></script><script src="/review.js"></script>
+<script src="/qrcode.js?v=25"></script><script src="/lib.js?v=25"></script><script src="/review.js?v=25"></script>
 </body></html>`;
 
 export const KADI_STAFF_HTML = `<!DOCTYPE html>
@@ -416,7 +416,7 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
 <meta name="theme-color" content="#0D1E2D">
 <link rel="manifest" id="staffManifest" href="/staff-manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css?v=24">
+<link rel="stylesheet" href="/style.css?v=25">
 </head><body class="staff-pwa">
 <div class="wrap" style="max-width:490px;padding-top:16px;padding-bottom:44px">
   <div class="nav">
@@ -441,7 +441,7 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
       <input id="venueSlug" placeholder="e.g. 7star-ai-en84" maxlength="64" autocapitalize="none" autocomplete="off" required>
     </div>
     <label for="pin">4–8 Digit Staff PIN</label>
-    <input id="pin" type="password" inputmode="numeric" pattern="\\d*" maxlength="8" autocomplete="off" placeholder="••••" required>
+    <input id="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" title="Enter 4 to 8 digits (0-9)" autocomplete="off" placeholder="e.g. 1234" required>
     <div class="err" id="loginErr" role="alert"></div>
     <button class="btn brand" style="width:100%;margin-top:10px">Unlock Staff Rewards App</button>
   </form>
@@ -493,14 +493,14 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
     </details>
   </div>
 </div>
-<script src="/qrcode.js?v=24"></script><script src="/lib.js?v=24"></script><script src="/staff.js?v=24"></script>
+<script src="/qrcode.js?v=25"></script><script src="/lib.js?v=25"></script><script src="/staff.js?v=25"></script>
 </body></html>`;
 
 export const KADI_POSTER_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Printable A5 QR &amp; NFC Standee · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=25">
 </head><body>
 <div class="noprint" style="text-align:center;padding:14px;display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap">
   <button type="button" class="btn primary" id="modeJoin">Loyalty Club Standee</button>
@@ -509,10 +509,10 @@ export const KADI_POSTER_HTML = `<!DOCTYPE html>
   <button type="button" class="btn brand" id="print">🖨️ Print A5 / Save PDF</button>
 </div>
 <div id="poster"></div>
-<script src="/qrcode.js"></script><script src="/lib.js"></script><script src="/poster.js"></script>
+<script src="/qrcode.js?v=25"></script><script src="/lib.js?v=25"></script><script src="/poster.js?v=25"></script>
 </body></html>`;
 
-export const KADI_SW_JS = `const CACHE = "kadi-trytappi-v2.4-staff-pwa";
+export const KADI_SW_JS = `const CACHE = "kadi-trytappi-v2.5-pin-fix";
 const SHELL = [
   "/", "/dashboard", "/card", "/join", "/review", "/staff", "/poster", "/privacy", "/terms",
   "/style.css", "/lib.js", "/qrcode.js", "/index.js", "/dashboard.js", "/cardpage.js", "/join.js", "/review.js", "/staff.js", "/poster.js",

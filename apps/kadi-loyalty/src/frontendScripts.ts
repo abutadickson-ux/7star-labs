@@ -386,7 +386,7 @@ export const KADI_DASHBOARD_JS = `(() => {
     const s = await api("/api/programs/" + cur.id + "/stats");
     const max = Math.max(1, ...s.daily.map((d) => d.n));
     const wa = (name, phone, msg) => {
-      const n = (phone || "").replace(/[^\\d]/g, "");
+      const n = (phone || "").replace(/[^0-9]/g, "");
       if (!n) return '<span class="muted">no phone</span>';
       return '<a class="btn small" target="_blank" rel="noopener" href="https://wa.me/' + n + "?text=" + encodeURIComponent(msg) + '">WhatsApp</a>';
     };
@@ -494,8 +494,8 @@ export const KADI_DASHBOARD_JS = `(() => {
       f("mpesa_till", "Optional M-Pesa Till / Paybill (for East Africa branches)", "text", 'maxlength="32"') +
 
       '<hr style="border:0;border-top:1px solid var(--line);margin:18px 0">' +
-      '<label for="staffPin">Staff Scanner PIN ' + (creating ? "(4–8 digits, required)" : "(leave blank to keep current PIN)") + "</label>" +
-      '<input id="staffPin" inputmode="numeric" pattern="\\d{4,8}" maxlength="8" autocomplete="off" ' + (creating ? "required" : "") + ">" +
+      '<label for="staffPin">Staff Scanner PIN ' + (creating ? "(4–8 digits, required)" : "(4–8 digits, or leave blank to keep current PIN)") + "</label>" +
+      '<input id="staffPin" type="text" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" title="Enter 4 to 8 digits (0-9)" placeholder="' + (creating ? "e.g. 1234" : "Leave blank to keep current PIN, or enter new 4–8 digit PIN") + '" autocomplete="off" ' + (creating ? "required" : "") + ">" +
       '<div class="err" id="sErr" role="alert"></div>' +
       '<button class="btn brand" style="width:100%" id="sBtn">' + (creating ? "Launch Digital Card" : "Save Card & Format Settings") + "</button></form>";
 
@@ -521,9 +521,24 @@ export const KADI_DASHBOARD_JS = `(() => {
         el.oninput = () => { d[k] = numeric.includes(k) ? +el.value : el.value; renderPreview(); };
       }
     });
+    const pinField = $("#staffPin");
+    if (pinField) {
+      pinField.addEventListener("input", () => {
+        const cleaned = pinField.value.replace(/[^0-9]/g, "").slice(0, 8);
+        if (pinField.value !== cleaned) pinField.value = cleaned;
+        pinField.setCustomValidity("");
+      });
+    }
     $("#sf").onsubmit = async (e) => {
-      e.preventDefault(); $("#sBtn").disabled = true; $("#sErr").textContent = "";
-      const body = { ...d, staffPin: $("#staffPin").value };
+      e.preventDefault();
+      const cleanPin = ($("#staffPin").value || "").replace(/[^0-9]/g, "");
+      $("#staffPin").value = cleanPin;
+      if ((creating || cleanPin.length > 0) && (cleanPin.length < 4 || cleanPin.length > 8)) {
+        $("#sErr").textContent = "Staff PIN must be 4 to 8 numbers (0–9).";
+        return;
+      }
+      $("#sBtn").disabled = true; $("#sErr").textContent = "";
+      const body = { ...d, staffPin: cleanPin };
       try {
         if (creating) { const r = await api("/api/programs", { method: "POST", body }); toast("Digital card launched!"); tab = "share"; await reload(r.id); }
         else { await api("/api/programs/" + cur.id, { method: "PUT", body }); toast("Settings saved"); await reload(cur.id); }
@@ -1174,12 +1189,24 @@ export const KADI_STAFF_JS = `(() => {
     renderNet();
   }
 
+  $("#pin").addEventListener("input", () => {
+    const cleaned = $("#pin").value.replace(/[^0-9]/g, "").slice(0, 8);
+    if ($("#pin").value !== cleaned) $("#pin").value = cleaned;
+    $("#pin").setCustomValidity("");
+  });
+
   $("#loginF").onsubmit = async (e) => {
     e.preventDefault();
     const targetSlug = (urlSlug || $("#venueSlug").value || "").trim().toLowerCase();
     if (!targetSlug) { $("#loginErr").textContent = "Enter your venue code / slug"; return; }
+    const cleanPin = ($("#pin").value || "").replace(/[^0-9]/g, "");
+    $("#pin").value = cleanPin;
+    if (cleanPin.length < 4 || cleanPin.length > 8) {
+      $("#loginErr").textContent = "Enter your 4 to 8 digit Staff PIN (numbers 0–9).";
+      return;
+    }
     try {
-      const res = await api("/api/staff/login", { method: "POST", body: { slug: targetSlug, pin: $("#pin").value } });
+      const res = await api("/api/staff/login", { method: "POST", body: { slug: targetSlug, pin: cleanPin } });
       slug = res.program.slug;
       localStorage.setItem("kadi:last_staff_slug", slug);
       syncManifestLink(slug);

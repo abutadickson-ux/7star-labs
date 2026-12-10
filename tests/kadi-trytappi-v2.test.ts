@@ -104,11 +104,26 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       '/poster.js',
       '/sw.js',
     ]) {
-      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=24`), env);
+      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=25`), env);
       expect(jsRes.status, `Expected 200 on ${jsRoute}`).toBe(200);
       const jsSource = await jsRes.text();
       expect(() => new vm.Script(jsSource, { filename: jsRoute }), `SyntaxError in ${jsRoute}`).not.toThrow();
+      // Guard against double-escaped JS string regexes turning \d into literal 'd' inside HTML pattern="" attributes
+      expect(jsSource).not.toContain('pattern="\\d');
+      expect(jsSource).not.toContain('pattern="d{');
     }
+
+    // Verify both Merchant Studio (/dashboard.js) and Staff PWA (/staff) emit valid [0-9]{4,8} PIN patterns
+    const dashJs = await (await worker.fetch(new Request(`${ORIGIN}/dashboard.js?v=25`), env)).text();
+    const staffHtml = await (await worker.fetch(new Request(`${ORIGIN}/staff`), env)).text();
+    expect(dashJs).toContain('pattern="[0-9]{4,8}"');
+    expect(staffHtml).toContain('pattern="[0-9]{4,8}"');
+    const html5PinRegex = new RegExp('^(?:[0-9]{4,8})$');
+    expect(html5PinRegex.test('1234')).toBe(true);
+    expect(html5PinRegex.test('482910')).toBe(true);
+    expect(html5PinRegex.test('12345678')).toBe(true);
+    expect(html5PinRegex.test('123')).toBe(false);
+    expect(html5PinRegex.test('dddd')).toBe(false);
 
     // Merchant 14-day trial self-signup
     const signupRes = await worker.fetch(
