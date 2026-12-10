@@ -107,6 +107,7 @@ export const KadiProgramUpsertSchema = z
       .default('')
       .transform((s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3)),
     point_ttl_days: z.coerce.number().int().min(30).max(1095).default(365),
+    ksh_per_point: z.coerce.number().int().min(1).max(10_000).default(1),
     currency: KenyanShillingCurrencySchema,
     stamp_goal: z.coerce.number().int().min(3).max(20).default(10),
     stamp_min_spend: z.coerce.number().int().min(0).max(1_000_000).default(500),
@@ -215,6 +216,7 @@ export const KadiStaffActSchema = z.object({
     'stamp',
     'bill',
     'redeem',
+    'redeem_points',
     'prepaid_spend',
     'punch_pass',
     'verify_membership',
@@ -260,6 +262,17 @@ export const KadiOtpVerifySchema = z.object({
     .string()
     .trim()
     .regex(/^[0-9]{4,6}$/, 'Enter the 4-digit verification code'),
+});
+
+export const KadiCustomerAlertsPrefSchema = z.object({
+  muteAlerts: z.coerce.boolean(),
+});
+
+export const KadiExpiryCronRequestSchema = z.object({
+  programId: z.coerce.number().int().min(1).optional(),
+  nowUnixSec: z.coerce.number().int().min(1_000_000_000).optional(),
+  maxMessagesPerRun: z.coerce.number().int().min(1).max(500).default(100),
+  origin: z.string().trim().max(120).default('https://kadi.7starlabs.com'),
 });
 
 /**

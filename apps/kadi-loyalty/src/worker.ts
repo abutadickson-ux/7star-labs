@@ -20,6 +20,7 @@ import {
   KADI_STAFF_JS,
 } from './frontendScripts.ts';
 import { KADI_START_HTML, KADI_START_JS } from './vectorPosterAndWizard.ts';
+import { runDailyFifoExpiryAndWarningSweep } from './fifoExpiryPipeline.ts';
 import {
   handleKadiApiRequest,
   isKadiHttpError,
@@ -252,6 +253,7 @@ export function createKadiWorkerHandler(vendorOverride?: Partial<KadiVendorAsset
           await env.DB.prepare('DELETE FROM sessions WHERE expires_at<?').bind(t).run();
           await env.DB.prepare('DELETE FROM attempts WHERE window_start<?').bind(t - 86_400).run();
           await runAutomatedRetentionSweep(env);
+          await runDailyFifoExpiryAndWarningSweep(env);
         })()
       );
     },

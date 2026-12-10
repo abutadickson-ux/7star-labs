@@ -516,7 +516,7 @@ export const KADI_START_HTML = `<!DOCTYPE html>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>5-Minute Loyalty Card &amp; Counter Poster Builder · Kadi Kenya (KSh)</title>
 <meta name="description" content="Launch your digital loyalty card and download a print-ready vector A5/A4 counter QR poster in under 5 minutes. 14-day free trial, strictly Kenyan Shillings (KSh).">
-<link rel="stylesheet" href="/style.css?v=28">
+<link rel="stylesheet" href="/style.css?v=29">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head>
 <body>
@@ -722,9 +722,9 @@ export const KADI_START_HTML = `<!DOCTYPE html>
     </aside>
   </div>
 </main>
-<script src="/qrcode.js?v=28"></script>
-<script src="/lib.js?v=28"></script>
-<script src="/start.js?v=28"></script>
+<script src="/qrcode.js?v=29"></script>
+<script src="/lib.js?v=29"></script>
+<script src="/start.js?v=29"></script>
 </body>
 </html>`;
 

@@ -164,7 +164,7 @@ function renderPass(p, c, opts = {}) {
       (c.rewards_available > 0) ||
       ((c.prepaid_balance || 0) > 0) ||
       ((c.pass_remaining || 0) > 0) ||
-      ((p.kind === "points" || p.kind === "tier") && (c.points || 0) >= (p.point_goal || 100))
+      ((p.kind === "points" || p.kind === "tier") && (c.points || 0) > 0)
     )
   );
   const nowSec = Math.floor(Date.now() / 1000);
@@ -350,7 +350,7 @@ export const KADI_DASHBOARD_JS = `(() => {
   let programs = [], cur = null, tab = "overview", draft = null, authed = false, meInfo = null;
   const DEFAULTS = {
     name: "", tagline: "", c1: "#214660", c2: "#e275a0", fg: "#faf5ed", kind: "stamp", currency: "KSh ",
-    stamp_goal: 10, stamp_min_spend: 500, spend_per_point: 100, point_goal: 100, silver_at: 500, gold_at: 1500,
+    stamp_goal: 10, stamp_min_spend: 500, spend_per_point: 100, point_goal: 100, point_ttl_days: 365, ksh_per_point: 1, silver_at: 500, gold_at: 1500,
     reward: "Free artisan coffee", welcome_stamps: 1,
     prepaid_topup_price: 2500, prepaid_bonus_pct: 10,
     membership_price: 3000, membership_days: 30,
@@ -539,6 +539,14 @@ export const KADI_DASHBOARD_JS = `(() => {
       "</div>" +
       '<div class="card-box"><h3>Visits (Last 14 Days)</h3>' +
         '<div class="spark">' + (s.daily.map((d) => '<div title="' + esc(d.d) + ": " + d.n + '" style="height:' + ((d.n / max) * 100) + '%"></div>').join("") || '<span class="muted">No visits logged yet — print your QR standee in the QR &amp; NFC tab!</span>') + "</div></div>" +
+      '<div class="card-box" style="margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">365-Day FIFO Point Liability &amp; Breakage Accounting</h3><button type="button" class="btn small primary" id="runExpiryBtn">Run 09:00 EAT Expiry &amp; Breakage Check</button></div>' +
+        '<p class="muted" style="margin:6px 0 10px">Oldest point batches burn first (FIFO). Daily 09:00 AM EAT cron retires expired 365-day batches (<code>BREAKAGE_EXPIRE</code>) and dispatches consolidated 30-day &amp; 7-day Meta Utility notices (~KSh 0.52/msg) with SMS failover &amp; KDPA STOP/TOKA suppression.</p>' +
+        '<div class="stat-grid" style="margin-bottom:0">' +
+          '<div class="stat"><b>' + fmtNum(s.activePointsLiability || 0) + ' pts</b><span>Active Liability (KSh ' + fmtNum(s.activeKshLiability || 0) + ')</span></div>' +
+          '<div class="stat"><b>' + fmtNum(s.expiring30dPoints || 0) + ' pts</b><span>Expiring Within 30d</span></div>' +
+          '<div class="stat"><b>' + fmtNum(s.breakageExpiredPoints || 0) + ' pts</b><span>Retired Breakage (KSh ' + fmtNum(s.breakageKshRetired || 0) + ')</span></div>' +
+          '<div class="stat"><b>' + fmtNum(s.expiryAlertsSent || 0) + '</b><span>Consolidated 30d/7d Notices</span></div>' +
+        '</div></div>' +
       '<div class="card-box" style="margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Automated Birthdays &amp; "We Miss You"</h3><button type="button" class="btn small brand" id="runAutoBtn">Run Retention Sweep Now</button></div>' +
         '<p class="muted" style="margin:8px 0 0">Daily cron automatically unlocks birthday rewards and dispatches win-back campaigns after ' + (cur.winback_days || 30) + " inactive days.</p></div>" +
       '<div class="card-box" style="margin-top:14px"><h3>Lapsed Guests (' + (cur.winback_days || 30) + '+ Days)</h3>' +
@@ -554,6 +562,15 @@ export const KADI_DASHBOARD_JS = `(() => {
         toast("Sweep done: " + r.birthdayCount + " birthday & " + r.winbackCount + " win-back triggers");
       } catch (err) { toast(err.message, true); }
       rab.disabled = false;
+    };
+    const reb = $("#runExpiryBtn");
+    if (reb) reb.onclick = async () => {
+      reb.disabled = true;
+      try {
+        const r = await api("/api/programs/" + cur.id + "/expiry-sweep/run", { method: "POST", body: {} });
+        toast("FIFO check complete: " + r.expiredPointsTotal + " pts retired (KSh " + fmtNum(r.kshLiabilityRetiredTotal) + ") · " + (r.alerts30dSent + r.alerts7dSent) + " notices sent");
+        overview();
+      } catch (err) { toast(err.message, true); reb.disabled = false; }
     };
   }
 
@@ -608,7 +625,7 @@ export const KADI_DASHBOARD_JS = `(() => {
       '<div id="o-stamp"><div class="row"><div>' + f("stamp_goal", "Stamps for reward (3–20)", "number", 'min="3" max="20"') + "</div><div>" + f("stamp_min_spend", "Min spend per stamp (0 = none)", "number", 'min="0"') + "</div></div>" +
         f("welcome_stamps", "Free welcome stamps on join (0–5)", "number", 'min="0" max="5"') + "</div>" +
 
-      '<div id="o-points"><div class="row"><div>' + f("spend_per_point", "Spend per 1 point", "number", 'min="1"') + "</div><div>" + f("point_goal", "Points needed for reward", "number", 'min="5"') + "</div></div></div>" +
+      '<div id="o-points"><div class="row"><div>' + f("spend_per_point", "Spend per 1 point (KSh)", "number", 'min="1"') + "</div><div>" + f("point_goal", "Points needed for reward", "number", 'min="5"') + '</div></div><div class="row"><div>' + f("point_ttl_days", "FIFO Point Expiry TTL (days, default 365)", "number", 'min="30" max="1095"') + "</div><div>" + f("ksh_per_point", "Accounting Value per Point (KSh)", "number", 'min="1" max="10000"') + "</div></div></div>" +
 
       '<div id="o-tier"><div class="row"><div>' + f("silver_at", "Silver threshold (1.5× pts)", "number", 'min="1"') + "</div><div>" + f("gold_at", "Gold threshold (2× pts)", "number", 'min="2"') + "</div></div></div>" +
 
@@ -647,7 +664,7 @@ export const KADI_DASHBOARD_JS = `(() => {
     };
     sync();
     $("#kindSeg").onclick = (e) => { const b = e.target.closest("button[data-k]"); if (b) { d.kind = b.dataset.k; sync(); renderPreview(); } };
-    const numeric = ["stamp_goal","stamp_min_spend","spend_per_point","point_goal","silver_at","gold_at","welcome_stamps","prepaid_topup_price","prepaid_bonus_pct","membership_price","membership_days","pass_visits","pass_price","auto_stamp_cooldown_min"];
+    const numeric = ["stamp_goal","stamp_min_spend","spend_per_point","point_goal","point_ttl_days","ksh_per_point","silver_at","gold_at","welcome_stamps","prepaid_topup_price","prepaid_bonus_pct","membership_price","membership_days","pass_visits","pass_price","auto_stamp_cooldown_min"];
     const booleans = ["auto_stamp_enabled","require_phone_on_join"];
     Object.keys(DEFAULTS).forEach((k) => {
       const el = $("#" + k);
@@ -1009,6 +1026,27 @@ export const KADI_CARDPAGE_JS = `(() => {
     } catch {}
   };
 
+  const muteBtn = $("#btnMuteAlerts");
+  if (muteBtn) {
+    muteBtn.onclick = async () => {
+      const nextMute = !(activeCustomer && activeCustomer.marketing_opt_out);
+      muteBtn.disabled = true;
+      try {
+        const r = await api("/api/card/" + encodeURIComponent(token) + "/alerts-pref", {
+          method: "POST",
+          body: { muteAlerts: nextMute },
+        });
+        if (activeCustomer) activeCustomer.marketing_opt_out = r.marketingOptOut;
+        muteBtn.textContent = r.marketingOptOut ? "🔔 Resume Expiry Alerts" : "🔕 Mute Expiry Alerts";
+        toast(r.marketingOptOut ? "🔕 Expiry alerts muted under KDPA" : "🔔 Expiry alerts re-enabled");
+      } catch (err) {
+        toast(err.message || "Could not update alert preference", true);
+      } finally {
+        muteBtn.disabled = false;
+      }
+    };
+  }
+
   const rotBtn = $("#btnRotateKey");
   if (rotBtn) {
     rotBtn.onclick = async () => {
@@ -1140,7 +1178,7 @@ export const KADI_CARDPAGE_JS = `(() => {
       (activeCustomer.rewards_available > 0) ||
       ((activeCustomer.prepaid_balance || 0) > 0) ||
       ((activeCustomer.pass_remaining || 0) > 0) ||
-      ((curProg.kind === "points" || curProg.kind === "tier") && (activeCustomer.points || 0) >= (curProg.point_goal || 100))
+      ((curProg.kind === "points" || curProg.kind === "tier") && (activeCustomer.points || 0) > 0)
     );
     if (!hasRedeemable || !activeCustomer.totp_seed_hex) return;
     const nowSec = Math.floor(Date.now() / 1000);
@@ -1205,6 +1243,8 @@ export const KADI_CARDPAGE_JS = `(() => {
       $("#hint").textContent = "Your 2-Minute Rotating Redemption QR unlocks automatically as soon as a reward or prepaid balance is ready.";
     }
     $("#btnReview").href = "/review/" + encodeURIComponent(program.slug) + "?code=" + encodeURIComponent(customer.code);
+    const mb = $("#btnMuteAlerts");
+    if (mb) mb.textContent = customer.marketing_opt_out ? "🔔 Resume Expiry Alerts" : "🔕 Mute Expiry Alerts";
     const banner = offlineAt
       ? '<div class="offline-note">Offline: showing saved card from ' + esc(new Date(offlineAt).toLocaleTimeString()) + ". 2-minute rotating pass continues working offline!</div>"
       : "";
@@ -1656,10 +1696,19 @@ export const KADI_STAFF_JS = `(() => {
       '<div class="netbar" style="margin-top:10px;background:#162D42;color:#FAF6F0;border-color:#F4B860">Pending ' + esc(pc.purchase_kind) + " (" + esc(pc.currency) + pc.expected_amount + ') <button type="button" class="btn small primary" data-settle="' + esc(pc.id) + '" data-exp="' + pc.expected_amount + '">Confirm Paid at Till</button></div>'
     ).join("");
 
-    const needsTotpField = p.kind === "prepaid" || p.kind === "multivisit" || (c.rewards_available > 0);
+    const canBurnPointsFifo = (p.kind === "points" || p.kind === "tier") && (c.points || 0) > 0;
+    const needsTotpField = p.kind === "prepaid" || p.kind === "multivisit" || (c.rewards_available > 0) || canBurnPointsFifo;
     const totpInputHtml = needsTotpField
       ? '<label for="actTotp">🔒 Guest&#39;s Live 8-Digit 2-Min Pass Code (required to deduct or redeem)</label>' +
         '<input id="actTotp" inputmode="numeric" maxlength="24" autocomplete="off" placeholder="e.g. 4829-1037" style="font:800 16px ui-monospace,Consolas,monospace;letter-spacing:.12em">'
+      : "";
+    const fifoBurnHtml = canBurnPointsFifo
+      ? '<div style="margin-top:10px;padding:10px;border-radius:10px;border:1px solid #24435E;background:#091826">' +
+          '<label for="burnPtsAmt" style="margin-top:0">🔥 Burn Points (FIFO Oldest-First · 1 pt = KSh ' + (p.ksh_per_point || 1) + ')</label>' +
+          '<div class="row" style="grid-template-columns:1fr auto">' +
+            '<input id="burnPtsAmt" type="number" inputmode="numeric" min="1" max="' + (c.points || 1) + '" placeholder="Max ' + (c.points || 0) + ' pts">' +
+            '<button type="button" class="btn primary" data-a="redeem_points">Burn FIFO</button>' +
+          '</div></div>'
       : "";
 
     $("#cust").innerHTML = '<div class="staff-card" style="margin-top:12px">' +
@@ -1668,6 +1717,7 @@ export const KADI_STAFF_JS = `(() => {
       '<div class="kv"><span>Visits</span><b>' + c.visits + "</b></div>" +
       totpInputHtml +
       (c.rewards_available > 0 ? '<div class="unlocked" style="background:rgba(42,182,115,.18);color:#FAF6F0;border:1px solid #2AB673;border-radius:10px;padding:10px;margin:12px 0 0;font-weight:700">🎁 ' + c.rewards_available + " ready: " + esc(p.reward) + '<button type="button" class="btn primary" style="width:100%;margin-top:8px" data-a="redeem">Redeem Once Now</button></div>' : "") +
+      fifoBurnHtml +
       pendHtml + controls +
       '<button type="button" class="btn small" style="margin-top:12px" data-a="undo">Undo last action (15m)</button></div>';
   }
@@ -1699,7 +1749,11 @@ export const KADI_STAFF_JS = `(() => {
       body.amount = Math.round(+$("#amt").value);
       if (!(body.amount >= 1)) { toast("Enter amount", true); return; }
     }
-    if (action === "prepaid_spend" || action === "punch_pass" || action === "redeem") {
+    if (action === "redeem_points") {
+      body.amount = Math.round(+$("#burnPtsAmt").value);
+      if (!(body.amount >= 1)) { toast("Enter points to burn", true); return; }
+    }
+    if (action === "prepaid_spend" || action === "punch_pass" || action === "redeem" || action === "redeem_points") {
       const tIn = $("#actTotp");
       const totpVal = tIn ? tIn.value.trim() : "";
       if (!totpVal) {

@@ -10,6 +10,11 @@ import {
   type KadiWorkerEnv,
 } from '../apps/kadi-loyalty/src/index.ts';
 import {
+  buildTransactionalExpiryUtilityCopy,
+  KADI_UTILITY_TEMPLATE_NAME,
+  runDailyFifoExpiryAndWarningSweep,
+} from '../apps/kadi-loyalty/src/fifoExpiryPipeline.ts';
+import {
   currentTotpStep,
   deriveWalletTotpSeedHex,
   generateTotp8FromSeedHex,
@@ -26,6 +31,7 @@ function createSqliteD1Harness(): KadiD1DatabaseLike {
   db.exec(readFileSync(join(migDir, '0005_auto_stamp_pay_first.sql'), 'utf8'));
   db.exec(readFileSync(join(migDir, '0006_single_use_staff_pwa_rewards.sql'), 'utf8'));
   db.exec(readFileSync(join(migDir, '0007_sprint1_2_totp_wizard_batches.sql'), 'utf8'));
+  db.exec(readFileSync(join(migDir, '0008_sprint3_fifo_expiry_pipeline.sql'), 'utf8'));
 
   return {
     prepare(sql: string): KadiD1PreparedStatement {
@@ -114,7 +120,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       '/poster.js',
       '/sw.js',
     ]) {
-      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=28`), env);
+      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=29`), env);
       expect(jsRes.status, `Expected 200 on ${jsRoute}`).toBe(200);
       const jsSource = await jsRes.text();
       expect(() => new vm.Script(jsSource, { filename: jsRoute }), `SyntaxError in ${jsRoute}`).not.toThrow();
@@ -1561,5 +1567,441 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     expect(a4Text).toContain('/MediaBox [0 0 612.28 858.89]');
     expect(a4Text).toContain('/TrimBox [8.50 8.50 603.78 850.39]');
     expect(a4Text.toUpperCase()).not.toContain('TRIBE1');
+  });
+
+  it('9. Sprint 3 Exit Criteria A: Atomic FIFO Points Redemption (burns oldest batches first), Reversible 15m Undo & 365-Day BREAKAGE_EXPIRE Liability Retirement', async () => {
+    const whSecret = 'whsec_sprint3_fifo_breakage_2026';
+    const db = createSqliteD1Harness();
+    const env: KadiWorkerEnv = {
+      DB: db,
+      PBKDF2_ITERATIONS: '2000',
+      PAYMENT_WEBHOOK_SECRET: whSecret,
+    };
+    const worker = createKadiWorkerHandler();
+
+    const sRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/signup`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'finance@westlandsterrace.co.ke', password: 'StrongPassword123!' }),
+      }),
+      env
+    );
+    const mCookie = `kadi_m=${extractCookieValue(sRes, 'kadi_m')}`;
+
+    // Create a VIP Tier points programme where 1 pt = KSh 2 liability value
+    const pRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Westlands Sky Terrace',
+          reward: 'VIP Lounge Credit (1 pt = KSh 2)',
+          kind: 'tier',
+          currency: 'KSh ',
+          spend_per_point: 100,
+          silver_at: 500,
+          gold_at: 1500,
+          point_ttl_days: 365,
+          ksh_per_point: 2,
+          staffPin: '4422',
+        }),
+      }),
+      env
+    );
+    expect(pRes.status).toBe(200);
+    const prog = (await pRes.json()) as { id: number; slug: string };
+
+    const jRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Amina Hassan', phone: '0722334455' }),
+      }),
+      env
+    );
+    const patron = (await jRes.json()) as { token: string; code: string };
+    const custRow = await db
+      .prepare('SELECT id FROM customers WHERE code=?')
+      .bind(patron.code)
+      .first<{ id: number }>();
+    const cid = custRow!.id;
+
+    // Seed 3 distinct point batches with staggered expiry dates (total = 150 pts)
+    const now = Math.floor(Date.now() / 1000);
+    await db
+      .prepare(
+        `INSERT INTO loyalty_point_batches(program_id,customer_id,provider_ref,points_earned,points_remaining,status,earned_at,expires_at)
+         VALUES
+           (?,?,'BATCH_OLD_40',40,40,'ACTIVE',?,?),
+           (?,?,'BATCH_MID_50',50,50,'ACTIVE',?,?),
+           (?,?,'BATCH_NEW_60',60,60,'ACTIVE',?,?)`
+      )
+      .bind(
+        prog.id, cid, now - 355 * 86400, now + 10 * 86400,
+        prog.id, cid, now - 275 * 86400, now + 90 * 86400,
+        prog.id, cid, now - 65 * 86400, now + 300 * 86400
+      )
+      .run();
+    await db.prepare('UPDATE customers SET points=150, lifetime_points=150 WHERE id=?').bind(cid).run();
+
+    const stfLogin = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/login`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug: prog.slug, pin: '4422' }),
+      }),
+      env
+    );
+    const sCookie = `kadi_s=${extractCookieValue(stfLogin, 'kadi_s')}`;
+
+    // 1. Burning points WITHOUT live 2-minute TOTP is rejected (401)
+    const noTotpBurn = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/act`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: patron.code, action: 'redeem_points', amount: 70 }),
+      }),
+      env
+    );
+    expect(noTotpBurn.status).toBe(401);
+
+    // 2. Burn 70 points with live TOTP -> burns all 40 from BATCH_OLD_40 (DEPLETED) + 30 from BATCH_MID_50 (20 left), leaving BATCH_NEW_60 at 60!
+    const livePass = (await (await worker.fetch(new Request(`${ORIGIN}/api/card/${patron.token}`), env)).json()) as {
+      customer: { totp_display_code: string };
+    };
+    expect(livePass.customer.totp_display_code).toMatch(/^[0-9]{4}-[0-9]{4}$/);
+
+    const burnRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/act`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: patron.code,
+          action: 'redeem_points',
+          amount: 70,
+          totpCode: livePass.customer.totp_display_code,
+        }),
+      }),
+      env
+    );
+    expect(burnRes.status).toBe(200);
+    const burnJson = (await burnRes.json()) as { message: string; customer: { points: number } };
+    expect(burnJson.customer.points).toBe(80);
+    expect(burnJson.message).toContain('KSh 140');
+
+    const afterBurnBatches = await db
+      .prepare('SELECT provider_ref, points_remaining, status FROM loyalty_point_batches WHERE customer_id=? ORDER BY id ASC')
+      .bind(cid)
+      .all<{ provider_ref: string; points_remaining: number; status: string }>();
+    expect(afterBurnBatches.results).toEqual([
+      { provider_ref: 'BATCH_OLD_40', points_remaining: 0, status: 'DEPLETED' },
+      { provider_ref: 'BATCH_MID_50', points_remaining: 20, status: 'ACTIVE' },
+      { provider_ref: 'BATCH_NEW_60', points_remaining: 60, status: 'ACTIVE' },
+    ]);
+
+    // 3. 15-Minute Staff Undo restores exact FIFO batches (40, 50, 60) and balance (150)!
+    const undoRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/staff/act`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: sCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: patron.code, action: 'undo' }),
+      }),
+      env
+    );
+    expect(undoRes.status).toBe(200);
+    const afterUndoBatches = await db
+      .prepare('SELECT provider_ref, points_remaining, status FROM loyalty_point_batches WHERE customer_id=? ORDER BY id ASC')
+      .bind(cid)
+      .all<{ provider_ref: string; points_remaining: number; status: string }>();
+    expect(afterUndoBatches.results).toEqual([
+      { provider_ref: 'BATCH_OLD_40', points_remaining: 40, status: 'ACTIVE' },
+      { provider_ref: 'BATCH_MID_50', points_remaining: 50, status: 'ACTIVE' },
+      { provider_ref: 'BATCH_NEW_60', points_remaining: 60, status: 'ACTIVE' },
+    ]);
+
+    // 4. Advance clock +11 days so BATCH_OLD_40 expires -> run signed /api/webhooks/expiry-cron
+    const cronPayload = JSON.stringify({ nowUnixSec: now + 11 * 86400 });
+    const cronRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/expiry-cron`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-kadi-webhook-signature': await hmacHex(whSecret, cronPayload),
+        },
+        body: cronPayload,
+      }),
+      env
+    );
+    expect(cronRes.status).toBe(200);
+    const cronJson = (await cronRes.json()) as {
+      expiredBatchesCount: number;
+      expiredPointsTotal: number;
+      kshLiabilityRetiredTotal: number;
+    };
+    expect(cronJson.expiredBatchesCount).toBe(1);
+    expect(cronJson.expiredPointsTotal).toBe(40);
+    expect(cronJson.kshLiabilityRetiredTotal).toBe(80); // 40 pts * KSh 2/pt
+
+    // Re-running cron at exact same timestamp is 100% idempotent (0 duplicate breakage deductions)
+    const cronReplay = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/expiry-cron`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-kadi-webhook-signature': await hmacHex(whSecret, cronPayload),
+        },
+        body: cronPayload,
+      }),
+      env
+    );
+    const cronReplayJson = (await cronReplay.json()) as { expiredBatchesCount: number };
+    expect(cronReplayJson.expiredBatchesCount).toBe(0);
+
+    // Merchant Studio stats reflect active liability (110 pts = KSh 220) and retired breakage (40 pts = KSh 80)
+    const statsJson = (await (
+      await worker.fetch(new Request(`${ORIGIN}/api/programs/${prog.id}/stats`, { headers: { Cookie: mCookie } }), env)
+    ).json()) as {
+      activePointsLiability: number;
+      activeKshLiability: number;
+      breakageExpiredPoints: number;
+      breakageKshRetired: number;
+    };
+    expect(statsJson.activePointsLiability).toBe(110);
+    expect(statsJson.activeKshLiability).toBe(220);
+    expect(statsJson.breakageExpiredPoints).toBe(40);
+    expect(statsJson.breakageKshRetired).toBe(80);
+  });
+
+  it('10. Sprint 3 Exit Criteria B: Wallet-Consolidated 30d/7d Meta Utility (kadi_points_expiry_notice_v1), Zero Duplicates, SMS Failover & KDPA STOP/TOKA Suppression', async () => {
+    // 1. Guardrail check on approved Utility template copy
+    const sampleUtil = buildTransactionalExpiryUtilityCopy({
+      totalPoints: 245,
+      businessName: 'Kilimani Roast Club',
+      expiresAtUnixSec: 1_798_761_600,
+      passUrl: 'https://kadi.7starlabs.com/c/tok_sample',
+    });
+    expect(KADI_UTILITY_TEMPLATE_NAME).toBe('kadi_points_expiry_notice_v1');
+    expect(sampleUtil.textBody).toContain('Account Notice: You have 245 loyalty points at Kilimani Roast Club scheduled to expire on');
+    expect(sampleUtil.textBody).toContain('Reply STOP to mute alerts.');
+
+    const whSecret = 'whsec_sprint3_meta_kdpa_2026';
+    const db = createSqliteD1Harness();
+    const env: KadiWorkerEnv = {
+      DB: db,
+      PBKDF2_ITERATIONS: '2000',
+      PAYMENT_WEBHOOK_SECRET: whSecret,
+      META_APP_SECRET: whSecret,
+      META_WEBHOOK_VERIFY_TOKEN: 'kadi_meta_verify_tok',
+      WHATSAPP_ACCESS_TOKEN: 'wa_live_test_tok',
+      WHATSAPP_PHONE_NUMBER_ID: '109876543210',
+      SMS_WEBHOOK_URL: 'https://sms-gateway.internal.test/send',
+    };
+    const worker = createKadiWorkerHandler();
+
+    // Verify Meta GET webhook challenge handshake
+    const challengeRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/meta-whatsapp?hub.mode=subscribe&hub.verify_token=kadi_meta_verify_tok&hub.challenge=CHALLENGE_9876`),
+      env
+    );
+    expect(challengeRes.status).toBe(200);
+    expect(await challengeRes.text()).toBe('CHALLENGE_9876');
+
+    const sRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/signup`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'alerts@kilimaniroast.co.ke', password: 'StrongPassword123!' }),
+      }),
+      env
+    );
+    const mCookie = `kadi_m=${extractCookieValue(sRes, 'kadi_m')}`;
+
+    const pRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Kilimani Roast Club',
+          reward: 'KSh 1,000 Coffee Reward',
+          kind: 'points',
+          currency: 'KSh ',
+          spend_per_point: 100,
+          point_goal: 200,
+          staffPin: '8811',
+        }),
+      }),
+      env
+    );
+    const prog = (await pRes.json()) as { id: number; slug: string };
+
+    // Join Patron A (4 coffee visits in same week -> must receive 1 consolidated 30d WhatsApp Utility alert!)
+    const jA = await worker.fetch(
+      new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Kevin Mutua', phone: '0711999888' }),
+      }),
+      env
+    );
+    const patronA = (await jA.json()) as { token: string; code: string };
+    const cidA = (await db.prepare('SELECT id FROM customers WHERE code=?').bind(patronA.code).first<{ id: number }>())!.id;
+
+    // Join Patron B (non-WhatsApp feature-phone number -> WhatsApp returns 400 -> must automatically fail over to SMS!)
+    const jB = await worker.fetch(
+      new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Mary Wambui', phone: '0733444555' }),
+      }),
+      env
+    );
+    const patronB = (await jB.json()) as { token: string; code: string };
+    const cidB = (await db.prepare('SELECT id FROM customers WHERE code=?').bind(patronB.code).first<{ id: number }>())!.id;
+
+    const now = 1_790_000_000;
+    // Patron A has 4 separate batches expiring in 28-30 days (15 + 20 + 25 + 30 = 90 pts)
+    await db
+      .prepare(
+        `INSERT INTO loyalty_point_batches(program_id,customer_id,provider_ref,points_earned,points_remaining,status,earned_at,expires_at)
+         VALUES
+           (?,?,'COFFEE_1',15,15,'ACTIVE',?,?),
+           (?,?,'COFFEE_2',20,20,'ACTIVE',?,?),
+           (?,?,'COFFEE_3',25,25,'ACTIVE',?,?),
+           (?,?,'COFFEE_4',30,30,'ACTIVE',?,?)`
+      )
+      .bind(
+        prog.id, cidA, now - 337 * 86400, now + 28 * 86400,
+        prog.id, cidA, now - 336 * 86400, now + 29 * 86400,
+        prog.id, cidA, now - 335 * 86400, now + 29 * 86400 + 3600,
+        prog.id, cidA, now - 335 * 86400, now + 30 * 86400
+      )
+      .run();
+
+    // Patron B has 1 batch expiring in 6 days (65 pts -> 7-day urgent notice)
+    await db
+      .prepare(
+        `INSERT INTO loyalty_point_batches(program_id,customer_id,provider_ref,points_earned,points_remaining,status,earned_at,expires_at)
+         VALUES(?,?,'B_URGENT_65',65,65,'ACTIVE',?,?)`
+      )
+      .bind(prog.id, cidB, now - 359 * 86400, now + 6 * 86400)
+      .run();
+
+    const outboundCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const mockFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const u = String(input);
+      const parsedBody = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      outboundCalls.push({ url: u, body: parsedBody });
+
+      if (u.includes('graph.facebook.com')) {
+        // Patron B (254733444555) is a non-WhatsApp number -> return 400 to trigger immediate SMS failover
+        if (parsedBody.to === '254733444555') {
+          return new Response(JSON.stringify({ error: { message: 'Recipient not on WhatsApp' } }), { status: 400 });
+        }
+        return new Response(JSON.stringify({ messages: [{ id: 'wamid.KEVIN_30D_CONSOLIDATED' }] }), { status: 200 });
+      }
+      if (u.includes('sms-gateway.internal.test')) {
+        return new Response(JSON.stringify({ messageId: 'sms_failover_ok_01' }), { status: 200 });
+      }
+      return new Response('ok', { status: 200 });
+    };
+
+    const envWithMockFetch: KadiWorkerEnv = { ...env, fetchImpl: mockFetch };
+
+    const sweep1 = await runDailyFifoExpiryAndWarningSweep(env, {
+      nowUnixSec: now,
+      fetchFn: mockFetch,
+      throttleDelayMs: 0,
+    });
+    // Patron A: 1 consolidated 30d WhatsApp message (NOT 4!). Patron B: 1 WhatsApp failed -> 1 SMS failover!
+    expect(sweep1.alerts30dSent).toBe(1);
+    expect(sweep1.alerts7dSent).toBe(1);
+    expect(sweep1.smsFailoversUsed).toBe(1);
+    expect(outboundCalls.length).toBe(3); // 1 WA ok (Patron A) + 1 WA 400 (Patron B) + 1 SMS ok (Patron B)
+
+    const kevinWaCall = outboundCalls.find((c) => c.url.includes('graph.facebook.com') && c.body.to === '254711999888')!;
+    const tpl = kevinWaCall.body.template as { name: string; components: Array<{ parameters: Array<{ text: string }> }> };
+    expect(tpl.name).toBe('kadi_points_expiry_notice_v1');
+    expect(tpl.components[0]!.parameters[0]!.text).toBe('90'); // 15+20+25+30 consolidated!
+
+    // 2. Re-running sweep immediately dispatches ZERO duplicates!
+    outboundCalls.length = 0;
+    const sweep2 = await runDailyFifoExpiryAndWarningSweep(env, {
+      nowUnixSec: now + 60,
+      fetchFn: mockFetch,
+      throttleDelayMs: 0,
+    });
+    expect(sweep2.alerts30dSent).toBe(0);
+    expect(sweep2.alerts7dSent).toBe(0);
+    expect(outboundCalls.length).toBe(0);
+
+    // 3. Meta Webhook async failed status on Patron A's wamid triggers SMS failover WITHOUT double-charging quota!
+    const quotaBeforeWebhook = await db.prepare('SELECT msg_quota_used FROM merchants').bind().first<{ msg_quota_used: number }>();
+    expect(quotaBeforeWebhook?.msg_quota_used).toBe(2);
+
+    const metaStatusBody = JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                statuses: [{ id: 'wamid.KEVIN_30D_CONSOLIDATED', status: 'failed' }],
+                messages: [{ from: '254711999888', text: { body: 'TOKA' } }],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const metaWhRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/meta-whatsapp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-hub-signature-256': `sha256=${await hmacHex(whSecret, metaStatusBody)}`,
+        },
+        body: metaStatusBody,
+      }),
+      envWithMockFetch
+    );
+    expect(metaWhRes.status).toBe(200);
+    const metaWhJson = (await metaWhRes.json()) as { optOutsApplied: number; smsFailoversTriggered: number };
+    expect(metaWhJson.optOutsApplied).toBe(1); // KDPA Swahili 'TOKA' muted Patron A!
+    expect(metaWhJson.smsFailoversTriggered).toBe(1);
+
+    const quotaAfterWebhook = await db.prepare('SELECT msg_quota_used FROM merchants').bind().first<{ msg_quota_used: number }>();
+    expect(quotaAfterWebhook?.msg_quota_used).toBe(2); // Zero double-billing!
+
+    // 4. Advance +22 days so Patron A enters the 7-day window -> KDPA opt-out suppresses outbound alert with 0 network calls!
+    outboundCalls.length = 0;
+    const sweep7dMuted = await runDailyFifoExpiryAndWarningSweep(env, {
+      nowUnixSec: now + 22 * 86400,
+      fetchFn: mockFetch,
+      throttleDelayMs: 0,
+    });
+    expect(sweep7dMuted.suppressedOptOutCount).toBe(1);
+    expect(sweep7dMuted.alerts7dSent).toBe(0);
+    expect(outboundCalls.length).toBe(0);
+
+    // 5. Customer pass self-serve KDPA preference endpoint + full KDPA card erasure succeed cleanly
+    const prefRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/card/${patronB.token}/alerts-pref`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ muteAlerts: true }),
+      }),
+      env
+    );
+    expect(prefRes.status).toBe(200);
+
+    const delRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/card/${patronA.token}/delete`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+      }),
+      env
+    );
+    expect(delRes.status).toBe(200);
   });
 });

@@ -2,7 +2,9 @@ import { signGoogleWalletVipPass } from '@7star/payments';
 import { buildVapidAuthorizationHeader } from '@7star/ui';
 import {
   computeHaversineMeters,
+  KadiCustomerAlertsPrefSchema,
   KadiCustomerJoinSchema,
+  KadiExpiryCronRequestSchema,
   KadiExternalAutoStampWebhookSchema,
   KadiGeofenceCheckSchema,
   KadiInitiateCheckoutSchema,
@@ -23,6 +25,11 @@ import {
   type KadiCardKind,
   type KadiIndustry,
 } from './contracts.ts';
+import {
+  executeFifoPointsBurn,
+  processMetaWhatsappWebhookEvents,
+  runDailyFifoExpiryAndWarningSweep,
+} from './fifoExpiryPipeline.ts';
 import {
   buildCompactKadiTotpQr,
   currentTotpStep,
@@ -54,6 +61,13 @@ export interface KadiWorkerEnv {
   readonly PAYMENT_WEBHOOK_SECRET?: string | undefined;
   readonly WHATSAPP_ACCESS_TOKEN?: string | undefined;
   readonly WHATSAPP_PHONE_NUMBER_ID?: string | undefined;
+  readonly META_APP_SECRET?: string | undefined;
+  readonly META_WEBHOOK_VERIFY_TOKEN?: string | undefined;
+  readonly SMS_WEBHOOK_URL?: string | undefined;
+  readonly AT_SMS_API_KEY?: string | undefined;
+  readonly AT_SMS_USERNAME?: string | undefined;
+  readonly AT_SMS_SENDER_ID?: string | undefined;
+  readonly fetchImpl?: ((input: string | URL | Request, init?: RequestInit) => Promise<Response>) | undefined;
   readonly GOOGLE_WALLET_ISSUER_EMAIL?: string | undefined;
   readonly GOOGLE_WALLET_PRIVATE_KEY_PEM?: string | undefined;
   readonly GOOGLE_WALLET_ISSUER_ID?: string | undefined;
@@ -280,6 +294,7 @@ interface ProgramRow {
   industry?: KadiIndustry;
   logo_monogram?: string;
   point_ttl_days?: number;
+  ksh_per_point?: number;
   members?: number;
 }
 
@@ -426,7 +441,7 @@ function customerHasRedeemableValue(p: ProgramRow, c: CustomerRow): boolean {
   if (c.rewards_available > 0) return true;
   if ((c.prepaid_balance ?? 0) > 0) return true;
   if ((c.pass_remaining ?? 0) > 0) return true;
-  if ((p.kind === 'points' || p.kind === 'tier') && c.points >= p.point_goal) return true;
+  if ((p.kind === 'points' || p.kind === 'tier') && c.points > 0) return true;
   return false;
 }
 
@@ -632,6 +647,7 @@ export function serializePublicProgram(p: ProgramRow) {
     industry: p.industry ?? 'cafe',
     logo_monogram: monogram,
     point_ttl_days: p.point_ttl_days ?? 365,
+    ksh_per_point: p.ksh_per_point ?? 1,
     name: p.name,
     tagline: p.tagline,
     c1: p.c1,
@@ -701,6 +717,7 @@ export function serializePublicCustomer(
     totp_display_code: rewardTokens?.totpDisplayCode ?? null,
     totp_step_seconds: rewardTokens?.totpStepSeconds ?? TOTP_TIME_STEP_SECONDS,
     qr_secret_version: rewardTokens?.qrSecretVersion ?? (c.qr_secret_version ?? 1),
+    marketing_opt_out: Boolean(c.marketing_opt_out ?? 0),
     has_redeemable_value: rewardTokens?.hasRedeemableValue ?? false,
   };
   if (rewardTokens?.totpSeedHex) {
@@ -1234,16 +1251,41 @@ async function computeProgramStats(env: KadiWorkerEnv, p: ProgramRow) {
     p.id
   );
 
+  const kshPerPt = Math.max(1, p.ksh_per_point ?? 1);
+  const activePointsLiability = await scalar(
+    "SELECT COALESCE(SUM(points_remaining),0) n FROM loyalty_point_batches WHERE program_id=? AND status='ACTIVE' AND expires_at>?",
+    p.id,
+    t
+  );
+  const expiring30dPoints = await scalar(
+    "SELECT COALESCE(SUM(points_remaining),0) n FROM loyalty_point_batches WHERE program_id=? AND status='ACTIVE' AND expires_at>? AND expires_at<=?",
+    p.id,
+    t,
+    t + 30 * DAY_SEC
+  );
+  const breakageExpiredPoints = await scalar(
+    'SELECT COALESCE(SUM(points_expired),0) n FROM loyalty_breakage_logs WHERE program_id=?',
+    p.id
+  );
+  const breakageKshRetired = await scalar(
+    'SELECT COALESCE(SUM(ksh_liability_retired),0) n FROM loyalty_breakage_logs WHERE program_id=?',
+    p.id
+  );
+  const expiryAlertsSent = await scalar(
+    "SELECT COUNT(*) n FROM expiry_notification_logs WHERE program_id=? AND channel IN ('whatsapp_utility','sms_fallback','queued_local')",
+    p.id
+  );
+
   return {
     members: await scalar('SELECT COUNT(*) n FROM customers WHERE program_id=?', p.id),
     new7: await scalar('SELECT COUNT(*) n FROM customers WHERE program_id=? AND created_at>=?', p.id, since7),
     visits7: await scalar(
-      "SELECT COUNT(*) n FROM transactions WHERE program_id=? AND type IN ('stamp','bill','prepaid_spend','punch_pass','verify_membership') AND undone=0 AND created_at>=?",
+      "SELECT COUNT(*) n FROM transactions WHERE program_id=? AND type IN ('stamp','bill','prepaid_spend','punch_pass','verify_membership','redeem_points') AND undone=0 AND created_at>=?",
       p.id,
       since7
     ),
     redeemed: await scalar(
-      "SELECT COUNT(*) n FROM transactions WHERE program_id=? AND type='redeem' AND undone=0",
+      "SELECT COUNT(*) n FROM transactions WHERE program_id=? AND type IN ('redeem','redeem_points') AND undone=0",
       p.id
     ),
     pending: await scalar('SELECT COALESCE(SUM(rewards_available),0) n FROM customers WHERE program_id=?', p.id),
@@ -1252,6 +1294,12 @@ async function computeProgramStats(env: KadiWorkerEnv, p: ProgramRow) {
     totalReviews: Number(avgRatingRow?.total_r ?? 0),
     pushSubscribers,
     prepaidRevenue,
+    activePointsLiability,
+    activeKshLiability: activePointsLiability * kshPerPt,
+    expiring30dPoints,
+    breakageExpiredPoints,
+    breakageKshRetired,
+    expiryAlertsSent,
     daily,
     lapsed,
     birthdays,
@@ -1422,6 +1470,73 @@ export async function handleKadiApiRequest(
       restrictProgramId: prog.id,
     });
     return jsonResp({ ok: true, matchedCustomer: true, ...settled });
+  }
+
+  // Signed Daily 09:00 EAT / n8n Batch Worker Expiry & Breakage Sweep Webhook
+  if (path === '/api/webhooks/expiry-cron' && method === 'POST') {
+    const secret = env.PAYMENT_WEBHOOK_SECRET?.trim();
+    if (!secret) throw new KadiHttpError(503, 'Webhook secret not configured');
+    const rawText = await readBoundedText(req, 32_768);
+    const sig = req.headers.get('x-kadi-webhook-signature')?.trim() ?? '';
+    const expected = await hmacSha256Hex(secret, rawText);
+    if (!sig || !safeEqual(sig.toLowerCase(), expected.toLowerCase())) {
+      throw new KadiHttpError(401, 'Invalid expiry cron webhook signature');
+    }
+    let parsedJson: unknown = {};
+    if (rawText.trim()) {
+      try {
+        parsedJson = JSON.parse(rawText);
+      } catch {
+        throw new KadiHttpError(400, 'Invalid webhook JSON');
+      }
+    }
+    const input = parseZod(KadiExpiryCronRequestSchema, parsedJson);
+    const result = await runDailyFifoExpiryAndWarningSweep(env, {
+      programId: input.programId,
+      nowUnixSec: input.nowUnixSec,
+      maxMessagesPerRun: input.maxMessagesPerRun,
+      origin: input.origin || url.origin,
+    });
+    return jsonResp({ ok: true, ...result });
+  }
+
+  // Meta WhatsApp Cloud API Webhook (Verification + Delivery Status SMS Failover + KDPA STOP/TOKA Opt-Out)
+  if (path === '/api/webhooks/meta-whatsapp' && method === 'GET') {
+    const mode = url.searchParams.get('hub.mode');
+    const verifyTok = url.searchParams.get('hub.verify_token') ?? '';
+    const challenge = url.searchParams.get('hub.challenge') ?? '';
+    const expectedTok = (env.META_WEBHOOK_VERIFY_TOKEN || env.PAYMENT_WEBHOOK_SECRET || '').trim();
+    if (mode === 'subscribe' && expectedTok && safeEqual(verifyTok, expectedTok)) {
+      return new Response(challenge, { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+    }
+    throw new KadiHttpError(403, 'Meta webhook verification failed');
+  }
+
+  if (path === '/api/webhooks/meta-whatsapp' && method === 'POST') {
+    const secret = (env.META_APP_SECRET || env.PAYMENT_WEBHOOK_SECRET || '').trim();
+    if (!secret) throw new KadiHttpError(503, 'Meta webhook secret not configured');
+    const rawText = await readBoundedText(req, 32_768);
+    const sigHeader = (req.headers.get('x-hub-signature-256') ?? req.headers.get('x-kadi-webhook-signature') ?? '').trim();
+    const cleanSig = sigHeader.replace(/^sha256=/i, '');
+    const expected = await hmacSha256Hex(secret, rawText);
+    if (!cleanSig || !safeEqual(cleanSig.toLowerCase(), expected.toLowerCase())) {
+      throw new KadiHttpError(401, 'Invalid Meta webhook signature');
+    }
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(rawText);
+    } catch {
+      throw new KadiHttpError(400, 'Invalid Meta webhook JSON');
+    }
+    if (!parsedJson || typeof parsedJson !== 'object' || Array.isArray(parsedJson)) {
+      throw new KadiHttpError(400, 'Invalid Meta webhook payload');
+    }
+    const res = await processMetaWhatsappWebhookEvents({
+      env,
+      payload: parsedJson as Record<string, unknown>,
+      origin: url.origin,
+    });
+    return jsonResp({ ok: true, ...res });
   }
 
   // Multi-layer CSRF shield on all browser state-mutating endpoints
@@ -1792,7 +1907,7 @@ export async function handleKadiApiRequest(
     const salt = newSalt();
     const r = await env.DB.prepare(
       `INSERT INTO programs(
-        merchant_id,slug,join_code,industry,logo_monogram,point_ttl_days,
+        merchant_id,slug,join_code,industry,logo_monogram,point_ttl_days,ksh_per_point,
         name,tagline,c1,c2,fg,kind,currency,stamp_goal,stamp_min_spend,spend_per_point,
         point_goal,silver_at,gold_at,reward,welcome_stamps,staff_pin_hash,staff_pin_salt,created_at,
         prepaid_topup_price,prepaid_bonus_pct,membership_price,membership_days,pass_visits,pass_price,
@@ -1800,7 +1915,7 @@ export async function handleKadiApiRequest(
         auto_birthday_enabled,birthday_message,auto_winback_enabled,winback_days,winback_message,
         stripe_checkout_url,paypal_checkout_url,mpesa_till,
         auto_stamp_enabled,auto_stamp_cooldown_min,require_phone_on_join
-      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     )
       .bind(
         mid,
@@ -1809,6 +1924,7 @@ export async function handleKadiApiRequest(
         f.industry,
         f.logo_monogram,
         f.point_ttl_days,
+        f.ksh_per_point,
         f.name,
         f.tagline,
         f.c1,
@@ -1869,7 +1985,7 @@ export async function handleKadiApiRequest(
     }
     await env.DB.prepare(
       `UPDATE programs SET
-        industry=?,logo_monogram=?,point_ttl_days=?,
+        industry=?,logo_monogram=?,point_ttl_days=?,ksh_per_point=?,
         name=?,tagline=?,c1=?,c2=?,fg=?,kind=?,currency=?,stamp_goal=?,stamp_min_spend=?,spend_per_point=?,
         point_goal=?,silver_at=?,gold_at=?,reward=?,welcome_stamps=?,staff_pin_hash=?,staff_pin_salt=?,
         prepaid_topup_price=?,prepaid_bonus_pct=?,membership_price=?,membership_days=?,pass_visits=?,pass_price=?,
@@ -1883,6 +1999,7 @@ export async function handleKadiApiRequest(
         f.industry,
         f.logo_monogram,
         f.point_ttl_days,
+        f.ksh_per_point,
         f.name,
         f.tagline,
         f.c1,
@@ -1938,6 +2055,8 @@ export async function handleKadiApiRequest(
     const mid = await requireMerchant(env, req);
     const p = await ownedProgram(env, mid, Number(match[1]));
     const cid = Number(match[2]);
+    await env.DB.prepare('DELETE FROM expiry_notification_logs WHERE customer_id=? AND program_id=?').bind(cid, p.id).run();
+    await env.DB.prepare('DELETE FROM loyalty_breakage_logs WHERE customer_id=? AND program_id=?').bind(cid, p.id).run();
     await env.DB.prepare(
       'DELETE FROM point_batch_consumptions WHERE batch_id IN (SELECT id FROM loyalty_point_batches WHERE customer_id=? AND program_id=?)'
     )
@@ -2118,6 +2237,17 @@ export async function handleKadiApiRequest(
     const mid = await requireMerchant(env, req);
     const p = await ownedProgram(env, mid, Number(match[1]));
     const res = await runAutomatedRetentionSweep(env, p.id);
+    return jsonResp({ ok: true, ...res });
+  }
+
+  match = path.match(/^\/api\/programs\/(\d+)\/expiry-sweep\/run$/);
+  if (match && method === 'POST') {
+    const mid = await requireMerchant(env, req);
+    const p = await ownedProgram(env, mid, Number(match[1]));
+    const res = await runDailyFifoExpiryAndWarningSweep(env, {
+      programId: p.id,
+      origin: url.origin,
+    });
     return jsonResp({ ok: true, ...res });
   }
 
@@ -2402,12 +2532,32 @@ export async function handleKadiApiRequest(
     });
   }
 
+  match = path.match(/^\/api\/card\/([A-Za-z0-9_-]{10,40})\/alerts-pref$/);
+  if (match && method === 'POST') {
+    await throttle(env, `alertpref:${clientIp(req)}`, 15, 900);
+    const c = await env.DB.prepare('SELECT id, phone_norm FROM customers WHERE token=?')
+      .bind(match[1])
+      .first<{ id: number; phone_norm?: string }>();
+    if (!c) throw new KadiHttpError(404, 'Card not found');
+    const input = parseZod(KadiCustomerAlertsPrefSchema, await readBoundedJson(req));
+    const flag = input.muteAlerts ? 1 : 0;
+    await env.DB.prepare('UPDATE customers SET marketing_opt_out=? WHERE id=?').bind(flag, c.id).run();
+    if (c.phone_norm && c.phone_norm.length === 9) {
+      await env.DB.prepare('UPDATE customers SET marketing_opt_out=? WHERE phone_norm=?')
+        .bind(flag, c.phone_norm)
+        .run();
+    }
+    return jsonResp({ ok: true, marketingOptOut: input.muteAlerts });
+  }
+
   match = path.match(/^\/api\/card\/([A-Za-z0-9_-]{10,40})\/delete$/);
   if (match && method === 'POST') {
     const c = await env.DB.prepare('SELECT id FROM customers WHERE token=?')
       .bind(match[1])
       .first<{ id: number }>();
     if (!c) throw new KadiHttpError(404, 'Card not found');
+    await env.DB.prepare('DELETE FROM expiry_notification_logs WHERE customer_id=?').bind(c.id).run();
+    await env.DB.prepare('DELETE FROM loyalty_breakage_logs WHERE customer_id=?').bind(c.id).run();
     await env.DB.prepare(
       'DELETE FROM point_batch_consumptions WHERE batch_id IN (SELECT id FROM loyalty_point_batches WHERE customer_id=?)'
     )
@@ -3226,9 +3376,35 @@ export async function handleKadiApiRequest(
         .bind(pid, c.id, 'redeem', 1, ...snap, t, input.clientId ?? null)
         .run();
       msg = p.kind === 'coupon' ? 'Coupon redeemed!' : 'Reward redeemed!';
+    } else if (input.action === 'redeem_points') {
+      if (!input.totpCode) {
+        throw new KadiHttpError(
+          401,
+          'Enter the live 8-digit 2-minute rotating pass code from the customer card to burn points'
+        );
+      }
+      const ptsToBurn = input.amount ?? 0;
+      if (ptsToBurn < 1) throw new KadiHttpError(400, 'Enter the number of points to redeem');
+      await verifyAndLockCustomerTotp(env, p, c, input.totpCode, t);
+      try {
+        const burned = await executeFifoPointsBurn({
+          env,
+          programId: pid,
+          pointTtlDays: p.point_ttl_days ?? 365,
+          kshPerPoint: p.ksh_per_point ?? 1,
+          customerId: c.id,
+          pointsToBurn: ptsToBurn,
+          clientId: input.clientId ?? null,
+          nowUnixSec: t,
+        });
+        msg = `Redeemed ${burned.pointsBurned} pts (KSh ${burned.kshValueRedeemed} · ${burned.remainingPoints} pts left)`;
+      } catch (err) {
+        const status = (err as { status?: number })?.status ?? 400;
+        throw new KadiHttpError(status, err instanceof Error ? err.message : 'Points redemption failed');
+      }
     } else if (input.action === 'undo') {
       const last = await env.DB.prepare(
-        "SELECT * FROM transactions WHERE customer_id=? AND undone=0 AND type NOT IN ('undo','prepaid_topup','membership','multivisit_pass') ORDER BY id DESC LIMIT 1"
+        "SELECT * FROM transactions WHERE customer_id=? AND undone=0 AND type NOT IN ('undo','prepaid_topup','membership','multivisit_pass','breakage_expire') ORDER BY id DESC LIMIT 1"
       )
         .bind(c.id)
         .first<{
