@@ -64,6 +64,8 @@ export interface SaasBillingEnvLike {
   readonly DB: KadiD1DatabaseLike;
   readonly PAYMENT_WEBHOOK_SECRET?: string | undefined;
   readonly SAAS_BILLING_WEBHOOK_SECRET?: string | undefined;
+  readonly N8N_DARAJA_STK_WEBHOOK_URL?: string | undefined;
+  readonly SAAS_MPESA_TILL?: string | undefined;
   readonly DARAJA_CONSUMER_KEY?: string | undefined;
   readonly DARAJA_CONSUMER_SECRET?: string | undefined;
   readonly DARAJA_SHORTCODE?: string | undefined;
@@ -279,8 +281,111 @@ function formatDarajaNairobiTimestamp(unixSec: number): string {
   return iso.slice(0, 19).replace(/[-:T]/g, '');
 }
 
+export async function computeSaasStkIntentSig(
+  hmacFn: (secret: string, msg: string) => Promise<string>,
+  secret: string,
+  invoiceId: string
+): Promise<string> {
+  return (await hmacFn(secret, `kadi_stk_intent:v1:${invoiceId}`)).toLowerCase();
+}
+
+/**
+ * Zero-Trust Handshake called by the n8n "Initiate Kadi SaaS M-Pesa STK Push" workflow
+ * (`GET /api/webhooks/verify-stk-intent?invoice=<id>&sig=<hex64>`):
+ * - Always returns a structured verification envelope so tampered/expired requests fail closed (401 in n8n)
+ *   without triggering network retry delays or leaking secrets outside n8n's credential vault.
+ * - Supplies authoritative D1-backed KES amount, 254 phone, accountRef, and HMAC-signed Daraja CallBackURL.
+ */
+export async function verifySaasStkIntentHandshake(params: {
+  readonly env: SaasBillingEnvLike;
+  readonly invoiceId: string;
+  readonly submittedSig: string;
+  readonly origin: string;
+  readonly hmacFn: (secret: string, msg: string) => Promise<string>;
+  readonly nowUnixSec?: number | undefined;
+}): Promise<{
+  readonly ok: boolean;
+  readonly verified: boolean;
+  readonly reason?: string;
+  readonly invoiceId?: string;
+  readonly phoneNumber?: string;
+  readonly amountKes?: number;
+  readonly accountRef?: string;
+  readonly transactionDesc?: string;
+  readonly callbackUrl?: string;
+}> {
+  const whSecret = (params.env.SAAS_BILLING_WEBHOOK_SECRET || params.env.PAYMENT_WEBHOOK_SECRET || '').trim();
+  if (!whSecret) {
+    return { ok: false, verified: false, reason: 'webhook_secret_unconfigured' };
+  }
+
+  const cleanId = params.invoiceId.trim();
+  const cleanSig = params.submittedSig.trim().toLowerCase();
+  if (!/^inv_[a-z0-9]{6,24}$/.test(cleanId) || !/^[a-f0-9]{64}$/.test(cleanSig)) {
+    return { ok: false, verified: false, reason: 'malformed_intent_parameters' };
+  }
+
+  const expectedSig = await computeSaasStkIntentSig(params.hmacFn, whSecret, cleanId);
+  if (!safeEqualAscii(cleanSig, expectedSig)) {
+    return { ok: false, verified: false, reason: 'invalid_intent_signature' };
+  }
+
+  const inv = await params.env.DB.prepare(
+    `SELECT id, account_ref, target_plan, payer_phone_norm, expected_amount_kes, status, checkout_request_id, created_at
+     FROM saas_billing_invoices
+     WHERE id=?`
+  )
+    .bind(cleanId)
+    .first<{
+      id: string;
+      account_ref: string;
+      target_plan: KadiSaasPaidPlan;
+      payer_phone_norm: string;
+      expected_amount_kes: number;
+      status: string;
+      checkout_request_id: string;
+      created_at: number;
+    }>();
+
+  if (!inv) {
+    return { ok: false, verified: false, reason: 'invoice_not_found' };
+  }
+  if (inv.status !== 'pending') {
+    return { ok: false, verified: false, reason: 'invoice_not_pending' };
+  }
+  if ((inv.checkout_request_id ?? '').trim().length > 0) {
+    return { ok: false, verified: false, reason: 'stk_already_dispatched' };
+  }
+
+  const now = params.nowUnixSec ?? Math.floor(Date.now() / 1000);
+  if (now - inv.created_at > 300) {
+    return { ok: false, verified: false, reason: 'intent_expired' };
+  }
+  if (!/^[17]\d{8}$/.test(inv.payer_phone_norm)) {
+    return { ok: false, verified: false, reason: 'invalid_kenyan_msisdn' };
+  }
+
+  const cbSig = await params.hmacFn(whSecret, `daraja_cb:${inv.id}`);
+  const callbackUrl = `${params.origin.replace(/\/+$/, '')}/api/webhooks/saas-billing?invoice=${encodeURIComponent(inv.id)}&cb_sig=${cbSig}`;
+  const planName = inv.target_plan[0]!.toUpperCase() + inv.target_plan.slice(1);
+
+  return {
+    ok: true,
+    verified: true,
+    invoiceId: inv.id,
+    phoneNumber: `254${inv.payer_phone_norm}`,
+    amountKes: inv.expected_amount_kes,
+    accountRef: inv.account_ref.slice(0, 12),
+    transactionDesc: `Kadi ${planName}`.slice(0, 13),
+    callbackUrl,
+  };
+}
+
 async function triggerDarajaStkPush(params: {
   readonly env: SaasBillingEnvLike;
+  readonly invoiceId: string;
+  readonly whSecret: string;
+  readonly hmacFn: (secret: string, msg: string) => Promise<string>;
   readonly phoneNorm9: string;
   readonly amountKes: number;
   readonly accountRef: string;
@@ -288,7 +393,53 @@ async function triggerDarajaStkPush(params: {
   readonly callbackUrl: string;
   readonly nowUnixSec: number;
   readonly fetchFn: FetchLike;
-}): Promise<{ readonly dispatched: boolean; readonly checkoutRequestId: string; readonly customerMessage: string }> {
+}): Promise<{
+  readonly dispatched: boolean;
+  readonly checkoutRequestId: string;
+  readonly customerMessage: string;
+  readonly tillNumber?: string | undefined;
+}> {
+  // Path 1 (Primary): Authenticated n8n Daraja Production Vault Bridge (Zero secrets outside n8n)
+  const n8nStkUrl = params.env.N8N_DARAJA_STK_WEBHOOK_URL?.trim();
+  if (n8nStkUrl && params.whSecret) {
+    try {
+      const intentSig = await computeSaasStkIntentSig(params.hmacFn, params.whSecret, params.invoiceId);
+      const initReq: RequestInit = {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          invoiceId: params.invoiceId,
+          intentSig,
+        }),
+      };
+      if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        initReq.signal = AbortSignal.timeout(25_000);
+      }
+      const bridgeRes = await params.fetchFn(n8nStkUrl, initReq);
+      if (bridgeRes.ok) {
+        const bridgeJson = (await bridgeRes.json()) as {
+          ok?: boolean;
+          ResponseCode?: string;
+          CheckoutRequestID?: string;
+          CustomerMessage?: string;
+          tillNumber?: string;
+        };
+        if (bridgeJson.ResponseCode === '0' && bridgeJson.CheckoutRequestID) {
+          return {
+            dispatched: true,
+            checkoutRequestId: bridgeJson.CheckoutRequestID,
+            customerMessage:
+              bridgeJson.CustomerMessage ?? 'Enter your M-Pesa PIN on your phone to complete upgrade.',
+            tillNumber: bridgeJson.tillNumber,
+          };
+        }
+      }
+    } catch {
+      // Fall through cleanly to direct env Daraja or manual Till/Paybill instructions
+    }
+  }
+
+  // Path 2 (Fallback): Direct Daraja Worker Env Secrets
   const key = params.env.DARAJA_CONSUMER_KEY?.trim();
   const secret = params.env.DARAJA_CONSUMER_SECRET?.trim();
   const shortcode = params.env.DARAJA_SHORTCODE?.trim();
@@ -319,7 +470,7 @@ async function triggerDarajaStkPush(params: {
     const timestamp = formatDarajaNairobiTimestamp(params.nowUnixSec);
     const password = btoa(`${shortcode}${passkey}${timestamp}`);
     const partyB = params.env.DARAJA_PARTY_B?.trim() || shortcode;
-    const txType = params.env.DARAJA_TX_TYPE?.trim() || 'CustomerPayBillOnline';
+    const txType = params.env.DARAJA_TX_TYPE?.trim() || 'CustomerBuyGoodsOnline';
     const msisdn = `254${params.phoneNorm9}`;
 
     const stkRes = await params.fetchFn(`${baseUrl}/mpesa/stkpush/v1/processrequest`, {
@@ -338,8 +489,8 @@ async function triggerDarajaStkPush(params: {
         PartyB: partyB,
         PhoneNumber: msisdn,
         CallBackURL: params.callbackUrl,
-        AccountReference: params.accountRef,
-        TransactionDesc: params.description.slice(0, 20),
+        AccountReference: params.accountRef.slice(0, 12),
+        TransactionDesc: params.description.slice(0, 13),
       }),
     });
 
@@ -356,10 +507,11 @@ async function triggerDarajaStkPush(params: {
         dispatched: true,
         checkoutRequestId: stkJson.CheckoutRequestID,
         customerMessage: stkJson.CustomerMessage ?? 'Enter your M-Pesa PIN on your phone to complete upgrade.',
+        tillNumber: partyB,
       };
     }
   } catch {
-    // Fall back gracefully to manual C2B Paybill instructions
+    // Fall back gracefully to manual Buy Goods Till / C2B Paybill instructions
   }
 
   return { dispatched: false, checkoutRequestId: '', customerMessage: '' };
@@ -410,12 +562,16 @@ export async function initiateSaasPlanUpgradeCheckout(params: {
   let stkDispatched = false;
   let checkoutRequestId = '';
   let stkPromptMessage = '';
+  let resolvedTillNumber = params.env.SAAS_MPESA_TILL?.trim() || '6956726';
 
   if ((params.rail === 'mpesa_stk' || params.rail === 'mpesa_ratiba') && phone9.length === 9 && whSecret) {
     const cbSig = await params.hmacFn(whSecret, `daraja_cb:${invoiceId}`);
     const callbackUrl = `${params.origin.replace(/\/+$/, '')}/api/webhooks/saas-billing?invoice=${encodeURIComponent(invoiceId)}&cb_sig=${cbSig}`;
     const stk = await triggerDarajaStkPush({
       env: params.env,
+      invoiceId,
+      whSecret,
+      hmacFn: params.hmacFn,
       phoneNorm9: phone9,
       amountKes: expectedAmountKes,
       accountRef,
@@ -428,6 +584,7 @@ export async function initiateSaasPlanUpgradeCheckout(params: {
       stkDispatched = true;
       checkoutRequestId = stk.checkoutRequestId;
       stkPromptMessage = stk.customerMessage;
+      if (stk.tillNumber) resolvedTillNumber = stk.tillNumber;
       await params.env.DB.prepare('UPDATE saas_billing_invoices SET checkout_request_id=? WHERE id=?')
         .bind(checkoutRequestId, invoiceId)
         .run();
@@ -440,8 +597,9 @@ export async function initiateSaasPlanUpgradeCheckout(params: {
       ? `${pesapalBase}${pesapalBase.includes('?') ? '&' : '?'}reference=${encodeURIComponent(accountRef)}&invoice=${encodeURIComponent(invoiceId)}&amount=${expectedAmountKes}&currency=KES`
       : null;
 
-  const paybillNumber =
-    params.env.SAAS_MPESA_PAYBILL?.trim() || params.env.DARAJA_SHORTCODE?.trim() || '400200';
+  const explicitPaybill = params.env.SAAS_MPESA_PAYBILL?.trim() || '';
+  const paybillNumber = explicitPaybill || resolvedTillNumber;
+  const targetLabel = explicitPaybill ? `Paybill ${explicitPaybill} (Account ${accountRef})` : `Buy Goods Till ${resolvedTillNumber} (Ref ${accountRef})`;
 
   return {
     ok: true,
@@ -455,13 +613,14 @@ export async function initiateSaasPlanUpgradeCheckout(params: {
     expectedAmountKes,
     stkPushDispatched: stkDispatched,
     checkoutRequestId,
+    tillNumber: resolvedTillNumber,
     paybillNumber,
     redirectUrl,
     instructions: stkDispatched
-      ? `📱 M-Pesa STK Push sent to ${phoneE164} for KSh ${expectedAmountKes.toLocaleString('en-KE')} (${accountRef}). ${stkPromptMessage}`
+      ? `📱 M-Pesa STK Push sent to ${phoneE164} for KSh ${expectedAmountKes.toLocaleString('en-KE')} (Till ${resolvedTillNumber} · ${accountRef}). ${stkPromptMessage}`
       : params.rail === 'mpesa_ratiba'
-        ? `🔁 M-Pesa Ratiba Standing Order: Open M-Pesa → Ratiba → Paybill ${paybillNumber} → Account ${accountRef} → KSh ${expectedAmountKes.toLocaleString('en-KE')} (${params.billingCycle}). Your ${spec.label} plan unlocks automatically once confirmed.`
-        : `⚡ Pay via M-Pesa Paybill ${paybillNumber}, Account Number ${accountRef}, Exact Amount KSh ${expectedAmountKes.toLocaleString('en-KE')}. Your ${spec.label} plan activates automatically the second M-Pesa confirms settlement.`,
+        ? `🔁 M-Pesa Ratiba Standing Order: Open M-Pesa → Ratiba → ${targetLabel} → KSh ${expectedAmountKes.toLocaleString('en-KE')} (${params.billingCycle}). Your ${spec.label} plan unlocks automatically once confirmed.`
+        : `⚡ Pay via Lipa na M-Pesa ${targetLabel}, Exact Amount KSh ${expectedAmountKes.toLocaleString('en-KE')}. Your ${spec.label} plan activates automatically once M-Pesa confirms settlement.`,
   };
 }
 

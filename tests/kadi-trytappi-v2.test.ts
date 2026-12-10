@@ -2412,4 +2412,163 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       maxNamedStaff: 9999,
     });
   });
+
+  it('12. Zero-Trust n8n Daraja Production Vault Bridge: HMAC intent handshake, replay block & end-to-end STK upgrade', async () => {
+    const whSecret = 'whsec_kadi_n8n_daraja_bridge_2026';
+    const n8nBridgeUrl = 'https://n8n.7starlabs.com/webhook/kadi-daraja-stk-push';
+    let verifiedIntentPayload: Record<string, unknown> | null = null;
+    let capturedCallbackUrl = '';
+
+    const worker = createKadiWorkerHandler();
+    const envRef: { current?: KadiWorkerEnv } = {};
+
+    const env: KadiWorkerEnv = {
+      DB: createSqliteD1Harness(),
+      PBKDF2_ITERATIONS: '2000',
+      PAYMENT_WEBHOOK_SECRET: whSecret,
+      N8N_DARAJA_STK_WEBHOOK_URL: n8nBridgeUrl,
+      SAAS_MPESA_TILL: '6956726',
+      fetchImpl: async (input, init) => {
+        const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (urlStr === n8nBridgeUrl) {
+          const body = JSON.parse(String(init?.body ?? '{}')) as { invoiceId: string; intentSig: string };
+          expect(body.invoiceId).toMatch(/^inv_[a-z0-9]+$/);
+          expect(body.intentSig).toMatch(/^[a-f0-9]{64}$/);
+
+          // 1. Tampered signature MUST fail closed (verified: false)
+          const badVerify = await worker.fetch(
+            new Request(
+              `${ORIGIN}/api/webhooks/verify-stk-intent?invoice=${encodeURIComponent(body.invoiceId)}&sig=${'0'.repeat(64)}`
+            ),
+            envRef.current!
+          );
+          expect(badVerify.status).toBe(200);
+          const badJson = (await badVerify.json()) as { verified: boolean; reason?: string };
+          expect(badJson.verified).toBe(false);
+          expect(badJson.reason).toBe('invalid_intent_signature');
+
+          // 2. Valid HMAC signature returns authoritative D1 KES invoice details
+          const okVerify = await worker.fetch(
+            new Request(
+              `${ORIGIN}/api/webhooks/verify-stk-intent?invoice=${encodeURIComponent(body.invoiceId)}&sig=${encodeURIComponent(body.intentSig)}`
+            ),
+            envRef.current!
+          );
+          expect(okVerify.status).toBe(200);
+          const okJson = (await okVerify.json()) as Record<string, unknown>;
+          expect(okJson.verified).toBe(true);
+          verifiedIntentPayload = okJson;
+          capturedCallbackUrl = String(okJson.callbackUrl ?? '');
+
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              ResponseCode: '0',
+              CheckoutRequestID: 'ws_CO_N8N_BRIDGE_20261211',
+              MerchantRequestID: '8376-6956726-1',
+              CustomerMessage: 'Success. Request accepted for processing',
+              tillNumber: '6956726',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        return new Response('unexpected_url', { status: 500 });
+      },
+    };
+    envRef.current = env;
+
+    // Merchant signs up & initiates Duka Starter (KSh 1,500/mo) via M-Pesa STK Push
+    const signup = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/signup`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'n8n-daraja-bridge@7starlabs.com', password: 'StrongPassword2026!' }),
+      }),
+      env
+    );
+    expect(signup.status).toBe(200);
+    const mCookie = `kadi_m=${extractCookieValue(signup, 'kadi_m')}`;
+
+    const chkRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/billing/checkout`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          planTier: 'duka',
+          billingCycle: 'monthly',
+          rail: 'mpesa_stk',
+          phone: '254758667974',
+        }),
+      }),
+      env
+    );
+    expect(chkRes.status).toBe(200);
+    const chkJson = (await chkRes.json()) as {
+      ok: boolean;
+      invoiceId: string;
+      accountRef: string;
+      expectedAmountKes: number;
+      stkPushDispatched: boolean;
+      checkoutRequestId: string;
+      tillNumber: string;
+      instructions: string;
+    };
+    expect(chkJson.ok).toBe(true);
+    expect(chkJson.stkPushDispatched).toBe(true);
+    expect(chkJson.checkoutRequestId).toBe('ws_CO_N8N_BRIDGE_20261211');
+    expect(chkJson.tillNumber).toBe('6956726');
+    expect(chkJson.expectedAmountKes).toBe(1500);
+    expect(chkJson.instructions).toContain('Till 6956726');
+
+    expect(verifiedIntentPayload).toMatchObject({
+      ok: true,
+      verified: true,
+      invoiceId: chkJson.invoiceId,
+      phoneNumber: '254758667974',
+      amountKes: 1500,
+      accountRef: chkJson.accountRef,
+      transactionDesc: 'Kadi Duka',
+    });
+
+    // 3. Replaying verify-stk-intent AFTER checkout_request_id is recorded MUST fail closed (stk_already_dispatched)
+    const validSigAgain = await hmacHex(whSecret, `kadi_stk_intent:v1:${chkJson.invoiceId}`);
+    const replayIntent = await worker.fetch(
+      new Request(
+        `${ORIGIN}/api/webhooks/verify-stk-intent?invoice=${encodeURIComponent(chkJson.invoiceId)}&sig=${validSigAgain}`
+      ),
+      env
+    );
+    const replayIntentJson = (await replayIntent.json()) as { verified: boolean; reason?: string };
+    expect(replayIntentJson.verified).toBe(false);
+    expect(replayIntentJson.reason).toBe('stk_already_dispatched');
+
+    // 4. Safaricom Daraja STK Callback settles the KSh 1,500 Duka upgrade cleanly
+    const settleRes = await worker.fetch(
+      new Request(capturedCallbackUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          Body: {
+            stkCallback: {
+              MerchantRequestID: '8376-6956726-1',
+              CheckoutRequestID: 'ws_CO_N8N_BRIDGE_20261211',
+              ResultCode: 0,
+              ResultDesc: 'The service request is processed successfully.',
+              CallbackMetadata: {
+                Item: [
+                  { Name: 'Amount', Value: 1500 },
+                  { Name: 'MpesaReceiptNumber', Value: 'SKD1500N8N' },
+                  { Name: 'PhoneNumber', Value: 254758667974 },
+                ],
+              },
+            },
+          },
+        }),
+      }),
+      env
+    );
+    expect(settleRes.status).toBe(200);
+    const settleJson = (await settleRes.json()) as { upgraded: boolean; planTier: string };
+    expect(settleJson).toMatchObject({ upgraded: true, planTier: 'duka' });
+  });
 });

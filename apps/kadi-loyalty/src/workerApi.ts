@@ -42,6 +42,7 @@ import {
   maxNamedStaffForPlanTier,
   parseIncomingSaasBillingWebhook,
   settleVerifiedSaasBillingEvent,
+  verifySaasStkIntentHandshake,
 } from './staffAndSaasBilling.ts';
 import {
   buildCompactKadiTotpQr,
@@ -73,6 +74,8 @@ export interface KadiWorkerEnv {
   readonly KADI_MASTER_KMS_KEY?: string | undefined;
   readonly PAYMENT_WEBHOOK_SECRET?: string | undefined;
   readonly SAAS_BILLING_WEBHOOK_SECRET?: string | undefined;
+  readonly N8N_DARAJA_STK_WEBHOOK_URL?: string | undefined;
+  readonly SAAS_MPESA_TILL?: string | undefined;
   readonly DARAJA_CONSUMER_KEY?: string | undefined;
   readonly DARAJA_CONSUMER_SECRET?: string | undefined;
   readonly DARAJA_SHORTCODE?: string | undefined;
@@ -1610,6 +1613,19 @@ export async function handleKadiApiRequest(
       origin: url.origin,
     });
     return jsonResp({ ok: true, ...res });
+  }
+
+  // Zero-Trust HMAC Handshake for n8n Daraja Production STK Push Bridge
+  if (path === '/api/webhooks/verify-stk-intent' && method === 'GET') {
+    await throttle(env, `stk_verify:${clientIp(req)}`, 40, 60);
+    const verified = await verifySaasStkIntentHandshake({
+      env,
+      invoiceId: url.searchParams.get('invoice') ?? '',
+      submittedSig: url.searchParams.get('sig') ?? '',
+      origin: url.origin,
+      hmacFn: hmacSha256Hex,
+    });
+    return jsonResp(verified);
   }
 
   // Signed Automated SaaS Subscription Upgrade Webhook (M-Pesa Daraja STK Callback, C2B Paybill, Ratiba & Pesapal KES)

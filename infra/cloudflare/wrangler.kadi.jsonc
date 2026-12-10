@@ -14,6 +14,10 @@
   "triggers": {
     "crons": ["0 6 * * *"]
   },
+  "vars": {
+    "N8N_DARAJA_STK_WEBHOOK_URL": "https://n8n.7starlabs.com/webhook/kadi-daraja-stk-push",
+    "SAAS_MPESA_TILL": "6956726"
+  },
   "observability": {
     "enabled": true,
     "logs": {
