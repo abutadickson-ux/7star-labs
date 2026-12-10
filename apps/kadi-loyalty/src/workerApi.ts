@@ -3,6 +3,7 @@ import { buildVapidAuthorizationHeader } from '@7star/ui';
 import {
   computeHaversineMeters,
   KadiCustomerJoinSchema,
+  KadiExternalAutoStampWebhookSchema,
   KadiGeofenceCheckSchema,
   KadiInitiateCheckoutSchema,
   KadiMerchantAuthSchema,
@@ -12,8 +13,10 @@ import {
   KadiResolveReviewSchema,
   KadiSendPushCampaignSchema,
   KadiStaffActSchema,
+  KadiTableCheckinSchema,
   KadiTapReviewSubmitSchema,
   KadiVerifyCheckoutWebhookSchema,
+  normalizePhoneMatchKey,
   type KadiCardKind,
 } from './contracts.ts';
 
@@ -248,6 +251,9 @@ interface ProgramRow {
   stripe_checkout_url?: string;
   paypal_checkout_url?: string;
   mpesa_till?: string;
+  auto_stamp_enabled?: number;
+  auto_stamp_cooldown_min?: number;
+  require_phone_on_join?: number;
   members?: number;
 }
 
@@ -273,6 +279,9 @@ interface CustomerRow {
   last_review_bonus_at?: number;
   last_birthday_year?: number;
   last_winback_at?: number;
+  phone_norm?: string;
+  active_table?: string;
+  last_auto_stamp_at?: number;
 }
 
 const getIter = (env: KadiWorkerEnv): number =>
@@ -382,6 +391,9 @@ export function serializePublicProgram(p: ProgramRow) {
     stripe_enabled: Boolean(p.stripe_checkout_url),
     paypal_enabled: Boolean(p.paypal_checkout_url),
     mpesa_till: p.mpesa_till ?? '',
+    auto_stamp_enabled: Boolean(p.auto_stamp_enabled ?? 1),
+    auto_stamp_cooldown_min: p.auto_stamp_cooldown_min ?? 30,
+    require_phone_on_join: Boolean(p.require_phone_on_join ?? 1),
   };
 }
 
@@ -400,6 +412,7 @@ export function serializePublicCustomer(c: CustomerRow) {
     pass_remaining: c.pass_remaining ?? 0,
     membership_until: c.membership_until ?? 0,
     membership_active: activeMembership,
+    active_table: c.active_table ?? '',
   };
 }
 
@@ -484,11 +497,12 @@ async function settleVerifiedCheckout(
       id: string;
       program_id: number;
       customer_id: number;
-      purchase_kind: 'prepaid_topup' | 'membership' | 'multivisit_pass';
+      purchase_kind: 'prepaid_topup' | 'membership' | 'multivisit_pass' | 'bill_auto_stamp';
       expected_amount: number;
       credit_value: number;
       status: string;
       provider_ref: string | null;
+      table_label?: string;
     }>();
 
   if (!row) throw new KadiHttpError(404, 'Checkout session not found');
@@ -497,12 +511,17 @@ async function settleVerifiedCheckout(
   }
 
   // Idempotent replay check
-  if (row.status === 'settled') {
+  if (row.status === 'settled' || row.status === 'settled_cooldown') {
     if (row.provider_ref === params.providerRef) {
       const cust = await env.DB.prepare('SELECT * FROM customers WHERE id=?')
         .bind(row.customer_id)
         .first<CustomerRow>();
-      return { idempotentReplay: true, checkoutId: row.id, customer: cust ? serializePublicCustomer(cust) : null };
+      return {
+        idempotentReplay: true,
+        autoStamped: false,
+        checkoutId: row.id,
+        customer: cust ? serializePublicCustomer(cust) : null,
+      };
     }
     throw new KadiHttpError(409, 'Checkout has already been settled');
   }
@@ -531,7 +550,112 @@ async function settleVerifiedCheckout(
     .first<CustomerRow>();
   if (!cust) throw new KadiHttpError(404, 'Customer record missing');
 
+  const prog = await env.DB.prepare('SELECT * FROM programs WHERE id=?')
+    .bind(row.program_id)
+    .first<ProgramRow>();
+  if (!prog) throw new KadiHttpError(404, 'Programme missing');
+
   const t = nowSec();
+
+  // Branch A: Bill Payment -> Automatic Stamp / Points Tick
+  if (row.purchase_kind === 'bill_auto_stamp') {
+    const cooldownSec = (prog.auto_stamp_cooldown_min ?? 30) * 60;
+    const lastAuto = cust.last_auto_stamp_at ?? 0;
+    const inCooldown = prog.kind === 'stamp' && cooldownSec > 0 && lastAuto > 0 && t - lastAuto < cooldownSec;
+
+    if (inCooldown) {
+      await env.DB.prepare(
+        "UPDATE payment_checkouts SET status='settled_cooldown', paid_amount=?, provider_ref=?, settled_at=? WHERE id=?"
+      )
+        .bind(params.paidAmount, params.providerRef, t, row.id)
+        .run();
+      return {
+        idempotentReplay: false,
+        autoStamped: false,
+        cooldownSkipped: true,
+        checkoutId: row.id,
+        purchaseKind: row.purchase_kind,
+        credited: 0,
+        customer: serializePublicCustomer(cust),
+      };
+    }
+
+    const earn =
+      prog.kind === 'stamp' || prog.kind === 'points' || prog.kind === 'tier'
+        ? applyEarnRule(prog, cust, 'bill', params.paidAmount)
+        : {
+            stamps: cust.stamps,
+            points: cust.points,
+            life: cust.lifetime_points,
+            rew: cust.rewards_available,
+            earned: 0,
+          };
+
+    await env.DB.prepare(
+      "UPDATE payment_checkouts SET status='settled', paid_amount=?, provider_ref=?, settled_at=? WHERE id=?"
+    )
+      .bind(params.paidAmount, params.providerRef, t, row.id)
+      .run();
+
+    await env.DB.prepare(
+      `UPDATE customers
+       SET stamps=?, points=?, lifetime_points=?, rewards_available=?, visits=visits+1, last_visit=?, last_auto_stamp_at=?,
+           active_table=CASE WHEN ?!='' THEN ? ELSE active_table END
+       WHERE id=?`
+    )
+      .bind(
+        earn.stamps,
+        earn.points,
+        earn.life,
+        earn.rew,
+        t,
+        t,
+        row.table_label ?? '',
+        row.table_label ?? '',
+        cust.id
+      )
+      .run();
+
+    await env.DB.prepare(
+      `INSERT INTO transactions(program_id,customer_id,type,amount,prev_stamps,prev_points,prev_lifetime,prev_rewards,prev_redeemed,prev_visits,prev_last_visit,prev_prepaid,prev_pass,prev_membership_until,created_at,client_id)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    )
+      .bind(
+        row.program_id,
+        cust.id,
+        'bill',
+        params.paidAmount,
+        cust.stamps,
+        cust.points,
+        cust.lifetime_points,
+        cust.rewards_available,
+        cust.rewards_redeemed,
+        cust.visits,
+        cust.last_visit,
+        cust.prepaid_balance ?? 0,
+        cust.pass_remaining ?? 0,
+        cust.membership_until ?? 0,
+        t,
+        `autostamp_${row.id}`
+      )
+      .run();
+
+    const updatedCust = await env.DB.prepare('SELECT * FROM customers WHERE id=?')
+      .bind(cust.id)
+      .first<CustomerRow>();
+
+    return {
+      idempotentReplay: false,
+      autoStamped: earn.earned > 0,
+      earned: earn.earned,
+      rewardUnlocked: earn.rew > cust.rewards_available,
+      checkoutId: row.id,
+      purchaseKind: row.purchase_kind,
+      credited: earn.earned,
+      customer: updatedCust ? serializePublicCustomer(updatedCust) : null,
+    };
+  }
+
   let nextPrepaid = cust.prepaid_balance ?? 0;
   let nextPass = cust.pass_remaining ?? 0;
   let nextMemUntil = cust.membership_until ?? 0;
@@ -587,6 +711,7 @@ async function settleVerifiedCheckout(
 
   return {
     idempotentReplay: false,
+    autoStamped: false,
     checkoutId: row.id,
     purchaseKind: row.purchase_kind,
     credited: row.credit_value,
@@ -796,6 +921,131 @@ export async function handleKadiApiRequest(
     return jsonResp({ ok: true, ...settled });
   }
 
+  // Signed External M-Pesa Till C2B / Stripe / 7Star Hospitality OS Auto-Stamp Webhook (Phone or Card Code Match)
+  if (path === '/api/webhooks/auto-stamp' && method === 'POST') {
+    const secret = env.PAYMENT_WEBHOOK_SECRET?.trim();
+    if (!secret) throw new KadiHttpError(503, 'Payment webhook secret not configured');
+    const rawText = await req.text();
+    const sig = req.headers.get('x-kadi-webhook-signature')?.trim() ?? '';
+    const expected = await hmacSha256Hex(secret, rawText);
+    if (!sig || !safeEqual(sig.toLowerCase(), expected.toLowerCase())) {
+      throw new KadiHttpError(401, 'Invalid payment webhook signature');
+    }
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(rawText);
+    } catch {
+      throw new KadiHttpError(400, 'Invalid webhook JSON');
+    }
+    const payload = parseZod(KadiExternalAutoStampWebhookSchema, parsedJson);
+    const prog = await env.DB.prepare('SELECT * FROM programs WHERE slug=?')
+      .bind(payload.slug)
+      .first<ProgramRow>();
+    if (!prog) throw new KadiHttpError(404, 'Programme not found');
+    if (!(prog.auto_stamp_enabled ?? 1)) {
+      return jsonResp({ ok: true, autoStamped: false, reason: 'auto_stamp_disabled' });
+    }
+
+    // Idempotent providerRef check before creating an auto-stamp checkout record
+    const existingChk = await env.DB.prepare(
+      'SELECT id, customer_id FROM payment_checkouts WHERE provider_ref=?'
+    )
+      .bind(payload.providerRef)
+      .first<{ id: string; customer_id: number }>();
+    if (existingChk) {
+      const cust = await env.DB.prepare('SELECT * FROM customers WHERE id=?')
+        .bind(existingChk.customer_id)
+        .first<CustomerRow>();
+      return jsonResp({
+        ok: true,
+        idempotentReplay: true,
+        autoStamped: false,
+        checkoutId: existingChk.id,
+        customer: cust ? serializePublicCustomer(cust) : null,
+      });
+    }
+
+    let customer: CustomerRow | null = null;
+    if (payload.customerCode) {
+      const cleanCode = payload.customerCode
+        .toUpperCase()
+        .replace(/^KADI:/, '')
+        .replace(/[^A-Z0-9]/g, '');
+      if (cleanCode.length === 8) {
+        customer = await env.DB.prepare('SELECT * FROM customers WHERE program_id=? AND code=?')
+          .bind(prog.id, cleanCode)
+          .first<CustomerRow>();
+      }
+    }
+    if (!customer && payload.phone) {
+      const phoneKey = normalizePhoneMatchKey(payload.phone);
+      if (phoneKey) {
+        customer = await env.DB.prepare(
+          'SELECT * FROM customers WHERE program_id=? AND phone_norm=? ORDER BY id DESC LIMIT 1'
+        )
+          .bind(prog.id, phoneKey)
+          .first<CustomerRow>();
+        if (!customer) {
+          const { results } = await env.DB.prepare(
+            "SELECT * FROM customers WHERE program_id=? AND phone!='' ORDER BY id DESC LIMIT 100"
+          )
+            .bind(prog.id)
+            .all<CustomerRow>();
+          customer = results.find((r) => normalizePhoneMatchKey(r.phone) === phoneKey) ?? null;
+        }
+      }
+    }
+
+    if (!customer) {
+      return jsonResp({
+        ok: true,
+        matchedCustomer: false,
+        autoStamped: false,
+        reason: 'no_registered_card_for_phone',
+      });
+    }
+
+    const minRequired =
+      prog.kind === 'stamp'
+        ? Math.max(1, prog.stamp_min_spend)
+        : Math.max(1, prog.spend_per_point);
+    if (payload.paidAmount < minRequired) {
+      return jsonResp({
+        ok: true,
+        matchedCustomer: true,
+        autoStamped: false,
+        reason: 'below_min_spend_threshold',
+        minRequired,
+      });
+    }
+
+    const checkoutId = `chk_auto_${randomCode(10).toLowerCase()}`;
+    await env.DB.prepare(
+      `INSERT INTO payment_checkouts(id,program_id,customer_id,purchase_kind,rail,currency,expected_amount,credit_value,table_label,status,created_at)
+       VALUES(?,?,?,'bill_auto_stamp',?,?,?,?,?,'pending',?)`
+    )
+      .bind(
+        checkoutId,
+        prog.id,
+        customer.id,
+        payload.rail,
+        prog.currency,
+        minRequired,
+        1,
+        payload.tableLabel,
+        nowSec()
+      )
+      .run();
+
+    const settled = await settleVerifiedCheckout(env, {
+      checkoutId,
+      providerRef: payload.providerRef,
+      paidAmount: payload.paidAmount,
+      restrictProgramId: prog.id,
+    });
+    return jsonResp({ ok: true, matchedCustomer: true, ...settled });
+  }
+
   // Strict CSRF Origin verification on all browser mutating endpoints
   if (method !== 'GET' && method !== 'HEAD') {
     const origin = req.headers.get('origin');
@@ -977,8 +1227,9 @@ export async function handleKadiApiRequest(
         prepaid_topup_price,prepaid_bonus_pct,membership_price,membership_days,pass_visits,pass_price,
         google_review_url,tripadvisor_url,review_bonus_points,latitude,longitude,geofence_radius_m,geofence_message,
         auto_birthday_enabled,birthday_message,auto_winback_enabled,winback_days,winback_message,
-        stripe_checkout_url,paypal_checkout_url,mpesa_till
-      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        stripe_checkout_url,paypal_checkout_url,mpesa_till,
+        auto_stamp_enabled,auto_stamp_cooldown_min,require_phone_on_join
+      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     )
       .bind(
         mid,
@@ -1021,7 +1272,10 @@ export async function handleKadiApiRequest(
         f.winback_message,
         f.stripe_checkout_url,
         f.paypal_checkout_url,
-        f.mpesa_till
+        f.mpesa_till,
+        f.auto_stamp_enabled ? 1 : 0,
+        f.auto_stamp_cooldown_min,
+        f.require_phone_on_join ? 1 : 0
       )
       .run();
     return jsonResp({ id: r.meta.last_row_id, slug });
@@ -1045,7 +1299,8 @@ export async function handleKadiApiRequest(
         prepaid_topup_price=?,prepaid_bonus_pct=?,membership_price=?,membership_days=?,pass_visits=?,pass_price=?,
         google_review_url=?,tripadvisor_url=?,review_bonus_points=?,latitude=?,longitude=?,geofence_radius_m=?,geofence_message=?,
         auto_birthday_enabled=?,birthday_message=?,auto_winback_enabled=?,winback_days=?,winback_message=?,
-        stripe_checkout_url=?,paypal_checkout_url=?,mpesa_till=?
+        stripe_checkout_url=?,paypal_checkout_url=?,mpesa_till=?,
+        auto_stamp_enabled=?,auto_stamp_cooldown_min=?,require_phone_on_join=?
        WHERE id=?`
     )
       .bind(
@@ -1087,6 +1342,9 @@ export async function handleKadiApiRequest(
         f.stripe_checkout_url,
         f.paypal_checkout_url,
         f.mpesa_till,
+        f.auto_stamp_enabled ? 1 : 0,
+        f.auto_stamp_cooldown_min,
+        f.require_phone_on_join ? 1 : 0,
         p.id
       )
       .run();
@@ -1118,7 +1376,7 @@ export async function handleKadiApiRequest(
       const q = (url.searchParams.get('q') ?? '').trim().slice(0, 40);
       const like = `%${q.replace(/[%_]/g, '')}%`;
       const { results } = await env.DB.prepare(
-        `SELECT id,name,phone,birthday,stamps,points,lifetime_points,rewards_available,rewards_redeemed,visits,last_visit,created_at,code,prepaid_balance,pass_remaining,membership_until
+        `SELECT id,name,phone,active_table,birthday,stamps,points,lifetime_points,rewards_available,rewards_redeemed,visits,last_visit,created_at,code,prepaid_balance,pass_remaining,membership_until
          FROM customers WHERE program_id=? AND (name LIKE ? OR phone LIKE ? OR code LIKE ?)
          ORDER BY COALESCE(last_visit,created_at) DESC LIMIT 500`
       )
@@ -1306,6 +1564,32 @@ export async function handleKadiApiRequest(
     if (!p) throw new KadiHttpError(404, 'Programme not found');
     const input = parseZod(KadiCustomerJoinSchema, await readBoundedJson(req));
     const cleanPhone = input.phone ? input.phone.replace(/[^\d+]/g, '').slice(0, 16) : '';
+    const phoneKey = normalizePhoneMatchKey(cleanPhone);
+
+    if ((p.require_phone_on_join ?? 1) && !phoneKey) {
+      throw new KadiHttpError(
+        400,
+        'Enter your mobile / M-Pesa / WhatsApp number (9+ digits) so your payments auto-tick your stamp'
+      );
+    }
+
+    // Reunite returning guest with their existing card if phone number is already registered
+    if (phoneKey) {
+      const existing = await env.DB.prepare(
+        'SELECT token, code FROM customers WHERE program_id=? AND phone_norm=? ORDER BY id DESC LIMIT 1'
+      )
+        .bind(p.id, phoneKey)
+        .first<{ token: string; code: string }>();
+      if (existing) {
+        if (input.tableLabel) {
+          await env.DB.prepare('UPDATE customers SET active_table=? WHERE token=?')
+            .bind(input.tableLabel, existing.token)
+            .run();
+        }
+        return jsonResp({ token: existing.token, code: existing.code, reunitedExistingCard: true });
+      }
+    }
+
     const token = randomToken(18);
     const initialStamps = p.kind === 'stamp' ? Math.min(p.welcome_stamps, p.stamp_goal - 1) : 0;
     const initialRewards = p.kind === 'coupon' ? 1 : 0;
@@ -1314,12 +1598,24 @@ export async function handleKadiApiRequest(
       const code = randomCode(8);
       try {
         await env.DB.prepare(
-          `INSERT INTO customers(program_id,token,code,name,phone,birthday,stamps,rewards_available,created_at)
-           VALUES(?,?,?,?,?,?,?,?,?)`
+          `INSERT INTO customers(program_id,token,code,name,phone,phone_norm,active_table,birthday,stamps,rewards_available,created_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?)`
         )
-          .bind(p.id, token, code, input.name, cleanPhone, input.birthday, initialStamps, initialRewards, nowSec())
+          .bind(
+            p.id,
+            token,
+            code,
+            input.name,
+            cleanPhone,
+            phoneKey,
+            input.tableLabel,
+            input.birthday,
+            initialStamps,
+            initialRewards,
+            nowSec()
+          )
           .run();
-        return jsonResp({ token, code });
+        return jsonResp({ token, code, reunitedExistingCard: false });
       } catch (err) {
         if (!String(err).includes('UNIQUE') || i === 4) throw err;
       }
@@ -1606,6 +1902,19 @@ export async function handleKadiApiRequest(
     });
   }
 
+  match = path.match(/^\/api\/card\/([A-Za-z0-9_-]{10,40})\/table-checkin$/);
+  if (match && method === 'POST') {
+    const c = await env.DB.prepare('SELECT id FROM customers WHERE token=?')
+      .bind(match[1])
+      .first<{ id: number }>();
+    if (!c) throw new KadiHttpError(404, 'Card not found');
+    const input = parseZod(KadiTableCheckinSchema, await readBoundedJson(req));
+    await env.DB.prepare('UPDATE customers SET active_table=? WHERE id=?')
+      .bind(input.tableLabel, c.id)
+      .run();
+    return jsonResp({ ok: true, activeTable: input.tableLabel });
+  }
+
   match = path.match(/^\/api\/card\/([A-Za-z0-9_-]{10,40})\/checkout$/);
   if (match && method === 'POST') {
     await throttle(env, `checkout:${clientIp(req)}`, 15, 3600);
@@ -1622,7 +1931,24 @@ export async function handleKadiApiRequest(
     let expectedAmount = 0;
     let creditValue = 0;
 
-    if (input.purchaseKind === 'prepaid_topup') {
+    if (input.purchaseKind === 'bill_auto_stamp') {
+      if (!(p.auto_stamp_enabled ?? 1)) {
+        throw new KadiHttpError(400, 'Automatic bill stamping is disabled for this venue');
+      }
+      const minRequired =
+        p.kind === 'stamp'
+          ? Math.max(1, p.stamp_min_spend)
+          : Math.max(1, p.spend_per_point);
+      const rawBill = input.billAmount ?? 0;
+      if (rawBill < minRequired) {
+        throw new KadiHttpError(
+          400,
+          `Minimum bill amount to earn a stamp/point is ${p.currency}${minRequired}`
+        );
+      }
+      expectedAmount = rawBill;
+      creditValue = p.kind === 'stamp' ? 1 : Math.max(1, Math.floor(rawBill / p.spend_per_point));
+    } else if (input.purchaseKind === 'prepaid_topup') {
       expectedAmount = p.prepaid_topup_price ?? 20;
       const bonus = Math.round((expectedAmount * (p.prepaid_bonus_pct ?? 0)) / 100);
       creditValue = expectedAmount + bonus;
@@ -1634,20 +1960,36 @@ export async function handleKadiApiRequest(
       creditValue = p.pass_visits ?? 10;
     }
 
+    const tableLabel = input.tableLabel || c.active_table || '';
     const checkoutId = `chk_${randomCode(10).toLowerCase()}`;
     await env.DB.prepare(
-      `INSERT INTO payment_checkouts(id,program_id,customer_id,purchase_kind,rail,currency,expected_amount,credit_value,status,created_at)
-       VALUES(?,?,?,?,?,?,?,?,'pending',?)`
+      `INSERT INTO payment_checkouts(id,program_id,customer_id,purchase_kind,rail,currency,expected_amount,credit_value,table_label,status,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,'pending',?)`
     )
-      .bind(checkoutId, p.id, c.id, input.purchaseKind, input.rail, p.currency, expectedAmount, creditValue, nowSec())
+      .bind(
+        checkoutId,
+        p.id,
+        c.id,
+        input.purchaseKind,
+        input.rail,
+        p.currency,
+        expectedAmount,
+        creditValue,
+        tableLabel,
+        nowSec()
+      )
       .run();
 
-    const redirectUrl =
+    const basePayUrl =
       input.rail === 'stripe_card' && p.stripe_checkout_url
         ? p.stripe_checkout_url
         : input.rail === 'paypal' && p.paypal_checkout_url
           ? p.paypal_checkout_url
           : null;
+
+    const redirectUrl = basePayUrl
+      ? `${basePayUrl}${basePayUrl.includes('?') ? '&' : '?'}client_reference_id=${encodeURIComponent(c.code)}&kadi_checkout=${encodeURIComponent(checkoutId)}`
+      : null;
 
     return jsonResp({
       ok: true,
@@ -1658,10 +2000,13 @@ export async function handleKadiApiRequest(
       currency: p.currency,
       expectedAmount,
       creditValue,
+      tableLabel,
       redirectUrl,
       mpesaTill: p.mpesa_till ?? '',
       payFirstNotice:
-        'Pay-First security active: your card balance or pass activates automatically once payment settlement is verified.',
+        input.purchaseKind === 'bill_auto_stamp'
+          ? 'Pay-First Auto-Stamp active: your stamp ticks automatically on this card the moment payment settlement is confirmed.'
+          : 'Pay-First security active: your card balance or pass activates automatically once payment settlement is verified.',
     });
   }
 

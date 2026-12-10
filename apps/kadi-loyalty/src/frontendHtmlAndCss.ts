@@ -192,7 +192,7 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
     <div class="card-box"><h3>🎛️ All 7 Loyalty Formats</h3><p class="muted">Stamp cards, points, VIP multiplier tiers, prepaid coffee wallets (+bonus %), monthly memberships, multi-visit punch passes, and instant coupons.</p></div>
     <div class="card-box"><h3>⭐ Tap-to-Review &amp; Recovery</h3><p class="muted">4–5★ ratings route straight to Google Reviews or TripAdvisor (+bonus points). 1–3★ feedback goes privately to your manager inbox so you resolve issues fast.</p></div>
     <div class="card-box"><h3>📍 Lock-Screen Push &amp; Geofence</h3><p class="muted">Send lock-screen push offers, welcome nearby guests automatically when within 150m, and trigger automated Birthday &amp; "We Miss You" rewards.</p></div>
-    <div class="card-box"><h3>💳 0% Commission Payments</h3><p class="muted">Sell prepaid balances, memberships, and 10-visit passes directly into your own Stripe (Visa/Mastercard), PayPal, or M-Pesa account with Pay-First verification.</p></div>
+    <div class="card-box"><h3>⚡ Auto-Stamp &amp; 0% Commission</h3><p class="muted">First table QR scan registers Name + Mobile once; every M-Pesa, Stripe, PayPal, or Till payment auto-ticks the guest's stamp automatically.</p></div>
     <div class="card-box"><h3>📷 Offline Staff Scanner</h3><p class="muted">Baristas and cashiers scan customer QR codes on any tablet or phone with a PIN-locked terminal that works even if shop Wi-Fi drops.</p></div>
   </section>
 
@@ -249,16 +249,17 @@ export const KADI_JOIN_HTML = `<!DOCTYPE html>
 <link rel="stylesheet" href="/style.css">
 </head><body>
 <div class="center"><div class="panel">
+  <div id="tablePill" class="badge-pill" hidden style="margin:0 auto 12px;display:table"></div>
   <div id="pass"></div>
   <form id="f" class="card-box" style="margin-top:18px" hidden>
     <h3>Add your digital card in 10 seconds</h3>
     <label for="name">Your first &amp; last name</label><input id="name" maxlength="60" required autocomplete="name">
-    <label for="phone">Mobile / WhatsApp (optional, for card recovery &amp; perks)</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel">
+    <label for="phone" id="phoneLbl">Mobile / M-Pesa / WhatsApp Number (required so payments auto-tick your stamp)</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0722 000 000 or +44 7700 900123" required>
     <label for="bm">Birthday (optional, for an automatic birthday treat)</label>
     <div class="row"><select id="bm" aria-label="Birth month"><option value="">Month</option></select><select id="bd" aria-label="Birth day"><option value="">Day</option></select></div>
     <div class="err" id="err" role="alert"></div>
     <button class="btn brand" style="width:100%;margin-top:8px" id="btn">Get My Digital Wallet Card</button>
-    <p class="muted" style="font-size:12px;margin-top:10px">No app download required. Agreeing to <a href="/terms" target="_blank">Terms</a> &amp; <a href="/privacy" target="_blank">Privacy</a>. Delete your card anytime in one tap.</p>
+    <p class="muted" style="font-size:12px;margin-top:10px">No app download required. First table scan registers once — future payments auto-tick your stamp. Agreeing to <a href="/terms" target="_blank">Terms</a> &amp; <a href="/privacy" target="_blank">Privacy</a>.</p>
   </form>
   <div id="recoverBox" class="card-box" style="margin-top:14px" hidden>
     <a href="#" id="recoverToggle" style="font-weight:600">Already a member? Find my existing card</a>
@@ -284,6 +285,7 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
 <link rel="stylesheet" href="/style.css">
 </head><body>
 <div class="center"><div class="panel">
+  <div id="tableBanner" class="badge-pill" hidden style="margin:0 auto 10px;display:table"></div>
   <div id="geoBanner" class="netbar ok" hidden style="max-width:365px;margin-bottom:12px"></div>
   <div id="pass"><p class="muted" style="text-align:center">Loading your card…</p></div>
 
@@ -305,11 +307,23 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
     <div id="buyBox" class="card-box" hidden style="margin-top:14px">
       <h3 id="buyTitle" style="font-size:16px;margin-bottom:4px">0% Commission Pass / Top-Up</h3>
       <p class="muted" id="buyDesc" style="margin:0 0 10px;font-size:13px"></p>
+      <div id="billFields" hidden>
+        <div class="row">
+          <div>
+            <label for="billAmt" id="billAmtLbl">Bill Amount</label>
+            <input id="billAmt" type="number" inputmode="numeric" min="1" placeholder="Enter bill total">
+          </div>
+          <div>
+            <label for="billTable">Table / Counter (optional)</label>
+            <input id="billTable" maxlength="24" placeholder="e.g. T4">
+          </div>
+        </div>
+      </div>
       <label for="buyRail">Payment Method</label>
       <select id="buyRail">
+        <option value="mpesa_stk">M-Pesa (Auto-Ticks Stamp)</option>
         <option value="stripe_card">Visa / Mastercard / Apple Pay (Stripe)</option>
         <option value="paypal">PayPal</option>
-        <option value="mpesa_stk">M-Pesa</option>
         <option value="till_verified">Pay at Counter Till (Card / Cash)</option>
       </select>
       <button type="button" class="btn brand" id="buyBtn" style="width:100%;margin-top:10px">Continue to Payment</button>
@@ -414,16 +428,17 @@ export const KADI_POSTER_HTML = `<!DOCTYPE html>
 <title>Printable A5 QR &amp; NFC Standee · Kadi</title><meta name="robots" content="noindex">
 <link rel="stylesheet" href="/style.css">
 </head><body>
-<div class="noprint" style="text-align:center;padding:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+<div class="noprint" style="text-align:center;padding:14px;display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap">
   <button type="button" class="btn primary" id="modeJoin">Loyalty Club Standee</button>
   <button type="button" class="btn" id="modeReview">Tap-to-Review Standee</button>
+  <input id="tableIn" aria-label="Optional table number" placeholder="Optional Table # (e.g. T4)" maxlength="24" style="width:205px">
   <button type="button" class="btn brand" id="print">🖨️ Print A5 / Save PDF</button>
 </div>
 <div id="poster"></div>
 <script src="/qrcode.js"></script><script src="/lib.js"></script><script src="/poster.js"></script>
 </body></html>`;
 
-export const KADI_SW_JS = `const CACHE = "kadi-trytappi-v2";
+export const KADI_SW_JS = `const CACHE = "kadi-trytappi-v2.1-autostamp";
 const SHELL = [
   "/", "/dashboard", "/card", "/join", "/review", "/staff", "/poster", "/privacy", "/terms",
   "/style.css", "/lib.js", "/qrcode.js", "/index.js", "/dashboard.js", "/cardpage.js", "/join.js", "/review.js", "/staff.js", "/poster.js",

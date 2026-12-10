@@ -21,6 +21,24 @@ export const KadiCardKindEnum = z.enum([
 ]);
 export type KadiCardKind = z.infer<typeof KadiCardKindEnum>;
 
+/**
+ * Extracts canonical 9-digit subscriber tail so local (`0722...`, `07700...`) and
+ * international (`+254722...`, `254722...`, `+447700...`) phone formats match 100% reliably
+ * when M-Pesa Daraja C2B, Stripe, or 7Star Hospitality OS webhooks arrive.
+ */
+export function normalizePhoneMatchKey(rawPhone: string): string {
+  const digits = rawPhone.replace(/\D/g, '');
+  if (digits.length < 9) return '';
+  return digits.slice(-9);
+}
+
+export function sanitizeTableLabel(rawTable: unknown): string {
+  return String(rawTable ?? '')
+    .trim()
+    .replace(/[^a-zA-Z0-9 _#-]/g, '')
+    .slice(0, 24);
+}
+
 const HexColorSchema = z
   .string()
   .trim()
@@ -70,6 +88,9 @@ export const KadiProgramUpsertSchema = z
     membership_days: z.coerce.number().int().min(7).max(365).default(30),
     pass_visits: z.coerce.number().int().min(2).max(100).default(10),
     pass_price: z.coerce.number().int().min(1).max(1_000_000).default(35),
+    auto_stamp_enabled: z.coerce.boolean().default(true),
+    auto_stamp_cooldown_min: z.coerce.number().int().min(0).max(1440).default(30),
+    require_phone_on_join: z.coerce.boolean().default(true),
     google_review_url: OptionalSafeHttpsUrlSchema,
     tripadvisor_url: OptionalSafeHttpsUrlSchema,
     review_bonus_points: z.coerce.number().int().min(0).max(500).default(25),
@@ -133,11 +154,26 @@ export type KadiProgramUpsertInput = z.infer<typeof KadiProgramUpsertSchema>;
 export const KadiCustomerJoinSchema = z.object({
   name: z.string().trim().min(1, 'Enter your name').max(60),
   phone: z.string().trim().max(24).default(''),
+  tableLabel: z
+    .string()
+    .trim()
+    .max(24)
+    .default('')
+    .transform((t) => sanitizeTableLabel(t)),
   birthday: z
     .string()
     .trim()
     .default('')
     .transform((s) => (/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s) ? s : '')),
+});
+
+export const KadiTableCheckinSchema = z.object({
+  tableLabel: z
+    .string()
+    .trim()
+    .min(1)
+    .max(24)
+    .transform((t) => sanitizeTableLabel(t)),
 });
 
 export const KadiStaffActSchema = z.object({
@@ -179,8 +215,15 @@ export const KadiResolveReviewSchema = z.object({
 });
 
 export const KadiInitiateCheckoutSchema = z.object({
-  purchaseKind: z.enum(['prepaid_topup', 'membership', 'multivisit_pass']),
+  purchaseKind: z.enum(['prepaid_topup', 'membership', 'multivisit_pass', 'bill_auto_stamp']),
   rail: z.enum(['stripe_card', 'paypal', 'mpesa_stk', 'till_verified']),
+  billAmount: z.coerce.number().int().min(1).max(10_000_000).optional(),
+  tableLabel: z
+    .string()
+    .trim()
+    .max(24)
+    .default('')
+    .transform((t) => sanitizeTableLabel(t)),
 });
 
 export const KadiVerifyCheckoutWebhookSchema = z.object({
@@ -188,6 +231,30 @@ export const KadiVerifyCheckoutWebhookSchema = z.object({
   providerRef: z.string().trim().min(4).max(80),
   paidAmount: z.coerce.number().int().min(1).max(10_000_000),
 });
+
+/**
+ * Signed Server-to-Server / Daraja C2B / Stripe / 7Star Hospitality OS Auto-Stamp Webhook:
+ * Matches the customer who scanned the table QR by either `customerCode` OR their
+ * mandatory registered `phone` number, then auto-ticks their stamp/points upon verified payment!
+ */
+export const KadiExternalAutoStampWebhookSchema = z
+  .object({
+    slug: z.string().trim().toLowerCase().min(2).max(64),
+    providerRef: z.string().trim().min(4).max(80),
+    paidAmount: z.coerce.number().int().min(1).max(10_000_000),
+    rail: z.enum(['mpesa_stk', 'stripe_card', 'paypal', 'till_verified']).default('mpesa_stk'),
+    phone: z.string().trim().max(32).default(''),
+    customerCode: z.string().trim().max(20).default(''),
+    tableLabel: z
+      .string()
+      .trim()
+      .max(24)
+      .default('')
+      .transform((t) => sanitizeTableLabel(t)),
+  })
+  .refine((v) => Boolean(v.customerCode.trim() || normalizePhoneMatchKey(v.phone)), {
+    message: 'Either customerCode or a valid customer phone number is required to match the loyalty card',
+  });
 
 const ALLOWED_PUSH_HOST_SUFFIXES = [
   'fcm.googleapis.com',
@@ -233,9 +300,6 @@ export const KadiGeofenceCheckSchema = z.object({
   longitude: z.number().min(-180).max(180),
 });
 
-/**
- * Haversine distance in meters between two WGS84 coordinates (for TryTappi-UK geofencing).
- */
 export function computeHaversineMeters(
   lat1: number,
   lon1: number,

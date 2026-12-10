@@ -220,7 +220,8 @@ export const KADI_DASHBOARD_JS = `(() => {
     birthday_message: "Happy birthday! Show your loyalty card this week for a birthday treat on us.",
     auto_winback_enabled: true, winback_days: 30,
     winback_message: "We miss you! Visit this week and keep earning toward your next reward.",
-    stripe_checkout_url: "", paypal_checkout_url: "", mpesa_till: ""
+    stripe_checkout_url: "", paypal_checkout_url: "", mpesa_till: "",
+    auto_stamp_enabled: true, auto_stamp_cooldown_min: 30, require_phone_on_join: true
   };
 
   async function init() {
@@ -237,7 +238,16 @@ export const KADI_DASHBOARD_JS = `(() => {
   async function reload(selectId) {
     programs = (await api("/api/programs")).programs;
     cur = programs.find((p) => p.id === selectId) || programs.find((p) => cur && p.id === cur.id) || programs[0] || null;
-    draft = cur ? { ...DEFAULTS, ...cur } : { ...DEFAULTS };
+    const normProg = (p) => p ? {
+      ...DEFAULTS,
+      ...p,
+      auto_stamp_enabled: Boolean(p.auto_stamp_enabled ?? 1),
+      require_phone_on_join: Boolean(p.require_phone_on_join ?? 1),
+      auto_stamp_cooldown_min: p.auto_stamp_cooldown_min ?? 30,
+      auto_birthday_enabled: Boolean(p.auto_birthday_enabled ?? 1),
+      auto_winback_enabled: Boolean(p.auto_winback_enabled ?? 1),
+    } : { ...DEFAULTS };
+    draft = normProg(cur);
     if (!cur) tab = "settings";
     render();
   }
@@ -254,7 +264,17 @@ export const KADI_DASHBOARD_JS = `(() => {
     $("#tabs").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.t === tab));
     $("#progbar").innerHTML = programs.map((p) => '<button type="button" class="btn small ' + (cur && p.id === cur.id ? "primary" : "") + '" data-p="' + p.id + '">' + esc(p.name) + "</button>").join("") +
       (programs.length ? '<button type="button" class="btn small" id="newProg">+ New Location / Card</button>' : "");
-    $("#progbar").querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => { cur = programs.find((p) => p.id === +b.dataset.p); draft = { ...DEFAULTS, ...cur }; render(); }));
+    $("#progbar").querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => {
+      cur = programs.find((p) => p.id === +b.dataset.p);
+      draft = {
+        ...DEFAULTS,
+        ...cur,
+        auto_stamp_enabled: Boolean(cur.auto_stamp_enabled ?? 1),
+        require_phone_on_join: Boolean(cur.require_phone_on_join ?? 1),
+        auto_stamp_cooldown_min: cur.auto_stamp_cooldown_min ?? 30,
+      };
+      render();
+    }));
     const np = $("#newProg"); if (np) np.onclick = () => { cur = null; draft = { ...DEFAULTS }; tab = "settings"; render(); };
     renderPreview();
     ({ overview, customers, settings, reviews, push, share, account })[tab]();
@@ -329,8 +349,8 @@ export const KADI_DASHBOARD_JS = `(() => {
         return x.lifetime_points + " pts";
       };
       $("#tbl").innerHTML = list.length
-        ? "<table><tr><th>Member</th><th>Phone</th><th>Balance / Progress</th><th>Rewards</th><th>Visits</th><th></th></tr>" +
-          list.map((x) => "<tr><td>" + esc(x.name) + '<div class="muted" style="font-size:11px">' + esc(x.code) + "</div></td><td>" + esc(x.phone) + "</td><td>" + esc(fmtProg(x)) + "</td><td>" + x.rewards_available + " ready · " + x.rewards_redeemed + " used</td><td>" + x.visits + '</td><td><button type="button" class="btn small" data-del="' + x.id + '" data-name="' + esc(x.name) + '">Delete</button></td></tr>').join("") + "</table>"
+        ? "<table><tr><th>Member</th><th>Phone / Table</th><th>Balance / Progress</th><th>Rewards</th><th>Visits</th><th></th></tr>" +
+          list.map((x) => "<tr><td>" + esc(x.name) + '<div class="muted" style="font-size:11px">' + esc(x.code) + "</div></td><td>" + esc(x.phone || "—") + (x.active_table ? ' <span class="badge-pill">Table ' + esc(x.active_table) + "</span>" : "") + "</td><td>" + esc(fmtProg(x)) + "</td><td>" + x.rewards_available + " ready · " + x.rewards_redeemed + " used</td><td>" + x.visits + '</td><td><button type="button" class="btn small" data-del="' + x.id + '" data-name="' + esc(x.name) + '">Delete</button></td></tr>').join("") + "</table>"
         : '<p class="muted">No members yet.</p>';
     };
     let t; $("#q").oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
@@ -376,7 +396,14 @@ export const KADI_DASHBOARD_JS = `(() => {
       '<div id="o-multivisit"><div class="row"><div>' + f("pass_visits", "Visits included in pass", "number", 'min="2" max="100"') + "</div><div>" + f("pass_price", "Pass bundle price", "number", 'min="1"') + "</div></div></div>" +
 
       '<hr style="border:0;border-top:1px solid var(--line);margin:18px 0">' +
-      "<h3>0%-Commission Direct Payment Links (For Prepaid, Memberships &amp; Passes)</h3>" +
+      "<h3>⚡ Auto-Stamp on Payment &amp; First-Scan Table Rules</h3>" +
+      '<p class="muted" style="margin:4px 0 10px">First Table QR scan registers the guest once with their phone number; every verified payment automatically ticks their stamp or points.</p>' +
+      '<label style="display:flex;gap:8px;align-items:center;font-weight:600;margin-top:8px"><input type="checkbox" id="auto_stamp_enabled" style="width:auto" ' + (d.auto_stamp_enabled ? "checked" : "") + '> Auto-tick +1 stamp / points as soon as bill payment is verified</label>' +
+      '<label style="display:flex;gap:8px;align-items:center;font-weight:600;margin-top:8px"><input type="checkbox" id="require_phone_on_join" style="width:auto" ' + (d.require_phone_on_join ? "checked" : "") + '> Require customer mobile number on first Table QR scan (matches M-Pesa &amp; POS payments)</label>' +
+      f("auto_stamp_cooldown_min", "Split-bill anti-farming cooldown in minutes (0–1440, default 30)", "number", 'min="0" max="1440"') +
+
+      '<hr style="border:0;border-top:1px solid var(--line);margin:18px 0">' +
+      "<h3>0%-Commission Direct Payment Links (For Auto-Stamp Bills, Prepaid, Memberships &amp; Passes)</h3>" +
       '<div class="row"><div>' + f("stripe_checkout_url", "Stripe Payment Link (https://buy.stripe.com/...)", "url", 'placeholder="https://buy.stripe.com/..."') + "</div><div>" + f("paypal_checkout_url", "PayPal Checkout Link (https://paypal.me/...)", "url", 'placeholder="https://..."') + "</div></div>" +
       f("mpesa_till", "Optional M-Pesa Till / Paybill (for East Africa branches)", "text", 'maxlength="32"') +
 
@@ -397,10 +424,16 @@ export const KADI_DASHBOARD_JS = `(() => {
     };
     sync();
     $("#kindSeg").onclick = (e) => { const b = e.target.closest("button[data-k]"); if (b) { d.kind = b.dataset.k; sync(); renderPreview(); } };
-    const numeric = ["stamp_goal","stamp_min_spend","spend_per_point","point_goal","silver_at","gold_at","welcome_stamps","prepaid_topup_price","prepaid_bonus_pct","membership_price","membership_days","pass_visits","pass_price"];
+    const numeric = ["stamp_goal","stamp_min_spend","spend_per_point","point_goal","silver_at","gold_at","welcome_stamps","prepaid_topup_price","prepaid_bonus_pct","membership_price","membership_days","pass_visits","pass_price","auto_stamp_cooldown_min"];
+    const booleans = ["auto_stamp_enabled","require_phone_on_join"];
     Object.keys(DEFAULTS).forEach((k) => {
       const el = $("#" + k);
-      if (el && k !== "kind") el.oninput = () => { d[k] = numeric.includes(k) ? +el.value : el.value; renderPreview(); };
+      if (!el || k === "kind") return;
+      if (booleans.includes(k)) {
+        el.onchange = () => { d[k] = el.checked; };
+      } else {
+        el.oninput = () => { d[k] = numeric.includes(k) ? +el.value : el.value; renderPreview(); };
+      }
     });
     $("#sf").onsubmit = async (e) => {
       e.preventDefault(); $("#sBtn").disabled = true; $("#sErr").textContent = "";
@@ -525,19 +558,32 @@ export const KADI_DASHBOARD_JS = `(() => {
   }
 
   function share() {
-    const join = location.origin + "/j/" + cur.slug;
+    const baseJoin = location.origin + "/j/" + cur.slug;
     const rev = location.origin + "/review/" + cur.slug;
     const staff = location.origin + "/staff/" + cur.slug;
+    const autoHook = location.origin + "/api/webhooks/auto-stamp";
     $("#content").innerHTML =
-      '<div class="card-box"><h3>1. Loyalty Club QR &amp; NFC Stand URL</h3><p class="muted">Program NFC table stickers or print A5 counter stands with this link. Guests join in 10 seconds with zero app download.</p>' +
-        '<div class="linkbox"><input readonly aria-label="Customer join URL" value="' + esc(join) + '" id="jl"><button type="button" class="btn" data-copy="jl">Copy</button></div>' +
-        '<div style="display:flex;gap:16px;align-items:center;margin-top:14px;flex-wrap:wrap"><div class="qrbox" style="width:130px;height:130px">' + qrSvg(join) + "</div>" +
-          '<a class="btn primary" target="_blank" href="/poster/' + esc(cur.slug) + '">🖨️ Print A5 Loyalty / Review Standee</a></div></div>' +
+      '<div class="card-box"><h3>1. Table QR &amp; NFC Stand URL (First Scan Registers · Payments Auto-Stamp)</h3><p class="muted">Place a QR or NFC sticker on each table. First-time guests enter Name + Mobile once; returning guests open their card instantly and payments auto-tick their stamp.</p>' +
+        '<div class="row" style="margin-bottom:10px"><div><label for="tblQrIn" style="margin-top:0">Optional Table Label (e.g. T1, T4, VIP-2)</label><input id="tblQrIn" maxlength="24" placeholder="Leave blank for general counter QR"></div>' +
+        '<div style="display:flex;align-items:flex-end"><a class="btn primary" id="posterLink" style="width:100%" target="_blank" href="/poster/' + esc(cur.slug) + '">🖨️ Print A5 Table / Counter Standee</a></div></div>' +
+        '<div class="linkbox"><input readonly aria-label="Customer join URL" value="' + esc(baseJoin) + '" id="jl"><button type="button" class="btn" data-copy="jl">Copy</button></div>' +
+        '<div style="display:flex;gap:16px;align-items:center;margin-top:14px;flex-wrap:wrap"><div class="qrbox" id="joinQrBox" style="width:130px;height:130px">' + qrSvg(baseJoin) + "</div>" +
+          '<div class="muted" style="max-width:340px;font-size:13px"><b>Venue Slug:</b> <code>' + esc(cur.slug) + '</code><br>Every table QR routes returning phones straight to their saved card and tags their active table automatically.</div></div></div>' +
       '<div class="card-box" style="margin-top:14px"><h3>2. Tap-to-Review NFC / QR Stand URL</h3><p class="muted">Write this URL onto your NFC review cards or table tents to capture 5★ Google/TripAdvisor reviews and private service recovery.</p>' +
         '<div class="linkbox"><input readonly aria-label="Tap to review URL" value="' + esc(rev) + '" id="rl"><button type="button" class="btn" data-copy="rl">Copy</button></div></div>' +
-      '<div class="card-box" style="margin-top:14px"><h3>3. PIN-Locked Staff Scanner Terminal</h3><p class="muted">Open on any iPad, Android tablet, or barista phone at the till. Works offline and syncs automatically.</p>' +
+      '<div class="card-box" style="margin-top:14px"><h3>3. PIN-Locked Staff Scanner Terminal (Backup &amp; Reward Redemption)</h3><p class="muted">Open on any iPad, Android tablet, or barista phone at the till to redeem unlocked free rewards or stamp cash guests offline.</p>' +
         '<div class="linkbox"><input readonly aria-label="Staff scanner URL" value="' + esc(staff) + '" id="sl"><button type="button" class="btn" data-copy="sl">Copy</button></div>' +
-        '<a class="btn" style="margin-top:10px" target="_blank" href="/staff/' + esc(cur.slug) + '">Open Staff Scanner</a></div>';
+        '<a class="btn" style="margin-top:10px" target="_blank" href="/staff/' + esc(cur.slug) + '">Open Staff Scanner</a></div>' +
+      '<div class="card-box" style="margin-top:14px"><h3>4. Automatic Payment Webhook (M-Pesa Daraja C2B / Stripe / Hospitality POS)</h3><p class="muted">Connect your payment gateway or 7Star Hospitality OS to auto-tick stamps by matching the guest\'s registered phone number or 8-char card code (HMAC-SHA256 header <code>x-kadi-webhook-signature</code>).</p>' +
+        '<div class="linkbox"><input readonly aria-label="Auto-stamp webhook URL" value="' + esc(autoHook) + '" id="whl"><button type="button" class="btn" data-copy="whl">Copy</button></div></div>';
+    const tblIn = $("#tblQrIn");
+    tblIn.oninput = () => {
+      const clean = tblIn.value.trim().replace(/[^a-zA-Z0-9 _#-]/g, "").slice(0, 24);
+      const u = clean ? (baseJoin + "?table=" + encodeURIComponent(clean)) : baseJoin;
+      $("#jl").value = u;
+      $("#joinQrBox").innerHTML = qrSvg(u);
+      $("#posterLink").href = "/poster/" + encodeURIComponent(cur.slug) + (clean ? "?table=" + encodeURIComponent(clean) : "");
+    };
     $("#content").querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => { const i = $("#" + b.dataset.copy); i.select(); navigator.clipboard.writeText(i.value).then(() => toast("Link copied")); }));
   }
 
@@ -572,12 +618,46 @@ export const KADI_DASHBOARD_JS = `(() => {
 
 export const KADI_JOIN_JS = `(async () => {
   const slug = location.pathname.split("/")[2];
+  const qs = new URLSearchParams(location.search);
+  const tableLabel = (qs.get("table") || "").trim().replace(/[^a-zA-Z0-9 _#-]/g, "").slice(0, 24);
+  const cardDest = (tok) => "/c/" + tok + (tableLabel ? "?table=" + encodeURIComponent(tableLabel) : "");
+
   const saved = localStorage.getItem("kadi:" + slug);
-  if (saved) { location.replace("/c/" + saved); return; }
+  if (saved) {
+    if (tableLabel) {
+      try {
+        await api("/api/card/" + encodeURIComponent(saved) + "/table-checkin", { method: "POST", body: { tableLabel } });
+        location.replace(cardDest(saved));
+        return;
+      } catch (e) {
+        if (e.status === 404) {
+          localStorage.removeItem("kadi:" + slug);
+        } else {
+          location.replace(cardDest(saved));
+          return;
+        }
+      }
+    } else {
+      location.replace(cardDest(saved));
+      return;
+    }
+  }
+
   let program;
   try { program = (await api("/api/public/" + encodeURIComponent(slug))).program; }
   catch { $("#missing").hidden = false; return; }
   document.title = "Join " + program.name;
+  if (tableLabel) {
+    const tp = $("#tablePill");
+    tp.hidden = false;
+    tp.textContent = "📍 Table " + tableLabel + " · First-Time Quick Check-In";
+  }
+  const reqPhone = Boolean(program.require_phone_on_join ?? true);
+  $("#phone").required = reqPhone;
+  $("#phoneLbl").textContent = reqPhone
+    ? "Mobile / M-Pesa / WhatsApp Number (required so payments auto-tick your stamp)"
+    : "Mobile / WhatsApp (optional, for card recovery & perks)";
+
   $("#pass").innerHTML = renderPass(program, null);
   $("#f").hidden = false;
   $("#recoverBox").hidden = false;
@@ -587,7 +667,10 @@ export const KADI_JOIN_JS = `(async () => {
     try {
       const r = await api("/api/recover/" + encodeURIComponent(slug), { method: "POST", body: { name: $("#rname").value, phone: $("#rphone").value } });
       localStorage.setItem("kadi:" + slug, r.token);
-      location.href = "/c/" + r.token;
+      if (tableLabel) {
+        try { await api("/api/card/" + encodeURIComponent(r.token) + "/table-checkin", { method: "POST", body: { tableLabel } }); } catch {}
+      }
+      location.href = cardDest(r.token);
     } catch (err) { $("#rerr").textContent = err.message; }
   };
 
@@ -600,9 +683,12 @@ export const KADI_JOIN_JS = `(async () => {
     $("#btn").disabled = true;
     const birthday = $("#bm").value && $("#bd").value ? ($("#bm").value + "-" + $("#bd").value) : "";
     try {
-      const r = await api("/api/join/" + encodeURIComponent(slug), { method: "POST", body: { name: $("#name").value, phone: $("#phone").value, birthday } });
+      const r = await api("/api/join/" + encodeURIComponent(slug), {
+        method: "POST",
+        body: { name: $("#name").value, phone: $("#phone").value, birthday, tableLabel },
+      });
       localStorage.setItem("kadi:" + slug, r.token);
-      location.href = "/c/" + r.token;
+      location.href = cardDest(r.token);
     } catch (err) {
       $("#err").textContent = err.message;
       $("#btn").disabled = false;
@@ -685,37 +771,89 @@ export const KADI_CARDPAGE_JS = `(() => {
     } catch (err) { toast(err.status ? err.message : "Reconnect to delete card", true); }
   };
 
-  function setupPurchaseBox(p, pending) {
+  const qs = new URLSearchParams(location.search);
+  const urlTable = (qs.get("table") || "").trim().replace(/[^a-zA-Z0-9 _#-]/g, "").slice(0, 24);
+  let prevSnap = null;
+  if (urlTable) {
+    api("/api/card/" + encodeURIComponent(token) + "/table-checkin", { method: "POST", body: { tableLabel: urlTable } }).catch(() => {});
+  }
+
+  function setupPurchaseBox(p, customer, pending) {
     const box = $("#buyBox");
-    if (!["prepaid", "membership", "multivisit"].includes(p.kind)) { box.hidden = true; return; }
+    const billFields = $("#billFields");
+    const isPassPurchase = ["prepaid", "membership", "multivisit"].includes(p.kind);
+    const isBillAutoStamp = ["stamp", "points", "tier"].includes(p.kind) && Boolean(p.auto_stamp_enabled ?? true);
+
+    if (!isPassPurchase && !isBillAutoStamp) {
+      box.hidden = true;
+      return;
+    }
     box.hidden = false;
-    const kindMap = { prepaid: "prepaid_topup", membership: "membership", multivisit: "multivisit_pass" };
-    const pKind = kindMap[p.kind];
-    if (p.kind === "prepaid") {
-      const bonus = Math.round((p.prepaid_topup_price * (p.prepaid_bonus_pct || 0)) / 100);
-      $("#buyTitle").textContent = "Top Up Prepaid Wallet (" + p.currency + p.prepaid_topup_price + ")";
-      $("#buyDesc").textContent = "Receive " + p.currency + (p.prepaid_topup_price + bonus) + " card credit (0% commission).";
-    } else if (p.kind === "membership") {
-      $("#buyTitle").textContent = "Activate " + p.membership_days + "-Day VIP Membership (" + p.currency + p.membership_price + ")";
-      $("#buyDesc").textContent = "Unlocks: " + p.reward;
+    billFields.hidden = !isBillAutoStamp;
+
+    let pKind = "bill_auto_stamp";
+    let minSpend = 1;
+
+    if (isPassPurchase) {
+      const kindMap = { prepaid: "prepaid_topup", membership: "membership", multivisit: "multivisit_pass" };
+      pKind = kindMap[p.kind];
+      $("#buyBtn").textContent = "Continue to Payment";
+      if (p.kind === "prepaid") {
+        const bonus = Math.round((p.prepaid_topup_price * (p.prepaid_bonus_pct || 0)) / 100);
+        $("#buyTitle").textContent = "Top Up Prepaid Wallet (" + p.currency + p.prepaid_topup_price + ")";
+        $("#buyDesc").textContent = "Receive " + p.currency + (p.prepaid_topup_price + bonus) + " card credit (0% commission).";
+      } else if (p.kind === "membership") {
+        $("#buyTitle").textContent = "Activate " + p.membership_days + "-Day VIP Membership (" + p.currency + p.membership_price + ")";
+        $("#buyDesc").textContent = "Unlocks: " + p.reward;
+      } else {
+        $("#buyTitle").textContent = "Buy " + p.pass_visits + "-Visit Pass (" + p.currency + p.pass_price + ")";
+        $("#buyDesc").textContent = p.reward;
+      }
     } else {
-      $("#buyTitle").textContent = "Buy " + p.pass_visits + "-Visit Pass (" + p.currency + p.pass_price + ")";
-      $("#buyDesc").textContent = p.reward;
+      minSpend = p.kind === "stamp" ? Math.max(1, p.stamp_min_spend || 1) : Math.max(1, p.spend_per_point || 1);
+      $("#buyTitle").textContent = p.kind === "stamp" ? "⚡ Pay Bill & Auto-Tick Stamp" : "⚡ Pay Bill & Auto-Earn Points";
+      $("#buyDesc").textContent = p.kind === "stamp"
+        ? (p.stamp_min_spend > 0
+            ? "Pay your bill (" + p.currency + p.stamp_min_spend + "+) — +1 stamp ticks automatically the moment payment settles."
+            : "Pay your bill below — +1 stamp ticks automatically on your card the moment payment settles.")
+        : ("Pay your bill (" + p.currency + minSpend + "+) — points are added automatically as soon as payment settles.");
+      $("#billAmtLbl").textContent = "Bill Amount (" + p.currency + ")";
+      $("#billAmt").min = String(minSpend);
+      $("#billAmt").placeholder = "Min " + p.currency + minSpend;
+      if (!$("#billTable").dataset.init) {
+        $("#billTable").value = urlTable || customer.active_table || "";
+        $("#billTable").dataset.init = "1";
+      }
+      $("#buyBtn").textContent = p.kind === "stamp" ? "Pay Bill & Auto-Tick Stamp" : "Pay Bill & Auto-Earn Points";
     }
 
     if (pending && pending.length) {
-      $("#buyStatus").textContent = "Pending payment verification (" + pending[0].id + ") — show QR at till or complete online checkout.";
+      $("#buyStatus").textContent = "⏳ Waiting for payment confirmation (" + pending[0].id + ", " + p.currency + pending[0].expected_amount + ") — stamp ticks automatically once settled.";
+    } else if (!$("#buyStatus").dataset.manual) {
+      $("#buyStatus").textContent = "";
     }
 
     $("#buyBtn").onclick = async () => {
+      const body = { purchaseKind: pKind, rail: $("#buyRail").value };
+      if (isBillAutoStamp) {
+        const amt = Math.round(+$("#billAmt").value);
+        if (!(amt >= minSpend)) {
+          toast("Enter a bill amount of at least " + p.currency + minSpend, true);
+          return;
+        }
+        body.billAmount = amt;
+        body.tableLabel = $("#billTable").value;
+      }
       $("#buyBtn").disabled = true;
       try {
         const r = await api("/api/card/" + encodeURIComponent(token) + "/checkout", {
           method: "POST",
-          body: { purchaseKind: pKind, rail: $("#buyRail").value },
+          body,
         });
-        $("#buyStatus").textContent = "Checkout " + r.checkoutId + " created (" + r.currency + r.expectedAmount + "). " +
-          (r.mpesaTill && r.rail === "mpesa_stk" ? "M-Pesa Till/Paybill: " + r.mpesaTill + ". " : "") + r.payFirstNotice;
+        $("#buyStatus").dataset.manual = "1";
+        $("#buyStatus").textContent = "Checkout " + r.checkoutId + " started (" + r.currency + r.expectedAmount + "). " +
+          (r.mpesaTill && r.rail === "mpesa_stk" ? "Pay M-Pesa Till/Paybill " + r.mpesaTill + " from your registered phone — stamp auto-ticks immediately! " : "") +
+          r.payFirstNotice;
         if (r.redirectUrl) window.open(r.redirectUrl, "_blank", "noopener");
       } catch (err) { toast(err.message, true); }
       $("#buyBtn").disabled = false;
@@ -724,6 +862,19 @@ export const KADI_CARDPAGE_JS = `(() => {
 
   function draw(program, customer, pending, offlineAt) {
     curProg = program; slug = program.slug; name = program.name;
+    const activeTbl = urlTable || customer.active_table || "";
+    const tb = $("#tableBanner");
+    if (activeTbl) {
+      tb.hidden = false;
+      tb.textContent = "📍 Checked in at Table " + activeTbl;
+    } else {
+      tb.hidden = true;
+    }
+    if (["stamp", "points", "tier"].includes(program.kind) && Boolean(program.auto_stamp_enabled ?? true)) {
+      $("#hint").textContent = "Pay below or via M-Pesa / Till using your registered number — your stamp ticks automatically!";
+    } else {
+      $("#hint").textContent = "Show this QR code to staff when you pay or redeem.";
+    }
     $("#btnReview").href = "/review/" + encodeURIComponent(program.slug) + "?code=" + encodeURIComponent(customer.code);
     const banner = offlineAt
       ? '<div class="offline-note">Offline: showing saved card from ' + esc(new Date(offlineAt).toLocaleTimeString()) + ". QR still scans!</div>"
@@ -735,12 +886,30 @@ export const KADI_CARDPAGE_JS = `(() => {
     document.body.style.background = program.c1 + "18";
     $("#extras").hidden = false;
     $("#err").textContent = "";
-    setupPurchaseBox(program, pending);
+    setupPurchaseBox(program, customer, pending);
   }
 
   async function load() {
     try {
       const { program, customer, pendingCheckouts } = await api("/api/card/" + encodeURIComponent(token));
+      if (prevSnap) {
+        if (customer.rewards_available > prevSnap.rewards_available) {
+          $("#buyStatus").dataset.manual = "";
+          toast("🎁 Payment verified — new reward unlocked on your card!");
+        } else if (customer.stamps > prevSnap.stamps) {
+          $("#buyStatus").dataset.manual = "";
+          toast("🎉 Payment verified — +" + (customer.stamps - prevSnap.stamps) + " stamp auto-ticked!");
+        } else if (customer.points > prevSnap.points || customer.lifetime_points > prevSnap.lifetime_points) {
+          $("#buyStatus").dataset.manual = "";
+          toast("🎉 Payment verified — points auto-added to your card!");
+        }
+      }
+      prevSnap = {
+        stamps: customer.stamps,
+        points: customer.points,
+        lifetime_points: customer.lifetime_points,
+        rewards_available: customer.rewards_available,
+      };
       localStorage.setItem("kadi:" + program.slug, token);
       try { localStorage.setItem("kadi:card:" + token, JSON.stringify({ program, customer, at: Date.now() })); } catch {}
       draw(program, customer, pendingCheckouts, null);
@@ -757,7 +926,7 @@ export const KADI_CARDPAGE_JS = `(() => {
     }
   }
   load();
-  setInterval(() => { if (!document.hidden) load(); }, 9000);
+  setInterval(() => { if (!document.hidden) load(); }, 4500);
   addEventListener("online", load);
 })();`;
 
@@ -1043,25 +1212,37 @@ export const KADI_STAFF_JS = `(() => {
 
 export const KADI_POSTER_JS = `(async () => {
   const slug = location.pathname.split("/")[2];
+  const qs = new URLSearchParams(location.search);
   let prog = null, mode = "join";
+  $("#tableIn").value = (qs.get("table") || "").trim().replace(/[^a-zA-Z0-9 _#-]/g, "").slice(0, 24);
   $("#print").onclick = () => window.print();
-  $("#modeJoin").onclick = () => { mode = "join"; $("#modeJoin").classList.add("primary"); $("#modeReview").classList.remove("primary"); draw(); };
-  $("#modeReview").onclick = () => { mode = "review"; $("#modeReview").classList.add("primary"); $("#modeJoin").classList.remove("primary"); draw(); };
+  $("#modeJoin").onclick = () => { mode = "join"; $("#modeJoin").classList.add("primary"); $("#modeReview").classList.remove("primary"); $("#tableIn").hidden = false; draw(); };
+  $("#modeReview").onclick = () => { mode = "review"; $("#modeReview").classList.add("primary"); $("#modeJoin").classList.remove("primary"); $("#tableIn").hidden = true; draw(); };
+  $("#tableIn").oninput = () => draw();
 
   function draw() {
     if (!prog) return;
     const p = prog;
-    const url = location.origin + (mode === "join" ? "/j/" : "/review/") + p.slug;
-    const headline = mode === "join" ? "Join our<br>loyalty club" : "Loved your<br>visit today?";
-    const cta = mode === "join" ? "Scan or Tap · Get Rewarded" : "Scan or Tap · Rate in 15s";
-    const sub = mode === "join" ? (esc(p.reward) + " · zero app download") : ("Share a quick review" + (p.review_bonus_points ? " & earn +" + p.review_bonus_points + " bonus pts" : ""));
+    const tbl = $("#tableIn").value.trim().replace(/[^a-zA-Z0-9 _#-]/g, "").slice(0, 24);
+    const url = location.origin + (mode === "join"
+      ? ("/j/" + p.slug + (tbl ? "?table=" + encodeURIComponent(tbl) : ""))
+      : ("/review/" + p.slug));
+    const headline = mode === "join" ? "Scan table QR<br>&amp; get rewarded" : "Loved your<br>visit today?";
+    const cta = mode === "join" ? "First Scan Joins · Payments Auto-Stamp" : "Scan or Tap · Rate in 15s";
+    const sub = mode === "join"
+      ? (esc(p.reward) + " · zero app download")
+      : ("Share a quick review" + (p.review_bonus_points ? " & earn +" + p.review_bonus_points + " bonus pts" : ""));
+    const tblChip = mode === "join" && tbl
+      ? '<div style="display:inline-block;margin-top:3mm;padding:1.5mm 4.5mm;border-radius:99mm;background:rgba(255,255,255,.22);font-weight:900;font-size:4.6mm;letter-spacing:.08em">TABLE ' + esc(tbl.toUpperCase()) + "</div>"
+      : "";
     $("#poster").innerHTML = '<div class="poster" style="--c1:' + esc(p.c1) + ";--c2:" + esc(p.c2) + ";--fg:" + esc(p.fg) + '">' +
       '<div style="font-size:6mm;font-weight:800;text-transform:uppercase;color:' + esc(p.c1) + '">' + esc(p.name) + "</div>" +
-      '<h1 style="margin-top:40mm">' + headline + "</h1>" +
+      tblChip +
+      '<h1 style="margin-top:' + (tblChip ? "30mm" : "40mm") + '">' + headline + "</h1>" +
       '<div class="qrbig">' + qrSvg(url) + "</div>" +
       '<div class="cta">' + cta + "</div>" +
       '<div class="sub">' + sub + "</div></div>";
-    document.title = p.name + " · " + (mode === "join" ? "Loyalty" : "Review") + " Standee";
+    document.title = p.name + (tbl && mode === "join" ? " · Table " + tbl : "") + " · " + (mode === "join" ? "Loyalty" : "Review") + " Standee";
   }
 
   try {

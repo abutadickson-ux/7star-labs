@@ -14,6 +14,7 @@ function createSqliteD1Harness(): KadiD1DatabaseLike {
   const migDir = resolve(__dirname, '../apps/kadi-loyalty/migrations');
   db.exec(readFileSync(join(migDir, '0001_kadi_core.sql'), 'utf8'));
   db.exec(readFileSync(join(migDir, '0004_trytappi_uk_v2.sql'), 'utf8'));
+  db.exec(readFileSync(join(migDir, '0005_auto_stamp_pay_first.sql'), 'utf8'));
 
   return {
     prepare(sql: string): KadiD1PreparedStatement {
@@ -432,5 +433,285 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     );
     const autoJson = (await autoRes.json()) as { birthdayCount: number };
     expect(autoJson.birthdayCount).toBe(1);
+  });
+
+  it('4. enforces First-Scan Table Phone Registration, Returning-Phone Reunion, Post-Payment Auto-Stamp Ticking & Split-Bill Anti-Farming Cooldown', async () => {
+    const secret = 'whsec_kadi_autostamp_2026';
+    const env: KadiWorkerEnv = {
+      DB: createSqliteD1Harness(),
+      PBKDF2_ITERATIONS: '2000',
+      PAYMENT_WEBHOOK_SECRET: secret,
+    };
+    const worker = createKadiWorkerHandler();
+
+    const sRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/signup`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'ops@kilimanjaroroast.co.ke', password: 'StrongPassword123!' }),
+      }),
+      env
+    );
+    const mCookie = `kadi_m=${extractCookieValue(sRes, 'kadi_m')}`;
+
+    // Launch a 3-stamp loyalty card (1 welcome stamp on join, min spend KSh 500, 30-min anti-farming cooldown)
+    const pRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Kilimanjaro Roast House',
+          tagline: 'Table QR Loyalty & Espresso Bar',
+          reward: 'Complimentary House Brunch & Latte',
+          kind: 'stamp',
+          currency: 'KSh ',
+          stamp_goal: 3,
+          stamp_min_spend: 500,
+          welcome_stamps: 1,
+          mpesa_till: '842910',
+          auto_stamp_enabled: true,
+          auto_stamp_cooldown_min: 30,
+          require_phone_on_join: true,
+          staffPin: '7391',
+        }),
+      }),
+      env
+    );
+    expect(pRes.status).toBe(200);
+    const prog = (await pRes.json()) as { id: number; slug: string };
+
+    // 1. First-time table scan WITHOUT a valid phone number is rejected (400)
+    const noPhoneJoin = await worker.fetch(
+      new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Wanjiku Kamau', phone: '', tableLabel: 'T4' }),
+      }),
+      env
+    );
+    expect(noPhoneJoin.status).toBe(400);
+
+    // 2. First-time table scan WITH Name + Local Phone (0722112233) + Table T4 succeeds
+    const join1 = await worker.fetch(
+      new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Wanjiku Kamau', phone: '0722 112 233', tableLabel: 'T4' }),
+      }),
+      env
+    );
+    expect(join1.status).toBe(200);
+    const card1 = (await join1.json()) as { token: string; code: string; reunitedExistingCard: boolean };
+    expect(card1.reunitedExistingCard).toBe(false);
+
+    // 3. Re-scanning on a different phone/browser with international format (+254722112233) reunites the SAME card
+    const join2 = await worker.fetch(
+      new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Wanjiku Kamau', phone: '+254722112233', tableLabel: 'VIP-2' }),
+      }),
+      env
+    );
+    expect(join2.status).toBe(200);
+    const card2 = (await join2.json()) as { token: string; code: string; reunitedExistingCard: boolean };
+    expect(card2.reunitedExistingCard).toBe(true);
+    expect(card2.token).toBe(card1.token);
+    expect(card2.code).toBe(card1.code);
+
+    // 4. Returning phone scanning Table T7 updates active_table seamlessly
+    const checkinRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/card/${card1.token}/table-checkin`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tableLabel: 'T7' }),
+      }),
+      env
+    );
+    expect(checkinRes.status).toBe(200);
+
+    const cardState0 = (await (await worker.fetch(new Request(`${ORIGIN}/api/card/${card1.token}`), env)).json()) as {
+      customer: { stamps: number; rewards_available: number; active_table: string };
+    };
+    expect(cardState0.customer.stamps).toBe(1);
+    expect(cardState0.customer.active_table).toBe('T7');
+
+    // 5. Direct Card Bill Pay below min spend (KSh 300 < KSh 500) is blocked (400)
+    const lowBillRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/card/${card1.token}/checkout`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ purchaseKind: 'bill_auto_stamp', rail: 'mpesa_stk', billAmount: 300 }),
+      }),
+      env
+    );
+    expect(lowBillRes.status).toBe(400);
+
+    // 6. Valid Bill Auto-Stamp Checkout (KSh 650) -> stays at 1 stamp while pending, rejects underpayment (422), ticks +1 stamp on full settlement
+    const billChkRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/card/${card1.token}/checkout`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ purchaseKind: 'bill_auto_stamp', rail: 'mpesa_stk', billAmount: 650, tableLabel: 'T7' }),
+      }),
+      env
+    );
+    expect(billChkRes.status).toBe(200);
+    const billChk = (await billChkRes.json()) as { checkoutId: string; expectedAmount: number };
+    expect(billChk.expectedAmount).toBe(650);
+
+    const underBillBody = JSON.stringify({
+      checkoutId: billChk.checkoutId,
+      providerRef: 'MPESA_UNDER_500',
+      paidAmount: 500,
+    });
+    const underBillRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/payment`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-kadi-webhook-signature': await hmacHex(secret, underBillBody),
+        },
+        body: underBillBody,
+      }),
+      env
+    );
+    expect(underBillRes.status).toBe(422);
+
+    const settleBillBody = JSON.stringify({
+      checkoutId: billChk.checkoutId,
+      providerRef: 'SG89KL102A',
+      paidAmount: 650,
+    });
+    const settleBillRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/payment`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-kadi-webhook-signature': await hmacHex(secret, settleBillBody),
+        },
+        body: settleBillBody,
+      }),
+      env
+    );
+    expect(settleBillRes.status).toBe(200);
+    const settled1 = (await settleBillRes.json()) as {
+      autoStamped: boolean;
+      customer: { stamps: number; rewards_available: number };
+    };
+    expect(settled1.autoStamped).toBe(true);
+    expect(settled1.customer.stamps).toBe(2);
+
+    // 7. Split-Bill Anti-Farming Cooldown: rapid 2nd external M-Pesa Till payment within 30 mins does NOT award an extra stamp
+    const rapidSplitBody = JSON.stringify({
+      slug: prog.slug,
+      providerRef: 'SG89KL102B',
+      paidAmount: 700,
+      rail: 'mpesa_stk',
+      phone: '254722112233',
+      tableLabel: 'T7',
+    });
+    const rapidSplitRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/auto-stamp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-kadi-webhook-signature': await hmacHex(secret, rapidSplitBody),
+        },
+        body: rapidSplitBody,
+      }),
+      env
+    );
+    expect(rapidSplitRes.status).toBe(200);
+    const rapidSplitJson = (await rapidSplitRes.json()) as {
+      matchedCustomer: boolean;
+      autoStamped: boolean;
+      cooldownSkipped: boolean;
+      customer: { stamps: number };
+    };
+    expect(rapidSplitJson.matchedCustomer).toBe(true);
+    expect(rapidSplitJson.autoStamped).toBe(false);
+    expect(rapidSplitJson.cooldownSkipped).toBe(true);
+    expect(rapidSplitJson.customer.stamps).toBe(2);
+
+    // 8. Duplicate providerRef replay on /api/webhooks/auto-stamp is idempotent
+    const replayAutoBody = JSON.stringify({
+      slug: prog.slug,
+      providerRef: 'SG89KL102A',
+      paidAmount: 650,
+      rail: 'mpesa_stk',
+      phone: '254722112233',
+    });
+    const replayAutoRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/auto-stamp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-kadi-webhook-signature': await hmacHex(secret, replayAutoBody),
+        },
+        body: replayAutoBody,
+      }),
+      env
+    );
+    expect(replayAutoRes.status).toBe(200);
+    const replayAutoJson = (await replayAutoRes.json()) as { idempotentReplay: boolean; autoStamped: boolean };
+    expect(replayAutoJson.idempotentReplay).toBe(true);
+    expect(replayAutoJson.autoStamped).toBe(false);
+
+    // 9. When cooldown has elapsed (or auto_stamp_cooldown_min=0), external M-Pesa C2B payment matches 254722112233 -> 0722112233, auto-ticks 3rd stamp & unlocks free reward!
+    const updProgRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${prog.id}`, {
+        method: 'PUT',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Kilimanjaro Roast House',
+          tagline: 'Table QR Loyalty & Espresso Bar',
+          reward: 'Complimentary House Brunch & Latte',
+          kind: 'stamp',
+          currency: 'KSh ',
+          stamp_goal: 3,
+          stamp_min_spend: 500,
+          welcome_stamps: 1,
+          mpesa_till: '842910',
+          auto_stamp_enabled: true,
+          auto_stamp_cooldown_min: 0,
+          require_phone_on_join: true,
+          staffPin: '',
+        }),
+      }),
+      env
+    );
+    expect(updProgRes.status).toBe(200);
+
+    const finalPayBody = JSON.stringify({
+      slug: prog.slug,
+      providerRef: 'SG89KL999Z',
+      paidAmount: 950,
+      rail: 'mpesa_stk',
+      phone: '254722112233',
+      tableLabel: 'T7',
+    });
+    const finalPayRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/webhooks/auto-stamp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-kadi-webhook-signature': await hmacHex(secret, finalPayBody),
+        },
+        body: finalPayBody,
+      }),
+      env
+    );
+    expect(finalPayRes.status).toBe(200);
+    const finalPayJson = (await finalPayRes.json()) as {
+      matchedCustomer: boolean;
+      autoStamped: boolean;
+      customer: { stamps: number; rewards_available: number; visits: number };
+    };
+    expect(finalPayJson.matchedCustomer).toBe(true);
+    expect(finalPayJson.autoStamped).toBe(true);
+    expect(finalPayJson.customer.stamps).toBe(0);
+    expect(finalPayJson.customer.rewards_available).toBe(1);
+    expect(finalPayJson.customer.visits).toBe(2);
   });
 });
