@@ -16,6 +16,7 @@ import {
   InitiateHqInvoiceCheckoutSchema,
   InitiateOrderCheckoutSchema,
   IssueHqInvoiceSchema,
+  LegacySplitBrainImportBundleSchema,
   LoginRequestSchema,
   PasswordResetConfirmSchema,
   PasswordResetRequestSchema,
@@ -61,6 +62,7 @@ import {
   type OffHostDrStorageAdapter,
   type OpsAndDrConfig,
 } from './services/opsAndDrService.ts';
+import { CutoverMigrationService } from './services/cutoverMigrationService.ts';
 import {
   EDGE_SIGNATURE_HEADER,
   EDGE_TIMESTAMP_HEADER,
@@ -148,12 +150,31 @@ export function createCoreApiApp(deps?: CoreApiDependencies) {
         }
       )
     : null;
+  const cutoverService = deps
+    ? new CutoverMigrationService(deps.pool, {
+        platformBaseDomain: deps.hqConfig.platformBaseDomain,
+      })
+    : null;
 
   const requireDeps = () => {
-    if (!authService || !hqService || !hospitalityService || !whatsappService || !opsService) {
+    if (
+      !authService ||
+      !hqService ||
+      !hospitalityService ||
+      !whatsappService ||
+      !opsService ||
+      !cutoverService
+    ) {
       throw new DomainError(503, 'DB_POOL_UNBOUND', 'Database pool is not bound in this runtime.');
     }
-    return { authService, hqService, hospitalityService, whatsappService, opsService };
+    return {
+      authService,
+      hqService,
+      hospitalityService,
+      whatsappService,
+      opsService,
+      cutoverService,
+    };
   };
 
   app.use('*', async (c, next) => {
@@ -233,7 +254,7 @@ export function createCoreApiApp(deps?: CoreApiDependencies) {
       ok: true,
       company: '7Star Labs',
       service: '7star-core-api',
-      version: '2.3.0-day6',
+      version: '2.4.0-day7-ga',
       architecture: 'single-postgres-rls-typescript',
       paymentRails: ['daraja_mpesa', 'stripe_visa_card', 'paypal_orders_v2', 'visa_card_pdq', 'cash'],
       aiConcierge: 'gemini-4-hydrogen+gemini-decision-1',
@@ -857,6 +878,38 @@ export function createCoreApiApp(deps?: CoreApiDependencies) {
       meta: c.get('auditMeta'),
     });
     return c.json({ ok: true, subscription }, 201);
+  });
+
+  // -------------------------------------------------------------------------
+  // Day 7: Zero-Downtime Cutover Migration, Ledger Reconciliation & Readiness Probe
+  // -------------------------------------------------------------------------
+  app.post('/v1/hq/cutover/import', requireAuth, async (c) => {
+    const { cutoverService: cutover } = requireDeps();
+    const body = parseZodOrThrow(
+      LegacySplitBrainImportBundleSchema,
+      await c.req.json().catch(() => null)
+    );
+    const result = await cutover.importLegacySplitBrainBundle({
+      session: c.get('session'),
+      input: body,
+      meta: c.get('auditMeta'),
+    });
+    return c.json({ ok: true, cutover: result }, body.dryRun ? 200 : 201);
+  });
+
+  app.get('/v1/hq/cutover/runs', requireAuth, async (c) => {
+    const { cutoverService: cutover } = requireDeps();
+    const runs = await cutover.listCutoverRuns(c.get('session'));
+    return c.json({ ok: true, runs });
+  });
+
+  app.get('/v1/hq/tenants/:tenantId/readiness', requireAuth, async (c) => {
+    const { cutoverService: cutover } = requireDeps();
+    const readiness = await cutover.evaluateTenantGoLiveReadiness(
+      c.get('session'),
+      c.req.param('tenantId') ?? ''
+    );
+    return c.json({ ok: true, readiness });
   });
 
   return app;

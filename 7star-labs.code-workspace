@@ -1,0 +1,17 @@
+{
+  "folders": [
+    {
+      "name": "7Star Labs Monorepo",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "typescript.tsdk": "node_modules/typescript/lib",
+    "editor.formatOnSave": true,
+    "files.exclude": {
+      "**/.git": true,
+      "**/node_modules": true,
+      "**/dist": false
+    }
+  }
+}

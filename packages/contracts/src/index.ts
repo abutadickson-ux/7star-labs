@@ -653,6 +653,118 @@ export const RegisterVapidSubscriptionSchema = z.object({
 export type RegisterVapidSubscriptionInput = z.infer<typeof RegisterVapidSubscriptionSchema>;
 
 // ---------------------------------------------------------------------------
+// 5D. Day 7 Idempotent Split-Brain Cutover & Shilling-Exact Reconciliation Schemas
+// ---------------------------------------------------------------------------
+export const LegacyImportedVenueTenantSchema = z.object({
+  legacyTenantKey: z.string().trim().min(3).max(64),
+  clientLegalName: z.string().trim().min(2).max(140),
+  tenantSlug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9_-]{1,38}[a-z0-9]$/)
+    .refine((s) => !RESERVED_TENANT_SLUGS.has(s), 'Tenant slug is reserved for 7Star Labs HQ'),
+  businessDisplayName: z.string().trim().min(2).max(120),
+  location: z.string().trim().min(2).max(160),
+  customHostname: z.string().trim().optional(),
+  planTier: PlanTierEnum.default('growth'),
+  ownerUsername: z.string().trim().toLowerCase().min(3).max(40).default('owner'),
+  ownerFullName: z.string().trim().min(2).max(100),
+  ownerPhone: z.string().trim().min(9).max(20).transform((v) => normalizePhoneE164(v)),
+  ownerPassword: z.string().min(12).max(128),
+  mpesaShortcode: z.string().trim().max(16).default(''),
+  whatsappPhoneNumberId: z.string().trim().regex(/^[0-9]{8,24}$/).optional(),
+  hqSettledRetainers: z
+    .array(
+      z.object({
+        legacyInvoiceKey: z.string().trim().min(3).max(64),
+        invoiceKind: z.enum(['setup_pilot', 'monthly_retainer', 'addon']),
+        amountKes: z.number().int().positive(),
+        paymentMethod: z.enum([
+          'mpesa_stk',
+          'mpesa_c2b',
+          'stripe_card',
+          'paypal_order',
+          'visa_card_pdq',
+          'bank_transfer',
+        ]),
+        providerReceipt: z.string().trim().min(4).max(64),
+      })
+    )
+    .max(500)
+    .default([]),
+  catalogItems: z
+    .array(
+      z.object({
+        sku: z.string().trim().toUpperCase().min(2).max(40),
+        name: z.string().trim().min(2).max(120),
+        category: z.string().trim().min(2).max(60),
+        station: StationEnum,
+        priceKes: z.number().int().positive(),
+        stockQty: z.number().int().min(0).nullable().default(null),
+        available: z.boolean().default(true),
+      })
+    )
+    .max(1_000)
+    .default([]),
+  guests: z
+    .array(
+      z.object({
+        phone: z.string().trim().min(9).max(20).transform((v) => normalizePhoneE164(v)),
+        fullName: z.string().trim().min(1).max(100),
+        vipTier: z.enum(['silver', 'gold', 'platinum', 'diamond']).default('silver'),
+        loyaltyPoints: z.number().int().min(0).default(0),
+        lifetimeSpendKes: z.number().int().min(0).default(0),
+        visitCount: z.number().int().min(0).default(0),
+        marketingOptOut: z.boolean().default(false),
+      })
+    )
+    .max(20_000)
+    .default([]),
+  settledOrders: z
+    .array(
+      z.object({
+        legacyOrderKey: z.string().trim().min(3).max(64),
+        orderRef: z.string().trim().min(3).max(32),
+        tableLabel: z.string().trim().min(1).max(32),
+        guestName: z.string().trim().min(1).max(100),
+        guestPhone: z
+          .string()
+          .trim()
+          .optional()
+          .transform((v) => (v ? normalizePhoneE164(v) : undefined)),
+        totalKes: z.number().int().positive(),
+        paymentMethod: PaymentMethodEnum,
+        currency: PaymentCurrencyEnum.default('KES'),
+        paidMinorUnits: z.number().int().positive().optional(),
+        providerReceipt: z.string().trim().min(4).max(64),
+        items: z
+          .array(
+            z.object({
+              sku: z.string().trim().toUpperCase().min(2).max(40),
+              quantity: z.number().int().positive(),
+              unitPriceKes: z.number().int().positive(),
+            })
+          )
+          .min(1)
+          .max(40),
+      })
+    )
+    .max(20_000)
+    .default([]),
+});
+
+export const LegacySplitBrainImportBundleSchema = z.object({
+  migrationKey: z.string().trim().regex(/^[a-zA-Z0-9._-]{6,80}$/),
+  sourceLabel: z.string().trim().min(3).max(120).default('legacy-d1-and-lounge-os-stage3'),
+  dryRun: z.boolean().default(true),
+  declaredHqLedgerTotalKes: z.number().int().min(0),
+  declaredVenueLedgerTotalKes: z.number().int().min(0),
+  venues: z.array(LegacyImportedVenueTenantSchema).min(1).max(200),
+});
+export type LegacySplitBrainImportBundleInput = z.infer<typeof LegacySplitBrainImportBundleSchema>;
+
+// ---------------------------------------------------------------------------
 // 6. Official Google Gemini API Skill Standards (gemini-api-dev)
 //    Strictly enforces @google/genai >= 3.5.0 Interactions & Decisions APIs
 //    and forbids deprecated gemini-1.5 / gemini-2.0 / gemini-2.5 models.
