@@ -5,6 +5,7 @@
  */
 
 import type { FetchLike } from './fifoExpiryPipeline.ts';
+import { withOutboundTimeout } from './webPushDelivery.ts';
 import type { KadiD1DatabaseLike } from './workerApi.ts';
 
 const enc = new TextEncoder();
@@ -683,11 +684,17 @@ export async function notifyAppleWalletPassUpdated(
   let pushed = 0;
   for (const reg of results) {
     try {
-      const r = await fetchFn(env.APPLE_APNS_BRIDGE_URL.trim(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pushToken: reg.push_token, topic: reg.pass_type_id, payload: {} }),
-      });
+      const r = await fetchFn(
+        env.APPLE_APNS_BRIDGE_URL.trim(),
+        withOutboundTimeout(
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pushToken: reg.push_token, topic: reg.pass_type_id, payload: {} }),
+          },
+          10_000
+        )
+      );
       if (r.ok) pushed++;
     } catch {
       // Best-effort silent APNs wake-up; iOS also polls updated serials automatically
@@ -781,11 +788,17 @@ export async function dispatchWhatsAppViaN8nBridge(params: {
   const opSig = await computeBridgeOpSig(secret, opId);
   const fetchFn: FetchLike = params.fetchFn ?? params.env.fetchImpl ?? ((input, init) => fetch(input, init));
   try {
-    const res = await fetchFn(bridgeUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ opId, opSig }),
-    });
+    const res = await fetchFn(
+      bridgeUrl,
+      withOutboundTimeout(
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ opId, opSig }),
+        },
+        10_000
+      )
+    );
     if (!res.ok) return { ok: false, messageId: '' };
     const data = (await res.json()) as { ok?: boolean; messageId?: string };
     if (data.ok) {
@@ -893,11 +906,17 @@ export async function signGoogleWalletSaveUrlViaN8nBridge(params: {
   const opSig = await computeBridgeOpSig(secret, opId);
   const fetchFn: FetchLike = params.fetchFn ?? params.env.fetchImpl ?? ((input, init) => fetch(input, init));
   try {
-    const res = await fetchFn(bridgeUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ opId, opSig }),
-    });
+    const res = await fetchFn(
+      bridgeUrl,
+      withOutboundTimeout(
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ opId, opSig }),
+        },
+        10_000
+      )
+    );
     if (!res.ok) return null;
     const data = (await res.json()) as { ok?: boolean; saveUrl?: string };
     if (data.ok && data.saveUrl?.startsWith('https://pay.google.com/gp/v/save/')) {

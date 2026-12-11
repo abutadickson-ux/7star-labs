@@ -252,6 +252,8 @@ export function createKadiWorkerHandler(vendorOverride?: Partial<KadiVendorAsset
         (async () => {
           await env.DB.prepare('DELETE FROM sessions WHERE expires_at<?').bind(t).run();
           await env.DB.prepare('DELETE FROM attempts WHERE window_start<?').bind(t - 86_400).run();
+          await env.DB.prepare('DELETE FROM bridge_operations WHERE expires_at<?').bind(t - 3_600).run();
+          await env.DB.prepare('DELETE FROM merchant_otps WHERE expires_at<?').bind(t - 3_600).run();
           await runAutomatedRetentionSweep(env);
           await runDailyFifoExpiryAndWarningSweep(env);
         })()

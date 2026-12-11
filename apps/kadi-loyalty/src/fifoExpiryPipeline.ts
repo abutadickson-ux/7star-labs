@@ -6,6 +6,7 @@
 
 import { dispatchWhatsAppViaN8nBridge } from './appleWalletAndBridge.ts';
 import { normalizePhoneMatchKey } from './contracts.ts';
+import { withOutboundTimeout } from './webPushDelivery.ts';
 import type { KadiD1DatabaseLike } from './workerApi.ts';
 
 export const KADI_UTILITY_TEMPLATE_NAME = 'kadi_points_expiry_notice_v1';
@@ -406,11 +407,17 @@ async function sendSmsFallbackMessage(
 ): Promise<{ readonly ok: boolean; readonly msgId: string }> {
   if (env.SMS_WEBHOOK_URL) {
     try {
-      const res = await fetchFn(env.SMS_WEBHOOK_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: phoneE164, message: textBody, channel: 'kadi_utility_sms_fallback' }),
-      });
+      const res = await fetchFn(
+        env.SMS_WEBHOOK_URL,
+        withOutboundTimeout(
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ to: phoneE164, message: textBody, channel: 'kadi_utility_sms_fallback' }),
+          },
+          10_000
+        )
+      );
       if (res.ok) {
         let data: { messageId?: string } | null = null;
         try {
@@ -432,15 +439,21 @@ async function sendSmsFallbackMessage(
         message: textBody,
       });
       if (env.AT_SMS_SENDER_ID) body.set('from', env.AT_SMS_SENDER_ID);
-      const res = await fetchFn('https://api.africastalking.com/version1/messaging', {
-        method: 'POST',
-        headers: {
-          apiKey: env.AT_SMS_API_KEY,
-          Accept: 'application/json',
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: body.toString(),
-      });
+      const res = await fetchFn(
+        'https://api.africastalking.com/version1/messaging',
+        withOutboundTimeout(
+          {
+            method: 'POST',
+            headers: {
+              apiKey: env.AT_SMS_API_KEY,
+              Accept: 'application/json',
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: body.toString(),
+          },
+          10_000
+        )
+      );
       if (res.ok) {
         return { ok: true, msgId: `atsms_${Date.now()}` };
       }
@@ -478,14 +491,17 @@ async function dispatchUtilityAlertWithFailover(params: {
       try {
         const waRes = await params.fetchFn(
           `https://graph.facebook.com/v21.0/${encodeURIComponent(params.env.WHATSAPP_PHONE_NUMBER_ID!)}/messages`,
-          {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${params.env.WHATSAPP_ACCESS_TOKEN!}`,
-              'Content-Type': 'application/json',
+          withOutboundTimeout(
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${params.env.WHATSAPP_ACCESS_TOKEN!}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify(params.utilityCopy.metaTemplatePayload(e164Digits)),
             },
-            body: JSON.stringify(params.utilityCopy.metaTemplatePayload(e164Digits)),
-          }
+            10_000
+          )
         );
         if (waRes.ok) {
           let waData: { messages?: Array<{ id?: string }> } | null = null;

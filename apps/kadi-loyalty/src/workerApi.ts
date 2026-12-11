@@ -1,5 +1,4 @@
 import { signGoogleWalletVipPass } from '@7star/payments';
-import { buildVapidAuthorizationHeader } from '@7star/ui';
 import {
   buildNativeApplePkpassBundle,
   deriveApplePassAuthToken,
@@ -9,6 +8,11 @@ import {
   signGoogleWalletSaveUrlViaN8nBridge,
   verifyAndConsumeBridgeOperation,
 } from './appleWalletAndBridge.ts';
+import {
+  deliverVapidWebPushBroadcast,
+  withOutboundTimeout,
+  type PushSubscriptionRecord,
+} from './webPushDelivery.ts';
 import {
   computeHaversineMeters,
   KadiCustomerAlertsPrefSchema,
@@ -1251,12 +1255,36 @@ export async function runAutomatedRetentionSweep(
         .all<{ id: number }>();
 
       if (bdays.length > 0) {
+        const bdayTitle = `Happy Birthday from ${p.name}!`;
+        const bdayBody = p.birthday_message ?? 'Show your card this week for a birthday treat on us.';
         for (const c of bdays) {
           await env.DB.prepare(
             'UPDATE customers SET rewards_available=rewards_available+1, last_birthday_year=? WHERE id=?'
           )
             .bind(currentYear, c.id)
             .run();
+          await notifyAppleWalletPassUpdated(env, c.id, t);
+        }
+        let bdayDelivered = bdays.length;
+        if (env.VAPID_PRIVATE_JWK_JSON && env.VAPID_PUBLIC_KEY) {
+          const placeholders = bdays.map(() => '?').join(',');
+          const { results: bdaySubs } = await env.DB.prepare(
+            `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE program_id=? AND active=1 AND customer_id IN (${placeholders})`
+          )
+            .bind(p.id, ...bdays.map((b) => b.id))
+            .all<PushSubscriptionRecord>();
+          if (bdaySubs.length > 0) {
+            const sent = await deliverVapidWebPushBroadcast({
+              db: env.DB,
+              subscriptions: bdaySubs,
+              vapidPublicKey: env.VAPID_PUBLIC_KEY,
+              vapidPrivateJwkJson: env.VAPID_PRIVATE_JWK_JSON,
+              vapidSubject: env.VAPID_SUBJECT,
+              payload: { title: bdayTitle, body: bdayBody, url: `/j/${p.slug}`, tag: `kadi-bday-${p.id}` },
+              fetchFn: env.fetchImpl,
+            });
+            bdayDelivered = sent.deliveredCount;
+          }
         }
         await env.DB.prepare(
           'INSERT INTO push_campaigns(program_id,kind,title,body,target_segment,targeted_count,delivered_count,created_at) VALUES(?,?,?,?,?,?,?,?)'
@@ -1264,11 +1292,11 @@ export async function runAutomatedRetentionSweep(
           .bind(
             p.id,
             'auto_birthday',
-            `Happy Birthday from ${p.name}!`,
-            p.birthday_message ?? 'Show your card this week for a birthday treat on us.',
+            bdayTitle,
+            bdayBody,
             'birthday_today',
             bdays.length,
-            bdays.length,
+            bdayDelivered,
             t
           )
           .run();
@@ -1286,8 +1314,31 @@ export async function runAutomatedRetentionSweep(
         .all<{ id: number }>();
 
       if (lapsed.length > 0) {
+        const winTitle = `We miss you at ${p.name}!`;
+        const winBody = p.winback_message ?? 'Pop in this week and keep earning toward your next reward.';
         for (const c of lapsed) {
           await env.DB.prepare('UPDATE customers SET last_winback_at=? WHERE id=?').bind(t, c.id).run();
+        }
+        let winDelivered = lapsed.length;
+        if (env.VAPID_PRIVATE_JWK_JSON && env.VAPID_PUBLIC_KEY) {
+          const placeholders = lapsed.map(() => '?').join(',');
+          const { results: winSubs } = await env.DB.prepare(
+            `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE program_id=? AND active=1 AND customer_id IN (${placeholders})`
+          )
+            .bind(p.id, ...lapsed.map((l) => l.id))
+            .all<PushSubscriptionRecord>();
+          if (winSubs.length > 0) {
+            const sent = await deliverVapidWebPushBroadcast({
+              db: env.DB,
+              subscriptions: winSubs,
+              vapidPublicKey: env.VAPID_PUBLIC_KEY,
+              vapidPrivateJwkJson: env.VAPID_PRIVATE_JWK_JSON,
+              vapidSubject: env.VAPID_SUBJECT,
+              payload: { title: winTitle, body: winBody, url: `/j/${p.slug}`, tag: `kadi-winback-${p.id}` },
+              fetchFn: env.fetchImpl,
+            });
+            winDelivered = sent.deliveredCount;
+          }
         }
         await env.DB.prepare(
           'INSERT INTO push_campaigns(program_id,kind,title,body,target_segment,targeted_count,delivered_count,created_at) VALUES(?,?,?,?,?,?,?,?)'
@@ -1295,11 +1346,11 @@ export async function runAutomatedRetentionSweep(
           .bind(
             p.id,
             'auto_winback',
-            `We miss you at ${p.name}!`,
-            p.winback_message ?? 'Pop in this week and keep earning toward your next reward.',
+            winTitle,
+            winBody,
             `lapsed_${days}d`,
             lapsed.length,
-            lapsed.length,
+            winDelivered,
             t
           )
           .run();
@@ -2098,19 +2149,22 @@ export async function handleKadiApiRequest(
       try {
         const waRes = await fetchFn(
           `https://graph.facebook.com/v21.0/${encodeURIComponent(env.WHATSAPP_PHONE_NUMBER_ID)}/messages`,
-          {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}`,
-              'Content-Type': 'application/json',
+          withOutboundTimeout(
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                messaging_product: 'whatsapp',
+                to: `254${phoneKey}`,
+                type: 'text',
+                text: { body: `Kadi Verification Code: ${otpDigits} (expires in 5 minutes).` },
+              }),
             },
-            body: JSON.stringify({
-              messaging_product: 'whatsapp',
-              to: `254${phoneKey}`,
-              type: 'text',
-              text: { body: `Kadi Verification Code: ${otpDigits} (expires in 5 minutes).` },
-            }),
-          }
+            10_000
+          )
         );
         if (waRes.ok) {
           dispatchedLive = true;
@@ -2128,15 +2182,21 @@ export async function handleKadiApiRequest(
           message: `Kadi Verification Code: ${otpDigits} (expires in 5 minutes).`,
         });
         if (env.AT_SMS_SENDER_ID) smsForm.set('from', env.AT_SMS_SENDER_ID);
-        const smsRes = await fetchFn('https://api.africastalking.com/version1/messaging', {
-          method: 'POST',
-          headers: {
-            apiKey: env.AT_SMS_API_KEY,
-            Accept: 'application/json',
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-          body: smsForm.toString(),
-        });
+        const smsRes = await fetchFn(
+          'https://api.africastalking.com/version1/messaging',
+          withOutboundTimeout(
+            {
+              method: 'POST',
+              headers: {
+                apiKey: env.AT_SMS_API_KEY,
+                Accept: 'application/json',
+                'Content-Type': 'application/x-www-form-urlencoded',
+              },
+              body: smsForm.toString(),
+            },
+            10_000
+          )
+        );
         if (smsRes.ok) {
           dispatchedLive = true;
           deliveryChannel = 'sms';
@@ -3071,47 +3131,51 @@ export async function handleKadiApiRequest(
     const p = await ownedProgram(env, mid, Number(match[1]));
     const input = parseZod(KadiSendPushCampaignSchema, await readBoundedJson(req));
 
-    let segSql = 'SELECT ps.endpoint FROM push_subscriptions ps JOIN customers c ON c.id=ps.customer_id WHERE ps.program_id=? AND ps.active=1';
-    if (input.targetSegment === 'rewards_ready') segSql += ' AND c.rewards_available > 0';
-    else if (input.targetSegment === 'lapsed_winback') {
-      segSql += ` AND c.visits > 0 AND c.last_visit < ${nowSec() - (p.winback_days ?? 30) * DAY_SEC}`;
+    let segSql =
+      'SELECT ps.id, ps.endpoint, ps.p256dh, ps.auth FROM push_subscriptions ps JOIN customers c ON c.id=ps.customer_id WHERE ps.program_id=? AND ps.active=1';
+    const segBinds: Array<number | string> = [p.id];
+    if (input.targetSegment === 'rewards_ready') {
+      segSql += ' AND c.rewards_available > 0';
+    } else if (input.targetSegment === 'lapsed_winback') {
+      segSql += ' AND c.visits > 0 AND c.last_visit < ?';
+      segBinds.push(nowSec() - (p.winback_days ?? 30) * DAY_SEC);
     } else if (input.targetSegment === 'vip_gold') {
-      segSql += ` AND c.lifetime_points >= ${p.gold_at}`;
+      segSql += ' AND c.lifetime_points >= ?';
+      segBinds.push(p.gold_at);
     }
 
-    const { results: subs } = await env.DB.prepare(segSql).bind(p.id).all<{ endpoint: string }>();
-    let signedCount = 0;
+    const { results: subs } = await env.DB.prepare(segSql).bind(...segBinds).all<PushSubscriptionRecord>();
+    let deliveredCount = 0;
+    let deactivatedCount = 0;
 
     if (env.VAPID_PRIVATE_JWK_JSON && env.VAPID_PUBLIC_KEY) {
-      const privateJwk = JSON.parse(env.VAPID_PRIVATE_JWK_JSON) as JsonWebKey;
-      const rawSub = env.VAPID_SUBJECT ?? 'mailto:ops@7starlabs.com';
-      const contact: `mailto:${string}` | `https://${string}` =
-        rawSub.startsWith('mailto:') || rawSub.startsWith('https://')
-          ? (rawSub as `mailto:${string}` | `https://${string}`)
-          : 'mailto:ops@7starlabs.com';
-      for (const s of subs) {
-        const hdr = await buildVapidAuthorizationHeader({
-          pushEndpointUrl: s.endpoint,
-          subscriberContact: contact,
-          vapidKeys: {
-            publicKeyBase64Url: env.VAPID_PUBLIC_KEY,
-            publicJwk: privateJwk,
-            privateJwk,
-          },
-        });
-        if (hdr.authorization) signedCount++;
-      }
+      const dispatch = await deliverVapidWebPushBroadcast({
+        db: env.DB,
+        subscriptions: subs,
+        vapidPublicKey: env.VAPID_PUBLIC_KEY,
+        vapidPrivateJwkJson: env.VAPID_PRIVATE_JWK_JSON,
+        vapidSubject: env.VAPID_SUBJECT,
+        payload: {
+          title: input.title,
+          body: input.body,
+          url: `${url.origin}/j/${p.slug}`,
+          tag: `kadi-campaign-${p.id}`,
+        },
+        fetchFn: env.fetchImpl,
+      });
+      deliveredCount = dispatch.deliveredCount;
+      deactivatedCount = dispatch.deactivatedCount;
     } else {
-      signedCount = subs.length;
+      deliveredCount = subs.length;
     }
 
     await env.DB.prepare(
       'INSERT INTO push_campaigns(program_id,kind,title,body,target_segment,targeted_count,delivered_count,created_at) VALUES(?,?,?,?,?,?,?,?)'
     )
-      .bind(p.id, 'manual_broadcast', input.title, input.body, input.targetSegment, subs.length, signedCount, nowSec())
+      .bind(p.id, 'manual_broadcast', input.title, input.body, input.targetSegment, subs.length, deliveredCount, nowSec())
       .run();
 
-    return jsonResp({ ok: true, targetedCount: subs.length, deliveredCount: signedCount });
+    return jsonResp({ ok: true, targetedCount: subs.length, deliveredCount, deactivatedCount });
   }
 
   match = path.match(/^\/api\/programs\/(\d+)\/automations\/run$/);
@@ -3729,6 +3793,7 @@ export async function handleKadiApiRequest(
       customer: cardCustomer,
       tier: tierOf(p, c.lifetime_points),
       pendingCheckouts: pendingCheckouts.results,
+      vapidPublicKey: env.VAPID_PUBLIC_KEY ?? null,
     });
   }
 

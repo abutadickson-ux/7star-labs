@@ -17,7 +17,8 @@
   "vars": {
     "N8N_DARAJA_STK_WEBHOOK_URL": "https://n8n.7starlabs.com/webhook/kadi-daraja-stk-push",
     "N8N_MESSAGING_WALLET_WEBHOOK_URL": "https://n8n.7starlabs.com/webhook/kadi-messaging-wallet-bridge",
-    "SAAS_MPESA_TILL": "6956726"
+    "SAAS_MPESA_TILL": "6956726",
+    "VAPID_SUBJECT": "mailto:support@7starlabs.com"
   },
   "observability": {
     "enabled": true,

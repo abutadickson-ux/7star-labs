@@ -1,53 +1,61 @@
 <!DOCTYPE html>
-<html lang="en"><head>
+<html lang="en-KE"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Privacy Notice · Kadi</title>
-<link rel="stylesheet" href="/style.css">
+<title>Privacy Notice · Kadi by 7Star Labs</title>
+<link rel="stylesheet" href="/style.css?v=33">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 </head><body>
-<div class="wrap" style="max-width:760px;padding-bottom:50px">
-  <nav class="nav"><a class="logo" href="/">Kadi<span>.</span></a></nav>
-  <div class="card-box" style="line-height:1.6">
-    <h1>Privacy Notice</h1>
-    <p class="muted">Last updated: 5 December 2026</p>
-
-    <h3>Who is responsible for your data</h3>
-    <p>Kadi is a digital loyalty card platform. When you join a loyalty programme, the <b>café or restaurant that issued your card</b> decides why your details are collected and is the data controller. Kadi stores and processes the data on that business's behalf as its data processor.</p>
-
-    <h3>What we collect</h3>
-    <ul>
-      <li><b>Name</b> (required), to identify your card.</li>
-      <li><b>Phone number</b> (optional), to help you recover your card and let the business contact you.</li>
-      <li><b>Birthday, day and month only</b> (optional), so the business can send a birthday treat.</li>
-      <li><b>Loyalty activity</b>: stamps, points, rewards, visit dates and amounts the business records when you pay.</li>
-      <li><b>Technical data</b>: your IP address is used briefly to limit abuse and is not stored on your card record. Your card link is saved in your browser's local storage on your device.</li>
-    </ul>
-    <p>We do not sell your data, show ads, or use it for profiling. We do not collect payment card details.</p>
-
-    <h3>How it is used</h3>
-    <ul>
-      <li>To run your loyalty card: record purchases, show your progress and give rewards.</li>
-      <li>So the business can understand visits and, if you gave your phone number or birthday, contact you about your rewards (for example a birthday message or a reminder).</li>
-    </ul>
-
-    <h3>Who can see it</h3>
-    <p>Only the business that issued your card (its owner and staff using the till screen) and the Kadi platform operator for technical support and security. Data is hosted on Cloudflare's global infrastructure.</p>
-
-    <h3>Your rights</h3>
-    <ul>
-      <li><b>Delete:</b> open your card and tap <b>Delete my card and data</b>. It removes your name, phone number, birthday and history immediately.</li>
-      <li><b>Access or correct:</b> ask the business that issued your card.</li>
-      <li><b>Withdraw consent:</b> you can stop using the card, delete it, or ask the business to stop contacting you.</li>
-      <li>You may also complain to the Office of the Data Protection Commissioner of Kenya.</li>
-    </ul>
-
-    <h3>How long we keep it</h3>
-    <p>While your card is active. When you delete your card, or the business deletes you or closes its programme, your data is removed.</p>
-
-    <h3>Security</h3>
-    <p>Connections are encrypted (HTTPS). Staff access is protected by a PIN and owner accounts by a password. Your card link is private. Anyone who has it can view your card, so keep it safe.</p>
-
-    <h3>Questions</h3>
-    <p>Please contact the business that gave you the card first. They can reach the Kadi operator for anything they cannot resolve.</p>
+<header class="nav-header">
+  <div class="wrap nav">
+    <a class="logo" href="/">Kadi<span>.</span></a>
+    <div style="display:flex;gap:8px;align-items:center">
+      <a class="btn ghost small" href="/terms">Terms of Service</a>
+      <a class="btn primary small" href="/">Back to Kadi</a>
+    </div>
   </div>
-  <footer><a href="/">Home</a> · <a href="/terms">Terms</a></footer>
-</div></body></html>
+</header>
+<main class="wrap" style="max-width:780px;padding:32px 22px 56px">
+  <div class="card-box" style="line-height:1.65">
+    <span class="badge-pill" style="margin-bottom:10px">Kenya Data Protection Act, 2019 (KDPA)</span>
+    <h1>Privacy Notice</h1>
+    <p class="muted" style="margin-top:0">Last updated: 11 December 2026 · Operated by <b>7Star Labs</b> (Nairobi, Kenya)</p>
+
+    <h3>1. Who Is Responsible for Your Data</h3>
+    <p>Kadi (<code>kadi.7starlabs.com</code>) is operated by <b>7Star Labs</b> (<a href="https://7starlabs.com/">7starlabs.com</a>) in Nairobi, Kenya. Under Kenya&#39;s <b>Data Protection Act, 2019</b>:</p>
+    <ul>
+      <li><b>For Customer Loyalty Cards:</b> The café, restaurant, lounge, salon, or shop that issued your card is the <b>Data Controller</b>. 7Star Labs stores and processes your loyalty record strictly on that business&#39;s instructions as its <b>Data Processor</b>.</li>
+      <li><b>For Business Owners &amp; Staff:</b> 7Star Labs is the <b>Data Controller</b> for merchant workspace accounts, KSh subscription invoices, and platform security logs.</li>
+    </ul>
+
+    <h3>2. Personal Data We Collect</h3>
+    <ul>
+      <li><b>Name</b> (required on card signup) — used to personalise your pass and verify returning card recovery.</li>
+      <li><b>Mobile / M-Pesa / WhatsApp Number</b> — <b>required</b> when joining a venue that has automatic M-Pesa Till or Paybill stamping enabled (so incoming payments match your loyalty card automatically), and <b>optional</b> on manual-only cards for pass recovery and transactional expiry notices.</li>
+      <li><b>Birthday — Day &amp; Month Only</b> (optional) — we never ask for your birth year; used solely if you opt in to receive an annual birthday reward from the venue.</li>
+      <li><b>Loyalty &amp; Redemption Ledger</b> — stamps, points, FIFO point expiry dates, rewards unlocked, table check-in label, and settled bill or pass references. We never collect or store your M-Pesa PIN or payment card numbers.</li>
+      <li><b>Optional Browser Perks &amp; Nearby Check-In</b> — if you tap <i>Enable Perks</i>, your browser registers an encrypted Web Push endpoint so your pass can display reward alerts. If a venue offers nearby check-in and you grant location permission, distance is checked momentarily and your GPS coordinates are never saved to your profile.</li>
+      <li><b>Abuse Prevention &amp; Local Storage</b> — IP addresses are hashed or held briefly in rate-limit windows to block automated brute-force attempts. Your card token is cached in your phone&#39;s browser storage so your 2-minute rotating pass works reliably even in low-signal venues.</li>
+    </ul>
+    <p><b>Zero Data Selling:</b> We never sell customer lists, run third-party ad trackers, or share one merchant&#39;s customers with another business.</p>
+
+    <h3>3. How Your Information Is Used</h3>
+    <ul>
+      <li>Issuing and updating your digital pass (Web, Google Wallet, or Apple Wallet) and auto-awarding stamps or points when verified payments settle.</li>
+      <li>Preventing screenshot fraud via 2-minute rotating pass verification and named cashier audit logs.</li>
+      <li>Sending strictly transactional account notices (such as 30-day or 7-day point expiry warnings and merchant login verification codes) via WhatsApp or SMS.</li>
+      <li>Routing private service-recovery notes to the venue manager when you submit 1–3★ visit feedback.</li>
+    </ul>
+
+    <h3>4. Your Rights Under Kenyan Law (KDPA 2019)</h3>
+    <ul>
+      <li><b>Instant Self-Serve Deletion:</b> Open your digital card, expand <b>Card options &amp; privacy</b>, and tap <b>Delete Card</b>. Your personal details, push subscription, point batches, and transaction history are permanently erased immediately.</li>
+      <li><b>Instant Alert Opt-Out (<code>STOP</code> / <code>TOKA</code>):</b> Tap <b>Mute Expiry Alerts</b> directly on your card, or reply <b>STOP</b> or <b>TOKA</b> to any WhatsApp/SMS notice to suppress future alerts immediately.</li>
+      <li><b>Access, Correction &amp; Complaints:</b> You may request access to or correction of your details from the business that issued your card, or contact our privacy desk at <a href="mailto:support@7starlabs.com">support@7starlabs.com</a>. You also have the right to lodge a complaint with the <b>Office of the Data Protection Commissioner (ODPC)</b> of Kenya (<a href="https://www.odpc.go.ke" target="_blank" rel="noopener">odpc.go.ke</a>).</li>
+    </ul>
+
+    <h3>5. Infrastructure, Security &amp; Retention</h3>
+    <p>All traffic is encrypted over HTTPS (TLS 1.3 with HSTS). Passwords and staff PINs are hashed with PBKDF2-SHA256, webhook callbacks are verified with HMAC signatures, and records are hosted on Cloudflare&#39;s isolated edge database infrastructure. Data is retained only while your card or merchant workspace remains active, and transient verification codes and bridge handshakes are automatically pruned daily.</p>
+  </div>
+  <footer>© 2026 Kadi by <a href="https://7starlabs.com/">7Star Labs</a> · Nairobi, Kenya · <a href="/">Home</a> · <a href="/terms">Terms of Service</a></footer>
+</main>
+</body></html>

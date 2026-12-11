@@ -22,6 +22,7 @@ import {
   TOTP_TIME_STEP_SECONDS,
   verifyRedemptionTotp,
 } from '../apps/kadi-loyalty/src/totp120.ts';
+import { generateVapidKeyPair, verifyVapidJwtSignature } from '@7star/ui';
 import { KADI_VECTOR_POSTER_ENGINE_JS } from '../apps/kadi-loyalty/src/vectorPosterAndWizard.ts';
 
 function createSqliteD1Harness(): KadiD1DatabaseLike {
@@ -123,7 +124,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       '/poster.js',
       '/sw.js',
     ]) {
-      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=32`), env);
+      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=33`), env);
       expect(jsRes.status, `Expected 200 on ${jsRoute}`).toBe(200);
       const jsSource = await jsRes.text();
       expect(() => new vm.Script(jsSource, { filename: jsRoute }), `SyntaxError in ${jsRoute}`).not.toThrow();
@@ -3189,5 +3190,312 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     );
     expect(newUrlAttempt.status).toBe(200);
     expect(((await newUrlAttempt.json()) as { customer: { stamps: number } }).customer.stamps).toBe(4);
+  });
+
+  it('15. Audit Verification: RFC 8291 aes128gcm Web Push Encryption + 410 Auto-Unsubscribe, Parameterized Segment SQL, Isolated KADI_MASTER_KMS_KEY & Cron Table Pruning', async () => {
+    const vapid = await generateVapidKeyPair();
+    const db = createSqliteD1Harness();
+    const pushedRequests: Array<{ url: string; headers: Headers; bodyBytes: Uint8Array }> = [];
+
+    const env: KadiWorkerEnv = {
+      DB: db,
+      PBKDF2_ITERATIONS: '2000',
+      PAYMENT_WEBHOOK_SECRET: 'whsec_webhook_only_key_2026',
+      KADI_MASTER_KMS_KEY: '9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0',
+      VAPID_PUBLIC_KEY: vapid.publicKeyBase64Url,
+      VAPID_PRIVATE_JWK_JSON: JSON.stringify(vapid.privateJwk),
+      VAPID_SUBJECT: 'mailto:support@7starlabs.com',
+      fetchImpl: async (input, init) => {
+        const targetUrl = String(input);
+        const hdrs = new Headers(init?.headers);
+        const rawBody =
+          init?.body instanceof ArrayBuffer
+            ? new Uint8Array(init.body)
+            : init?.body instanceof Uint8Array
+              ? init.body
+              : new Uint8Array(0);
+        pushedRequests.push({ url: targetUrl, headers: hdrs, bodyBytes: rawBody });
+        if (targetUrl.endsWith('/gone_sub')) {
+          return new Response('Gone', { status: 410 });
+        }
+        return new Response(null, { status: 201 });
+      },
+    };
+    const worker = createKadiWorkerHandler();
+
+    // 1. Signup merchant & create points programme (gold_at = 200)
+    const sRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/signup`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'audit@westlandslounge.co.ke', password: 'StrongPassword123!' }),
+      }),
+      env
+    );
+    const mCookie = `kadi_m=${extractCookieValue(sRes, 'kadi_m')}`;
+
+    const pRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Westlands Terrace',
+          reward: 'Complimentary Sundowner Platter',
+          kind: 'points',
+          currency: 'KSh ',
+          spend_per_point: 100,
+          point_goal: 250,
+          silver_at: 100,
+          gold_at: 200,
+          staffPin: '5193',
+        }),
+      }),
+      env
+    );
+    expect(pRes.status).toBe(200);
+    const prog = (await pRes.json()) as { id: number; slug: string };
+
+    // 2. Join VIP customer & regular stale customer
+    const j1 = await (
+      await worker.fetch(
+        new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+          method: 'POST',
+          headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Njeri Mwangi', phone: '0711223344' }),
+        }),
+        env
+      )
+    ).json() as { token: string; code: string };
+
+    const j2 = await (
+      await worker.fetch(
+        new Request(`${ORIGIN}/api/join/${prog.slug}`, {
+          method: 'POST',
+          headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Brian Otieno', phone: '0722334455' }),
+        }),
+        env
+      )
+    ).json() as { token: string; code: string };
+
+    // Elevate Njeri to Gold VIP (lifetime_points = 260)
+    await db
+      .prepare('UPDATE customers SET points=260, lifetime_points=260, rewards_available=1 WHERE token=?')
+      .bind(j1.token)
+      .run();
+
+    // Verify GET /api/card/:token exposes vapidPublicKey AND derives TOTP from KADI_MASTER_KMS_KEY (not PAYMENT_WEBHOOK_SECRET)
+    const cardRes = await worker.fetch(new Request(`${ORIGIN}/api/card/${j1.token}`), env);
+    const cardJson = (await cardRes.json()) as {
+      vapidPublicKey: string | null;
+      customer: { id?: number; totp_seed_hex: string };
+    };
+    expect(cardJson.vapidPublicKey).toBe(vapid.publicKeyBase64Url);
+
+    const custRow = await db.prepare('SELECT id FROM customers WHERE token=?').bind(j1.token).first<{ id: number }>();
+    const progRow = await db
+      .prepare('SELECT staff_pin_salt FROM programs WHERE id=?')
+      .bind(prog.id)
+      .first<{ staff_pin_salt: string }>();
+    const kmsDerivedSeed = await deriveWalletTotpSeedHex({
+      masterSecret: `${env.KADI_MASTER_KMS_KEY!}:${progRow!.staff_pin_salt}`,
+      programId: prog.id,
+      customerId: custRow!.id,
+      customerCode: j1.code,
+      secretVersion: 1,
+    });
+    const webhookDerivedSeed = await deriveWalletTotpSeedHex({
+      masterSecret: `${env.PAYMENT_WEBHOOK_SECRET!}:${progRow!.staff_pin_salt}`,
+      programId: prog.id,
+      customerId: custRow!.id,
+      customerCode: j1.code,
+      secretVersion: 1,
+    });
+    expect(cardJson.customer.totp_seed_hex).toBe(kmsDerivedSeed);
+    expect(cardJson.customer.totp_seed_hex).not.toBe(webhookDerivedSeed);
+
+    // Rotating PAYMENT_WEBHOOK_SECRET leaves customer TOTP pass seeds untouched because KADI_MASTER_KMS_KEY is isolated!
+    const rotatedWebhookCardRes = await worker.fetch(new Request(`${ORIGIN}/api/card/${j1.token}`), {
+      ...env,
+      PAYMENT_WEBHOOK_SECRET: 'whsec_rotated_webhook_secret_99999',
+    });
+    const rotatedWebhookCardJson = (await rotatedWebhookCardRes.json()) as {
+      customer: { totp_seed_hex: string };
+    };
+    expect(rotatedWebhookCardJson.customer.totp_seed_hex).toBe(kmsDerivedSeed);
+
+    // 3. Generate real browser WebCrypto ECDH P-256 subscription keys for Njeri & Brian
+    const toB64Url = (u8: Uint8Array) =>
+      Buffer.from(u8).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+
+    const uaPair1 = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    const uaPub1 = new Uint8Array(await crypto.subtle.exportKey('raw', uaPair1.publicKey));
+    const uaAuth1 = crypto.getRandomValues(new Uint8Array(16));
+
+    const uaPair2 = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    const uaPub2 = new Uint8Array(await crypto.subtle.exportKey('raw', uaPair2.publicKey));
+    const uaAuth2 = crypto.getRandomValues(new Uint8Array(16));
+
+    const sub1Res = await worker.fetch(
+      new Request(`${ORIGIN}/api/card/${j1.token}/push-subscribe`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          endpoint: 'https://fcm.googleapis.com/fcm/send/live_vip_sub',
+          p256dh: toB64Url(uaPub1),
+          auth: toB64Url(uaAuth1),
+        }),
+      }),
+      env
+    );
+    expect(sub1Res.status).toBe(200);
+
+    const sub2Res = await worker.fetch(
+      new Request(`${ORIGIN}/api/card/${j2.token}/push-subscribe`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          endpoint: 'https://fcm.googleapis.com/fcm/send/gone_sub',
+          p256dh: toB64Url(uaPub2),
+          auth: toB64Url(uaAuth2),
+        }),
+      }),
+      env
+    );
+    expect(sub2Res.status).toBe(200);
+
+    // 4. Parameterized `vip_gold` broadcast targets ONLY Njeri (1 targeted, 1 delivered) and decrypts cleanly via RFC 8291!
+    const vipPushRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${prog.id}/push-broadcast`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Gold Terrace Night',
+          body: 'Double points on sundowners from 5pm tonight!',
+          targetSegment: 'vip_gold',
+        }),
+      }),
+      env
+    );
+    expect(vipPushRes.status).toBe(200);
+    const vipPushJson = (await vipPushRes.json()) as {
+      targetedCount: number;
+      deliveredCount: number;
+      deactivatedCount: number;
+    };
+    expect(vipPushJson).toEqual({ ok: true, targetedCount: 1, deliveredCount: 1, deactivatedCount: 0 });
+    expect(pushedRequests.length).toBe(1);
+
+    const req1 = pushedRequests[0]!;
+    expect(req1.url).toBe('https://fcm.googleapis.com/fcm/send/live_vip_sub');
+    expect(req1.headers.get('content-encoding')).toBe('aes128gcm');
+    expect(req1.headers.get('ttl')).toBe('86400');
+    const authHdr = req1.headers.get('authorization') ?? '';
+    const jwtMatch = authHdr.match(/^vapid t=([^,]+), k=/);
+    expect(jwtMatch).not.toBeNull();
+    expect(
+      await verifyVapidJwtSignature({
+        jwt: jwtMatch![1]!,
+        publicJwk: vapid.publicJwk,
+        expectedAudienceOrigin: 'https://fcm.googleapis.com',
+      })
+    ).toBe(true);
+
+    // Browser-side RFC 8291 decryption verification of the 86-byte aes128gcm binary frame
+    const encBytes = req1.bodyBytes;
+    const salt = encBytes.slice(0, 16);
+    const idLen = encBytes[20]!;
+    expect(idLen).toBe(65);
+    const asPublic = encBytes.slice(21, 21 + idLen);
+    const ciphertext = encBytes.slice(21 + idLen);
+
+    const asPubKey = await crypto.subtle.importKey('raw', asPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    const sharedBits = await crypto.subtle.deriveBits({ name: 'ECDH', public: asPubKey }, uaPair1.privateKey, 256);
+    const enc = new TextEncoder();
+    const infoPrefix = enc.encode('WebPush: info\0');
+    const webPushInfo = new Uint8Array(infoPrefix.length + uaPub1.length + asPublic.length);
+    webPushInfo.set(infoPrefix, 0);
+    webPushInfo.set(uaPub1, infoPrefix.length);
+    webPushInfo.set(asPublic, infoPrefix.length + uaPub1.length);
+
+    const ecdhHkdf = await crypto.subtle.importKey('raw', sharedBits, 'HKDF', false, ['deriveBits']);
+    const ikm = await crypto.subtle.deriveBits(
+      { name: 'HKDF', hash: 'SHA-256', salt: uaAuth1, info: webPushInfo },
+      ecdhHkdf,
+      256
+    );
+    const ikmHkdf = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+    const cek = await crypto.subtle.deriveBits(
+      { name: 'HKDF', hash: 'SHA-256', salt, info: enc.encode('Content-Encoding: aes128gcm\0') },
+      ikmHkdf,
+      128
+    );
+    const nonce = await crypto.subtle.deriveBits(
+      { name: 'HKDF', hash: 'SHA-256', salt, info: enc.encode('Content-Encoding: nonce\0') },
+      ikmHkdf,
+      96
+    );
+    const decKey = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['decrypt']);
+    const paddedPlain = new Uint8Array(
+      await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce, tagLength: 128 }, decKey, ciphertext)
+    );
+    expect(paddedPlain[paddedPlain.length - 1]).toBe(0x02);
+    const decryptedPayload = JSON.parse(new TextDecoder().decode(paddedPlain.slice(0, -1))) as {
+      title: string;
+      body: string;
+      url: string;
+    };
+    expect(decryptedPayload.title).toBe('Gold Terrace Night');
+    expect(decryptedPayload.body).toBe('Double points on sundowners from 5pm tonight!');
+    expect(decryptedPayload.url).toBe(`${ORIGIN}/j/${prog.slug}`);
+
+    // 5. All-subscribers broadcast hits `gone_sub` (410 Gone) and auto-deactivates it in D1!
+    const allPushRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/programs/${prog.id}/push-broadcast`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: mCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Weekend Jazz',
+          body: 'Live acoustic session starts at 7pm.',
+          targetSegment: 'all',
+        }),
+      }),
+      env
+    );
+    const allPushJson = (await allPushRes.json()) as {
+      targetedCount: number;
+      deliveredCount: number;
+      deactivatedCount: number;
+    };
+    expect(allPushJson).toEqual({ ok: true, targetedCount: 2, deliveredCount: 1, deactivatedCount: 1 });
+    const goneRow = await db
+      .prepare('SELECT active FROM push_subscriptions WHERE endpoint=?')
+      .bind('https://fcm.googleapis.com/fcm/send/gone_sub')
+      .first<{ active: number }>();
+    expect(goneRow?.active).toBe(0);
+
+    // 6. Scheduled cron prunes expired bridge_operations and merchant_otps
+    const oldSec = Math.floor(Date.now() / 1000) - 7200;
+    await db
+      .prepare(
+        "INSERT INTO bridge_operations(id,action,payload_json,status,expires_at,created_at) VALUES('bop_stale12345','send_whatsapp','{}','consumed',?,?)"
+      )
+      .bind(oldSec, oldSec)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO merchant_otps(phone_norm,phone_e164,otp_hash,otp_salt,expires_at,attempts,created_at) VALUES('799000111','+254799000111','h','s',?,0,?)"
+      )
+      .bind(oldSec, oldSec)
+      .run();
+
+    const scheduledTasks: Array<Promise<unknown>> = [];
+    await worker.scheduled({}, env, { waitUntil: (pr) => scheduledTasks.push(pr) });
+    await Promise.all(scheduledTasks);
+
+    const remBridge = await db.prepare('SELECT COUNT(*) AS cnt FROM bridge_operations').first<{ cnt: number }>();
+    const remOtps = await db.prepare('SELECT COUNT(*) AS cnt FROM merchant_otps').first<{ cnt: number }>();
+    expect(Number(remBridge?.cnt ?? 0)).toBe(0);
+    expect(Number(remOtps?.cnt ?? 0)).toBe(0);
   });
 });

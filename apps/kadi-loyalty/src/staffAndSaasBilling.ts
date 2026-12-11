@@ -12,6 +12,7 @@ import {
   type KadiStaffRole,
 } from './contracts.ts';
 import type { FetchLike } from './fifoExpiryPipeline.ts';
+import { withOutboundTimeout } from './webPushDelivery.ts';
 import type { KadiD1DatabaseLike } from './workerApi.ts';
 
 const DAY_SEC = 86_400;
@@ -455,10 +456,16 @@ async function triggerDarajaStkPush(params: {
 
   try {
     const basic = btoa(`${key}:${secret}`);
-    const tokRes = await params.fetchFn(`${baseUrl}/oauth/v1/generate?grant_type=client_credentials`, {
-      method: 'GET',
-      headers: { Authorization: `Basic ${basic}` },
-    });
+    const tokRes = await params.fetchFn(
+      `${baseUrl}/oauth/v1/generate?grant_type=client_credentials`,
+      withOutboundTimeout(
+        {
+          method: 'GET',
+          headers: { Authorization: `Basic ${basic}` },
+        },
+        15_000
+      )
+    );
     if (!tokRes.ok) {
       return { dispatched: false, checkoutRequestId: '', customerMessage: '' };
     }
@@ -473,26 +480,32 @@ async function triggerDarajaStkPush(params: {
     const txType = params.env.DARAJA_TX_TYPE?.trim() || 'CustomerBuyGoodsOnline';
     const msisdn = `254${params.phoneNorm9}`;
 
-    const stkRes = await params.fetchFn(`${baseUrl}/mpesa/stkpush/v1/processrequest`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${tokJson.access_token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        BusinessShortCode: shortcode,
-        Password: password,
-        Timestamp: timestamp,
-        TransactionType: txType,
-        Amount: params.amountKes,
-        PartyA: msisdn,
-        PartyB: partyB,
-        PhoneNumber: msisdn,
-        CallBackURL: params.callbackUrl,
-        AccountReference: params.accountRef.slice(0, 12),
-        TransactionDesc: params.description.slice(0, 13),
-      }),
-    });
+    const stkRes = await params.fetchFn(
+      `${baseUrl}/mpesa/stkpush/v1/processrequest`,
+      withOutboundTimeout(
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${tokJson.access_token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            BusinessShortCode: shortcode,
+            Password: password,
+            Timestamp: timestamp,
+            TransactionType: txType,
+            Amount: params.amountKes,
+            PartyA: msisdn,
+            PartyB: partyB,
+            PhoneNumber: msisdn,
+            CallBackURL: params.callbackUrl,
+            AccountReference: params.accountRef.slice(0, 12),
+            TransactionDesc: params.description.slice(0, 13),
+          }),
+        },
+        15_000
+      )
+    );
 
     if (!stkRes.ok) {
       return { dispatched: false, checkoutRequestId: '', customerMessage: '' };

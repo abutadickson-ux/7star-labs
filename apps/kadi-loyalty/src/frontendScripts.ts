@@ -1437,7 +1437,16 @@ export const KADI_JOIN_JS = `(async () => {
 
 export const KADI_CARDPAGE_JS = `(() => {
   const token = location.pathname.split("/")[2];
-  let last = "", slug = "", name = "", curProg = null, activeCustomer = null, activeTotpStep = -1, deferred = null;
+  let last = "", slug = "", name = "", curProg = null, activeCustomer = null, activeTotpStep = -1, deferred = null, vapidKey = "";
+
+  function b64UrlToUint8(b64) {
+    const clean = String(b64 || "").replace(/-/g, "+").replace(/_/g, "/");
+    const pad = clean.length % 4 === 0 ? "" : "=".repeat(4 - (clean.length % 4));
+    const raw = atob(clean + pad);
+    const arr = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+    return arr;
+  }
 
   const mf = document.createElement("link");
   mf.rel = "manifest"; mf.href = "/c/" + token + "/manifest.webmanifest"; document.head.appendChild(mf);
@@ -1474,27 +1483,68 @@ export const KADI_CARDPAGE_JS = `(() => {
   };
 
   $("#btnPush").onclick = async () => {
-    if ("geolocation" in navigator && curProg && curProg.geofence_enabled) {
-      navigator.geolocation.getCurrentPosition(async (pos) => {
-        try {
-          const g = await api("/api/card/" + encodeURIComponent(token) + "/geofence-check", {
-            method: "POST",
-            body: { latitude: pos.coords.latitude, longitude: pos.coords.longitude },
-          });
-          const gb = $("#geoBanner");
-          gb.hidden = false;
-          gb.textContent = g.insideGeofence
-            ? "📍 " + g.welcomeMessage + " (" + g.distanceMeters + "m away)"
-            : "📍 Nearby alerts armed (" + g.distanceMeters + "m from " + curProg.name + ")";
-        } catch {}
-      }, () => {});
-    }
-    if ("Notification" in window) {
+    const pushBtn = $("#btnPush");
+    pushBtn.disabled = true;
+    try {
+      if ("geolocation" in navigator && curProg && curProg.geofence_enabled) {
+        navigator.geolocation.getCurrentPosition(async (pos) => {
+          try {
+            const g = await api("/api/card/" + encodeURIComponent(token) + "/geofence-check", {
+              method: "POST",
+              body: { latitude: pos.coords.latitude, longitude: pos.coords.longitude },
+            });
+            const gb = $("#geoBanner");
+            gb.hidden = false;
+            gb.textContent = g.insideGeofence
+              ? "📍 " + g.welcomeMessage + " (" + g.distanceMeters + "m away)"
+              : "📍 Nearby alerts armed (" + g.distanceMeters + "m from " + curProg.name + ")";
+          } catch {}
+        }, () => {});
+      }
+      if (!("Notification" in window)) {
+        toast("Nearby check completed");
+        return;
+      }
       const perm = await Notification.requestPermission();
-      if (perm === "granted") toast("🔔 Lock-screen & nearby reward alerts enabled!");
-      else toast("Enable notifications in browser settings for lock-screen perks", true);
-    } else {
-      toast("Nearby check completed");
+      if (perm !== "granted") {
+        toast("Enable notifications in browser settings for lock-screen perks", true);
+        return;
+      }
+      if ("serviceWorker" in navigator && "PushManager" in window) {
+        if (!vapidKey && slug) {
+          try {
+            const pub = await api("/api/public/" + encodeURIComponent(slug));
+            if (pub && pub.vapidPublicKey) vapidKey = pub.vapidPublicKey;
+          } catch {}
+        }
+        const reg = await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub && vapidKey) {
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: b64UrlToUint8(vapidKey),
+          });
+        }
+        if (sub) {
+          const subJson = sub.toJSON();
+          if (subJson && subJson.endpoint && subJson.keys && subJson.keys.p256dh && subJson.keys.auth) {
+            await api("/api/card/" + encodeURIComponent(token) + "/push-subscribe", {
+              method: "POST",
+              body: {
+                endpoint: subJson.endpoint,
+                p256dh: subJson.keys.p256dh,
+                auth: subJson.keys.auth,
+              },
+            });
+            pushBtn.textContent = "Perks Active";
+          }
+        }
+      }
+      toast("🔔 Lock-screen & nearby reward alerts enabled!");
+    } catch (err) {
+      toast((err && err.message) || "Could not finish enabling push alerts", true);
+    } finally {
+      pushBtn.disabled = false;
     }
   };
 
@@ -1741,7 +1791,8 @@ export const KADI_CARDPAGE_JS = `(() => {
 
   async function load() {
     try {
-      const { program, customer, pendingCheckouts } = await api("/api/card/" + encodeURIComponent(token));
+      const { program, customer, pendingCheckouts, vapidPublicKey } = await api("/api/card/" + encodeURIComponent(token));
+      if (vapidPublicKey) vapidKey = vapidPublicKey;
       if (prevSnap) {
         if (customer.rewards_available > prevSnap.rewards_available) {
           $("#buyStatus").dataset.manual = "";
