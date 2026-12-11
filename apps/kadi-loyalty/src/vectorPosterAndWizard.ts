@@ -516,7 +516,7 @@ export const KADI_START_HTML = `<!DOCTYPE html>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Create Your Loyalty Card · Kadi</title>
 <meta name="description" content="Create your digital loyalty card and download a print-ready A5 or A4 counter QR poster in minutes. 14-day free trial.">
-<link rel="stylesheet" href="/style.css?v=34">
+<link rel="stylesheet" href="/style.css?v=35">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head>
 <body>
@@ -542,7 +542,7 @@ export const KADI_START_HTML = `<!DOCTYPE html>
     <div>
       <!-- STEP 1: INSTANT ACCOUNT -->
       <section class="card-box" id="wStep1">
-        <span class="badge-pill" style="margin-bottom:8px">14-Day Free Trial</span>
+        <span class="badge-pill" id="wTrialBadge" style="margin-bottom:8px">14-Day Free Trial · KSh 0 Today</span>
         <h2>Set up your business</h2>
         <p class="muted" style="margin-top:0">No card required — takes under a minute.</p>
 
@@ -722,9 +722,9 @@ export const KADI_START_HTML = `<!DOCTYPE html>
     </aside>
   </div>
 </main>
-<script src="/qrcode.js?v=34"></script>
-<script src="/lib.js?v=34"></script>
-<script src="/start.js?v=34"></script>
+<script src="/qrcode.js?v=35"></script>
+<script src="/lib.js?v=35"></script>
+<script src="/start.js?v=35"></script>
 </body>
 </html>`;
 
@@ -1149,5 +1149,31 @@ export const KADI_START_JS = `(() => {
   };
 
   syncFormFromState();
+  try {
+    const qp = new URLSearchParams(location.search);
+    const qPlan = (qp.get("plan") || "").toLowerCase();
+    const qCycle = qp.get("cycle") === "annual" ? "annual" : "monthly";
+    if (qPlan === "duka" || qPlan === "biashara" || qPlan === "enterprise") {
+      try { localStorage.setItem("kadi:picked_plan", JSON.stringify({ tier: qPlan, cycle: qCycle })); } catch {}
+      const PLAN_TITLES = { duka: "Duka (KSh 1,500/mo)", biashara: "Biashara (KSh 4,500/mo)", enterprise: "Enterprise (KSh 9,500/mo)" };
+      const tb = $("#wTrialBadge");
+      if (tb) tb.textContent = "14-Day Free Trial · " + PLAN_TITLES[qPlan] + " · KSh 0 Today";
+    }
+    const qInd = (qp.get("industry") || "").toLowerCase();
+    if (PRESETS[qInd]) {
+      Object.assign(state, PRESETS[qInd]);
+      const SAMPLE_NAMES = {
+        cafe: "Westlands Roast & Bakery",
+        salon: "Kilimani Groom & Glow",
+        lounge: "Karen Velvet Terrace",
+        carwash: "Kiambu Rd Executive Wash",
+        retail: "Lavington Wellness Mart",
+      };
+      state.name = SAMPLE_NAMES[qInd] || state.name;
+      state.logo_monogram = deriveMonogram(state.name);
+      $("#wIndustryGrid").querySelectorAll(".industry-btn").forEach((b) => b.classList.toggle("on", b.dataset.ind === qInd));
+      syncFormFromState();
+    }
+  } catch {}
   syncPreview();
 })();`;

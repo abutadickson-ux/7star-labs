@@ -18,7 +18,9 @@ h1,h2,h3{line-height:1.16;margin:0 0 .45em;color:var(--ink);letter-spacing:-.025
 .nav-links a:hover{color:var(--ink)}
 .skip-link{position:absolute;left:-9999px;top:8px;z-index:99;background:var(--brand);color:#FFFDF9;padding:10px 16px;border-radius:10px;font-weight:700;text-decoration:none}
 .skip-link:focus{left:16px}
-@media(max-width:760px){.nav-links{display:none}}
+@media(max-width:860px){.nav-links{display:none}}
+.serif-em{font-family:"Instrument Serif","Iowan Old Style","Palatino Linotype",Georgia,serif;font-style:italic;font-weight:400;color:var(--rose);letter-spacing:-.01em}
+.mono{font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Consolas,monospace}
 
 .logo{font-weight:900;font-size:23px;letter-spacing:-.035em;text-decoration:none;color:var(--ink);display:inline-flex;align-items:center;gap:8px}
 .logo span{color:var(--rose)}
@@ -84,7 +86,36 @@ details.adv-details>.adv-body{margin-top:14px;padding-top:14px;border-top:1px so
 .tier-list li{display:flex;gap:9px;align-items:flex-start}
 .tier-list li::before{content:"✓";color:var(--ok);font-weight:800;flex-shrink:0}
 .auth-section{max-width:460px;margin:0 auto 56px}
-@media(max-width:860px){.hero{grid-template-columns:1fr;padding:26px 0 32px;gap:32px}.row,.row3{grid-template-columns:1fr}}
+@keyframes kadiStampPop{0%{transform:scale(.76);opacity:.45}62%{transform:scale(1.14)}100%{transform:scale(1);opacity:1}}
+.pass.sim-flash .stamp.full:last-of-type,.pass.sim-flash .unlocked,.pass.sim-flash .big{animation:kadiStampPop .42s cubic-bezier(.22,1,.36,1)}
+.sim-bar{max-width:360px;margin:12px auto 0;background:var(--surface);border:1px solid rgba(33,70,96,.14);border-radius:16px;padding:11px 13px;box-shadow:0 8px 22px rgba(18,38,54,.06)}
+.sim-actions{display:flex;gap:7px;align-items:center}
+.sim-feed{margin-top:8px;padding:8px 11px;border-radius:11px;font-size:12.5px;font-weight:600;background:#EAF7F0;color:#0D5232;border:1px solid #B7DFC9;line-height:1.45}
+.sim-feed.rev{background:var(--rose-soft);color:#9E2757;border-color:rgba(200,62,118,.24)}
+.steps-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:54px}
+.step-card{background:var(--surface);border:1px solid rgba(33,70,96,.11);border-radius:20px;padding:22px;box-shadow:0 8px 26px rgba(18,38,54,.04)}
+.step-num{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;font:800 11.5px ui-monospace,Consolas,monospace;letter-spacing:.08em;background:var(--linen);color:var(--brand);border:1px solid var(--line);margin-bottom:10px}
+.step-card h3{font-size:17.5px;margin-bottom:6px}
+.step-card p{margin:0;font-size:14px;color:var(--mute);line-height:1.55}
+.ind-tabs{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:22px}
+.ind-tab{padding:9px 15px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font:600 13.5px inherit;color:var(--mute);cursor:pointer;transition:all .14s}
+.ind-tab:hover{border-color:var(--brand);color:var(--ink)}
+.ind-tab.on{background:var(--brand);color:#FFFDF9;border-color:var(--brand);box-shadow:0 6px 16px rgba(33,70,96,.18)}
+.trio-grid{display:grid;grid-template-columns:1fr 1.1fr 1fr;gap:18px;align-items:stretch;margin-bottom:22px}
+.trio-panel{background:var(--surface);border:1px solid rgba(33,70,96,.12);border-radius:22px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 10px 28px rgba(18,38,54,.045)}
+.trio-tag{font:700 11px ui-monospace,Consolas,monospace;letter-spacing:.07em;text-transform:uppercase;color:var(--mute);margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+.acrylic-stand{border-radius:16px;padding:15px 13px 12px;color:#FAF6F0;text-align:center;position:relative;overflow:hidden;border:3px solid rgba(255,255,255,.82);box-shadow:0 14px 28px rgba(18,38,54,.18)}
+.acrylic-base{height:10px;width:74%;margin:0 auto;background:linear-gradient(90deg,#7F5539,#B08968,#7F5539);border-radius:0 0 10px 10px}
+.acrylic-qr{width:102px;height:102px;background:#FFF;border-radius:12px;padding:7px;margin:9px auto;color:#000;box-shadow:0 4px 12px rgba(0,0,0,.16)}
+.acrylic-qr svg{width:100%;height:100%;display:block}
+.acrylic-fallback{background:#FFFDF9;color:#122636;border-radius:9px;padding:6px 8px;font-size:10.5px;font-weight:700;margin-top:8px;line-height:1.35}
+.staff-mock{background:#081521;color:#FAF6F0;border-radius:18px;padding:15px;border:1px solid #1E3A54;box-shadow:0 14px 28px rgba(8,21,33,.24)}
+.roi-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:20px;align-items:stretch;margin-bottom:56px}
+.roi-out-card{background:linear-gradient(145deg,#214660 0%,#152F44 68%,#9E2757 160%);color:#FFFDF9;border-radius:22px;padding:26px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 18px 40px rgba(18,38,54,.18)}
+.roi-big{font-size:clamp(28px,3.6vw,38px);font-weight:900;letter-spacing:-.03em;line-height:1.1;margin:6px 0}
+input[type=range].roi-range{accent-color:var(--rose);height:7px;padding:0;border:0;background:var(--linen);cursor:pointer}
+.faq-wrap{max-width:840px;margin:0 auto 56px}
+@media(max-width:920px){.hero,.steps-grid,.trio-grid,.roi-grid{grid-template-columns:1fr}.hero{padding:26px 0 32px;gap:32px}.row,.row3{grid-template-columns:1fr}}
 footer{padding:28px 0;color:var(--mute);font-size:13px;text-align:center;border-top:1px solid rgba(33,70,96,.10)}
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);background:var(--ink);color:#fff;padding:11px 18px;border-radius:12px;opacity:0;pointer-events:none;transition:.2s;z-index:50;max-width:90vw;font-size:13.5px;font-weight:600;box-shadow:0 12px 28px rgba(0,0,0,.22)}
 #toast.show{opacity:1;transform:translate(-50%,0)}#toast.bad{background:var(--danger)}
@@ -219,17 +250,23 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kadi — Digital Loyalty Cards, M-Pesa Auto-Stamp &amp; Reviews for Kenya</title>
 <meta name="description" content="No-app digital loyalty cards that stamp themselves when customers pay via M-Pesa or card. Built in Nairobi for cafes, restaurants, salons, lounges, and retail. Plans from KSh 1,500/month.">
-<link rel="stylesheet" href="/style.css?v=34">
+<link rel="stylesheet" href="/style.css?v=35">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head>
 <body>
 <a href="#mainContent" class="skip-link">Skip to main content</a>
 <header class="nav-header">
   <div class="wrap nav">
-    <a class="logo" href="/">Kadi<span>.</span></a>
+    <div style="display:flex;align-items:center;gap:10px">
+      <a class="logo" href="/">Kadi<span>.</span></a>
+      <a href="https://7starlabs.com/" class="badge-pill" style="text-decoration:none;font-size:11px">by 7Star Labs</a>
+    </div>
     <nav class="nav-links" aria-label="Primary">
+      <a href="#how">How It Works</a>
+      <a href="#industries">Counter &amp; ROI</a>
       <a href="#features">Features</a>
       <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
       <a href="/staff">Staff App</a>
     </nav>
     <div style="display:flex;gap:8px;align-items:center">
@@ -242,13 +279,13 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
 <main id="mainContent" class="wrap">
   <section class="hero">
     <div>
-      <span class="badge-pill" style="margin-bottom:14px">14-Day Free Trial · No App Download</span>
-      <h1>Loyalty cards that stamp themselves when customers pay.</h1>
-      <p class="lead">Guests scan your table QR once. Every M-Pesa or card payment updates their digital wallet pass automatically — built for busy Kenyan cafés, lounges, salons, and shops.</p>
+      <span class="badge-pill" style="margin-bottom:14px">14-Day Free Trial · No App Download · 0% Commission</span>
+      <h1>Loyalty cards that <span class="serif-em">stamp themselves</span> when customers pay.</h1>
+      <p class="lead">Guests scan your table QR once. Every M-Pesa Till, Paybill, or card payment updates their digital wallet pass automatically — built for busy Kenyan cafés, lounges, salons, car washes, and shops.</p>
 
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <a class="btn brand" href="/start">Create Your Card in 5 Min →</a>
-        <a class="btn" href="#pricing">View KSh Plans</a>
+        <a class="btn" href="#industries">Calculate Your KSh ROI</a>
       </div>
 
       <details class="adv-details join-code-strip">
@@ -276,6 +313,13 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
         <button type="button" data-dk="coupon">Voucher</button>
       </div>
       <div id="demo"></div>
+      <div class="sim-bar" id="heroSimWrap" aria-live="polite">
+        <div class="sim-actions">
+          <button type="button" class="btn brand small" id="simMpesaBtn" style="flex:1">⚡ Simulate KSh 500 M-Pesa Pay</button>
+          <button type="button" class="btn small" id="simResetBtn">Reset</button>
+        </div>
+        <div id="simEventFeed" class="sim-feed">Tap above to test live M-Pesa auto-stamping, 2-min anti-fraud QR, and 5★ review routing.</div>
+      </div>
     </div>
   </section>
 
@@ -287,13 +331,144 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
     <span class="rail-chip">Paystack &amp; Pesapal Cards</span>
   </div>
 
+  <section id="how">
+    <div class="sec-title">
+      <span class="badge-pill">Zero Hardware · Live Today</span>
+      <h2>From table QR to <span class="serif-em">repeat regular</span> in 3 steps</h2>
+      <p class="muted">No POS replacement, no plastic cards, and no app store downloads for your guests.</p>
+    </div>
+    <div class="steps-grid">
+      <article class="step-card">
+        <span class="step-num">STEP 01 · ENROLL ONCE</span>
+        <h3>Guest scans your table QR</h3>
+        <p>Takes 10 seconds on any Android or iPhone camera — or via the 6-character code printed on your standee. Saves straight to Google Wallet or Home Screen.</p>
+      </article>
+      <article class="step-card">
+        <span class="step-num">STEP 02 · PAY NORMALLY</span>
+        <h3>Pays your own M-Pesa Till or card</h3>
+        <p>100% of customer money settles directly into your existing Buy Goods Till, Paybill, Paystack, or Pesapal account. Kadi matches their phone and ticks the stamp automatically.</p>
+      </article>
+      <article class="step-card">
+        <span class="step-num">STEP 03 · RETAIN &amp; PROTECT</span>
+        <h3>Anti-fraud rewards &amp; 5★ reviews</h3>
+        <p>Redemption QR codes rotate every 2 minutes so WhatsApp screenshots fail. Happy 4–5★ regulars go to Google Reviews while 1–3★ notes route privately to you.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="industries">
+    <div class="sec-title">
+      <span class="badge-pill">Built for Kenyan Venues</span>
+      <h2>See how Kadi looks on <span class="serif-em">your counter</span> — and what it earns</h2>
+      <p class="muted">Pick your business type to preview your counter standee, guest pass, cashier terminal, and projected KSh repeat revenue.</p>
+    </div>
+
+    <div class="ind-tabs" id="indTabs" role="tablist" aria-label="Business industry presets">
+      <button type="button" class="ind-tab on" data-ind-tab="cafe">☕ Café &amp; Eatery</button>
+      <button type="button" class="ind-tab" data-ind-tab="salon">💇 Salon &amp; Barber</button>
+      <button type="button" class="ind-tab" data-ind-tab="lounge">🥂 Lounge &amp; Grill</button>
+      <button type="button" class="ind-tab" data-ind-tab="carwash">🚗 Car Wash</button>
+      <button type="button" class="ind-tab" data-ind-tab="retail">🛍️ Retail &amp; Pharmacy</button>
+    </div>
+
+    <div class="trio-grid" id="counterTrio">
+      <div class="trio-panel">
+        <div>
+          <div class="trio-tag"><span>01 · Counter Standee</span><span>Print-Ready A5 PDF</span></div>
+          <div class="acrylic-stand" id="trioStandee" style="background:#214660">
+            <div style="font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;opacity:.9" id="trioBizName">WESTLANDS ROAST</div>
+            <div style="font-size:16px;font-weight:900;margin-top:3px">SCAN &amp; EARN REWARDS</div>
+            <div class="acrylic-qr" id="trioQrBox"></div>
+            <div style="font-size:12px;font-weight:700" id="trioRewardLine">6 Stamps = Free Barista Drink</div>
+            <div class="acrylic-fallback">Camera broken? kadi.7starlabs.com<br><span style="color:#C83E76" class="mono" id="trioJoinCode">CODE: ROAS42</span></div>
+          </div>
+          <div class="acrylic-base" aria-hidden="true"></div>
+        </div>
+        <p class="muted" style="font-size:12.5px;margin:12px 0 0;text-align:center">Download vector A5 &amp; A4 print PDFs immediately after signup.</p>
+      </div>
+
+      <div class="trio-panel">
+        <div>
+          <div class="trio-tag"><span>02 · Guest Phone Pass</span><span>Google Wallet + Web</span></div>
+          <div id="trioPassBox"></div>
+        </div>
+        <p class="muted" style="font-size:12.5px;margin:12px 0 0;text-align:center">Updates automatically on payment + sends encrypted push alerts.</p>
+      </div>
+
+      <div class="trio-panel">
+        <div>
+          <div class="trio-tag"><span>03 · Cashier Staff App</span><span>Named PIN Audit</span></div>
+          <div class="staff-mock">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+              <span style="font-weight:800;font-size:14px">Kadi<span style="color:#F28FB2">.</span> Staff</span>
+              <span style="font-size:11px;padding:3px 8px;border-radius:99px;background:rgba(42,182,115,.18);color:#6EE7B7;font-weight:700">● Online PWA</span>
+            </div>
+            <div style="background:#0E2030;border:1px solid #2AB673;border-radius:13px;padding:12px">
+              <div style="font-size:11px;font-weight:800;color:#6EE7B7;letter-spacing:.06em;text-transform:uppercase">✓ LIVE TOTP VERIFIED · REPLAY LOCKED</div>
+              <div style="font-size:15px;font-weight:800;margin-top:4px" id="trioStaffGuest">Wanjiku Kamau</div>
+              <div style="font-size:12.5px;color:#B8C7D6;margin-top:3px" id="trioStaffPerk">Unlocked: Free Barista Cappuccino</div>
+              <div class="mono" style="font-size:11px;color:#E5B567;margin-top:8px">Cashier: Mercy W. (PIN #2) · 15m Undo</div>
+            </div>
+            <div style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:7px;font-size:11.5px;text-align:center">
+              <div style="background:#0E2030;border:1px solid #1E3A54;border-radius:10px;padding:8px"><b style="display:block;font-size:15px;color:#FAF6F0" id="trioStaffCount">42</b><span style="color:#B8C7D6">Today Stamps</span></div>
+              <div style="background:#0E2030;border:1px solid #1E3A54;border-radius:10px;padding:8px"><b style="display:block;font-size:15px;color:#6EE7B7">0</b><span style="color:#B8C7D6">Screenshot Fraud</span></div>
+            </div>
+          </div>
+        </div>
+        <p class="muted" style="font-size:12.5px;margin:12px 0 0;text-align:center">Runs on any counter smartphone — no camera needed to type 8-digit code.</p>
+      </div>
+    </div>
+
+    <div class="roi-grid">
+      <div class="card-box">
+        <span class="badge-pill" id="roiBadge">Café &amp; Eatery Preset</span>
+        <h3 style="margin-top:10px;font-size:20px">Estimate your monthly repeat revenue</h3>
+        <p class="muted" id="roiRuleDesc" style="margin:0 0 14px;font-size:13.5px">Recommended rule: 1 stamp per KSh 450 · 6 stamps = Free Barista Drink (~8% reward cost).</p>
+
+        <label for="roiCust" style="display:flex;justify-content:space-between;margin-top:8px">
+          <span>Daily paying customers</span>
+          <strong class="mono" id="roiCustVal">75 guests / day</strong>
+        </label>
+        <input id="roiCust" class="roi-range" type="range" min="15" max="350" step="5" value="75">
+
+        <label for="roiSpend" style="display:flex;justify-content:space-between;margin-top:14px">
+          <span>Average spend per visit</span>
+          <strong class="mono" id="roiSpendVal">KSh 650</strong>
+        </label>
+        <input id="roiSpend" class="roi-range" type="range" min="250" max="5000" step="50" value="650">
+
+        <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <a class="btn brand" id="roiStartCta" href="/start?industry=cafe&amp;plan=biashara" style="flex:1">Build This Café Card in 5 Min →</a>
+        </div>
+      </div>
+
+      <div class="roi-out-card">
+        <div>
+          <div style="font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.86">Conservative Monthly Lift (22% Enrollment · +1 Extra Visit/Mo)</div>
+          <div class="roi-big mono" id="roiMonthlyKes">+KSh 280,995 / mo</div>
+          <div style="font-size:13.5px;opacity:.92" id="roiSubLine">From ~495 extra repeat regular visits per month (net of ~8% reward cost).</div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid rgba(255,255,255,.18)">
+          <div>
+            <div style="font-size:11.5px;opacity:.8">Return vs. Biashara (KSh 4,500)</div>
+            <div class="mono" style="font-size:21px;font-weight:900;color:#FDE68A" id="roiMultiple">62× ROI</div>
+          </div>
+          <div>
+            <div style="font-size:11.5px;opacity:.8">Plan Payback Speed</div>
+            <div class="mono" style="font-size:21px;font-weight:900;color:#6EE7B7" id="roiPayback">&lt; 2 days</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section id="features" class="features">
     <div class="card-box"><h3>Automatic M-Pesa Stamps</h3><p class="muted">Guests register their phone once. Future Till, Paybill, or card payments add stamps or points automatically.</p></div>
-    <div class="card-box"><h3>Google &amp; Apple Wallet</h3><p class="muted">Passes save directly to your customer&#39;s phone with zero app store friction and instant balance updates.</p></div>
+    <div class="card-box"><h3>Google &amp; Web Wallet</h3><p class="muted">Passes save directly to your customer&#39;s phone with zero app store friction and encrypted push updates.</p></div>
     <div class="card-box"><h3>Screenshot-Proof Rewards</h3><p class="muted">Redemption codes rotate every 2 minutes and burn after one scan, with named PINs for every cashier.</p></div>
     <div class="card-box"><h3>7 Revenue Card Formats</h3><p class="muted">Run stamp cards, points, VIP tiers, prepaid KSh wallets, monthly memberships, punch passes, or vouchers.</p></div>
     <div class="card-box"><h3>Smart Review Routing</h3><p class="muted">4–5★ guests head to Google Reviews for bonus points, while 1–3★ feedback goes privately to the manager.</p></div>
-    <div class="card-box"><h3>Birthdays &amp; Win-Backs</h3><p class="muted">Bring quiet regulars back automatically with birthday treats, nearby welcome alerts, and point reminders.</p></div>
+    <div class="card-box"><h3>365-Day FIFO &amp; Win-Backs</h3><p class="muted">Bring quiet regulars back automatically with birthday treats, lapsed-guest nudges, and point expiry alerts.</p></div>
   </section>
 
   <section id="pricing">
@@ -322,7 +497,7 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
             <li>Print-ready A5 &amp; A4 QR posters</li>
           </ul>
         </div>
-        <a class="btn primary" href="#auth" data-pick-plan="Duka Starter (KSh 1,500/mo)">Start Free · Duka</a>
+        <a class="btn primary" id="ctaPlanDuka" href="/start?plan=duka" data-plan-key="duka" data-pick-plan="Duka Starter (KSh 1,500/mo)">Start Free · Duka →</a>
       </article>
 
       <article class="tier-card pop">
@@ -340,7 +515,7 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
             <li>Up to 10 named staff PINs + 15-minute undo</li>
           </ul>
         </div>
-        <a class="btn brand" href="#auth" data-pick-plan="Biashara Growth (KSh 4,500/mo)">Start Free · Biashara</a>
+        <a class="btn brand" id="ctaPlanBiashara" href="/start?plan=biashara" data-plan-key="biashara" data-pick-plan="Biashara Growth (KSh 4,500/mo)">Start Free · Biashara →</a>
       </article>
 
       <article class="tier-card">
@@ -357,14 +532,45 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
             <li>Optional 7Star 24/7 WhatsApp AI integration</li>
           </ul>
         </div>
-        <a class="btn primary" href="#auth" data-pick-plan="Enterprise (KSh 9,500/mo)">Start Free · Enterprise</a>
+        <a class="btn primary" id="ctaPlanEnterprise" href="/start?plan=enterprise" data-plan-key="enterprise" data-pick-plan="Enterprise (KSh 9,500/mo)">Start Free · Enterprise →</a>
       </article>
     </div>
   </section>
 
+  <section id="faq" class="faq-wrap">
+    <div class="sec-title">
+      <span class="badge-pill">Straight Answers</span>
+      <h2>Questions Kenyan owners ask <span class="serif-em">before going live</span></h2>
+    </div>
+    <details class="adv-details" open>
+      <summary>Does customer M-Pesa money pass through Kadi?</summary>
+      <div class="adv-body muted"><b>Never.</b> Customers pay your own Safaricom Buy Goods Till, Paybill, Paystack, or Pesapal account directly at <b>0% commission</b>. Kadi only receives the payment notification to award stamps or points on the customer&#39;s card.</div>
+    </details>
+    <details class="adv-details">
+      <summary>Can we launch today even before linking our M-Pesa Till webhook?</summary>
+      <div class="adv-body muted"><b>Yes — in under 5 minutes.</b> Download and print your A5 counter poster immediately after signup. Your cashiers can award stamps and redeem rewards right away using their personal 4–8 digit PIN on <code>/staff</code>, and you can connect automatic Till webhooks anytime in <i>Connect Till</i>.</div>
+    </details>
+    <details class="adv-details">
+      <summary>How does Kadi prevent WhatsApp screenshot fraud or cashier sweethearting?</summary>
+      <div class="adv-body muted">Customer redemption QR codes rotate every <b>2 minutes</b> with a live Nairobi EAT clock and lock permanently on the first scan — so forwarded gallery screenshots fail immediately. Every cashier also uses a unique named PIN with a full shift audit table and 15-minute undo window.</div>
+    </details>
+    <details class="adv-details">
+      <summary>What if a customer&#39;s phone camera is broken or club reception is weak?</summary>
+      <div class="adv-body muted">Every printed poster displays a bold 6-character fallback code so any guest can join from <code>kadi.7starlabs.com</code> without a camera. Once opened, both the guest pass and the cashier <code>/staff</code> app cache offline and generate 2-minute tokens without needing constant Wi-Fi.</div>
+    </details>
+    <details class="adv-details">
+      <summary>How do we pay for our Kadi plan after the 14-day free trial?</summary>
+      <div class="adv-body muted">Directly inside <i>Merchant Studio → Billing &amp; Account</i> via 1-tap <b>Safaricom M-Pesa STK Push</b> (or annual billing with 2 months free). Your plan upgrades automatically the moment M-Pesa confirms payment.</div>
+    </details>
+    <details class="adv-details">
+      <summary>Is our customer data compliant with Kenya&#39;s Data Protection Act (KDPA 2019)?</summary>
+      <div class="adv-body muted">Yes. Every merchant&#39;s member list is strictly isolated, raw cryptographic keys never sit in browser storage, and guests can mute reminders or delete their pass in one tap.</div>
+    </details>
+  </section>
+
   <section id="auth" class="card-box auth-section">
     <h3 style="text-align:center;margin-bottom:4px">Merchant Studio</h3>
-    <p class="muted" style="text-align:center;margin:0 0 14px;font-size:13.5px">Start your 14-day free trial or sign in to manage your venue.</p>
+    <p class="muted" style="text-align:center;margin:0 0 14px;font-size:13.5px">Sign in to manage your venue, or <a href="/start">use the 5-minute card builder</a> if you&#39;re new.</p>
     <div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:8px">
       <button type="button" id="tabSignup" class="on">Start free trial</button>
       <button type="button" id="tabLogin">Sign in</button>
@@ -406,9 +612,9 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
 
   <footer>© 2026 Kadi by <a href="https://7starlabs.com/">7Star Labs</a> · Nairobi, Kenya · <a href="/start">Card Builder</a> · <a href="/staff">Staff App</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></footer>
 </main>
-<script src="/qrcode.js?v=34"></script>
-<script src="/lib.js?v=34"></script>
-<script src="/index.js?v=34"></script>
+<script src="/qrcode.js?v=35"></script>
+<script src="/lib.js?v=35"></script>
+<script src="/index.js?v=35"></script>
 </body>
 </html>`;
 
@@ -416,7 +622,7 @@ export const KADI_DASHBOARD_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Merchant Studio · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=34">
+<link rel="stylesheet" href="/style.css?v=35">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head><body>
 <div class="wrap">
@@ -438,14 +644,14 @@ export const KADI_DASHBOARD_HTML = `<!DOCTYPE html>
     <aside><div style="position:sticky;top:20px"><p class="muted" style="margin:0 0 8px;font-size:12.5px;font-weight:600;text-align:center">Live Card Preview</p><div id="preview"></div></div></aside>
   </div>
 </div>
-<script src="/qrcode.js?v=34"></script><script src="/lib.js?v=34"></script><script src="/dashboard.js?v=34"></script>
+<script src="/qrcode.js?v=35"></script><script src="/lib.js?v=35"></script><script src="/dashboard.js?v=35"></script>
 </body></html>`;
 
 export const KADI_JOIN_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Get Your Loyalty Card · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=34">
+<link rel="stylesheet" href="/style.css?v=35">
 </head><body>
 <div class="center"><div class="panel">
   <div id="tablePill" class="badge-pill" hidden style="margin:0 auto 12px;display:table"></div>
@@ -472,7 +678,7 @@ export const KADI_JOIN_HTML = `<!DOCTYPE html>
   </div>
   <p id="missing" class="muted" hidden style="text-align:center">This link is no longer active.</p>
 </div></div>
-<script src="/qrcode.js?v=34"></script><script src="/lib.js?v=34"></script><script src="/join.js?v=34"></script>
+<script src="/qrcode.js?v=35"></script><script src="/lib.js?v=35"></script><script src="/join.js?v=35"></script>
 </body></html>`;
 
 export const KADI_CARD_HTML = `<!DOCTYPE html>
@@ -481,7 +687,7 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
 <title>My Loyalty Card</title><meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#214660" id="theme">
-<link rel="stylesheet" href="/style.css?v=34">
+<link rel="stylesheet" href="/style.css?v=35">
 </head><body>
 <div class="center"><div class="panel">
   <div id="tableBanner" class="badge-pill" hidden style="margin:0 auto 10px;display:table"></div>
@@ -543,14 +749,14 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
   </div>
   <p class="err" id="err" style="text-align:center"></p>
 </div></div>
-<script src="/qrcode.js?v=34"></script><script src="/lib.js?v=34"></script><script src="/cardpage.js?v=34"></script>
+<script src="/qrcode.js?v=35"></script><script src="/lib.js?v=35"></script><script src="/cardpage.js?v=35"></script>
 </body></html>`;
 
 export const KADI_REVIEW_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Rate Your Visit · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=34">
+<link rel="stylesheet" href="/style.css?v=35">
 </head><body>
 <div class="center"><div class="panel">
   <div class="card-box" id="revBox">
@@ -592,7 +798,7 @@ export const KADI_REVIEW_HTML = `<!DOCTYPE html>
     <div id="revDone" hidden style="text-align:center;padding:12px 0"></div>
   </div>
 </div></div>
-<script src="/qrcode.js?v=34"></script><script src="/lib.js?v=34"></script><script src="/review.js?v=34"></script>
+<script src="/qrcode.js?v=35"></script><script src="/lib.js?v=35"></script><script src="/review.js?v=35"></script>
 </body></html>`;
 
 export const KADI_STAFF_HTML = `<!DOCTYPE html>
@@ -605,7 +811,7 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
 <meta name="theme-color" content="#081521">
 <link rel="manifest" id="staffManifest" href="/staff-manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css?v=34">
+<link rel="stylesheet" href="/style.css?v=35">
 </head><body class="staff-pwa">
 <div class="wrap" style="max-width:460px;padding-top:16px;padding-bottom:44px">
   <div class="nav">
@@ -680,14 +886,14 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
     </details>
   </div>
 </div>
-<script src="/qrcode.js?v=34"></script><script src="/lib.js?v=34"></script><script src="/staff.js?v=34"></script>
+<script src="/qrcode.js?v=35"></script><script src="/lib.js?v=35"></script><script src="/staff.js?v=35"></script>
 </body></html>`;
 
 export const KADI_POSTER_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Counter QR Poster · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=34">
+<link rel="stylesheet" href="/style.css?v=35">
 </head><body>
 <div class="noprint" style="text-align:center;padding:12px 16px;display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);background:var(--surface)">
   <button type="button" class="btn primary small" id="modeJoin">Loyalty Poster</button>
@@ -700,10 +906,10 @@ export const KADI_POSTER_HTML = `<!DOCTYPE html>
   <button type="button" class="btn small" id="print">Print</button>
 </div>
 <div id="poster"></div>
-<script src="/qrcode.js?v=34"></script><script src="/lib.js?v=34"></script><script src="/poster.js?v=34"></script>
+<script src="/qrcode.js?v=35"></script><script src="/lib.js?v=35"></script><script src="/poster.js?v=35"></script>
 </body></html>`;
 
-export const KADI_SW_JS = `const CACHE = "kadi-7star-v3.4-wa-otp";
+export const KADI_SW_JS = `const CACHE = "kadi-7star-v3.5-benchmark";
 const SHELL = [
   "/", "/start", "/dashboard", "/card", "/join", "/review", "/staff", "/poster", "/privacy", "/terms",
   "/style.css", "/lib.js", "/qrcode.js", "/index.js", "/start.js", "/dashboard.js", "/cardpage.js", "/join.js", "/review.js", "/staff.js", "/poster.js",

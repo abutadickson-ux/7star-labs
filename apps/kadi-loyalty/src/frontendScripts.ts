@@ -357,16 +357,260 @@ const DEMOS = {
   coupon: { p: { name: "Nyali Artisan Gelato", tagline: "Instant Welcome Voucher", c1: "#7c2d12", c2: "#fde047", fg: "#ffffff", kind: "coupon", currency: "KSh ", reward: "2-for-1 Gelato Scoop (Worth KSh 450)" }, c: { name: "Kevin Mutua", code: "GIFT3098", rewards_available: 1 } },
 };
 
-function drawDemo(kind) {
-  const d = DEMOS[kind] || DEMOS.stamp;
-  $("#demo").innerHTML = renderPass(d.p, d.c);
-  $("#demoPills").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.dk === kind));
+let activeDemoKind = "stamp";
+let simClickCount = 0;
+let simCustomerState = null;
+
+function cloneDemoCust(kind) {
+  const base = (DEMOS[kind] || DEMOS.stamp).c;
+  return JSON.parse(JSON.stringify(base));
+}
+
+function drawDemo(kind, keepSim) {
+  activeDemoKind = DEMOS[kind] ? kind : "stamp";
+  const d = DEMOS[activeDemoKind];
+  if (!keepSim || !simCustomerState) {
+    simClickCount = 0;
+    simCustomerState = cloneDemoCust(activeDemoKind);
+    const feed = $("#simEventFeed");
+    if (feed) {
+      feed.className = "sim-feed";
+      feed.textContent = "Tap above to test live M-Pesa auto-stamping, 2-min anti-fraud QR, and 5★ review routing.";
+    }
+  }
+  $("#demo").innerHTML = renderPass(d.p, simCustomerState);
+  $("#demoPills").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.dk === activeDemoKind));
 }
 $("#demoPills").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-dk]");
-  if (b) drawDemo(b.dataset.dk);
+  if (b) drawDemo(b.dataset.dk, false);
 });
-drawDemo("stamp");
+drawDemo("stamp", false);
+
+if ($("#simMpesaBtn")) {
+  $("#simMpesaBtn").onclick = () => {
+    const d = DEMOS[activeDemoKind] || DEMOS.stamp;
+    if (!simCustomerState) simCustomerState = cloneDemoCust(activeDemoKind);
+    simClickCount += 1;
+    const c = simCustomerState;
+    const p = d.p;
+    let unlockedNow = false;
+
+    if (p.kind === "stamp") {
+      const goal = Number(p.stamp_goal) || 8;
+      if ((c.stamps || 0) < goal) {
+        c.stamps = (c.stamps || 0) + 1;
+      }
+      if (c.stamps >= goal) {
+        c.rewards_available = Math.max(1, c.rewards_available || 0);
+        unlockedNow = true;
+      }
+    } else if (p.kind === "points") {
+      const goal = Number(p.point_goal) || 150;
+      c.points = (c.points || 0) + 40;
+      c.lifetime_points = (c.lifetime_points || 0) + 40;
+      if (c.points >= goal) {
+        c.rewards_available = Math.max(1, c.rewards_available || 0);
+        unlockedNow = true;
+      }
+    } else if (p.kind === "tier") {
+      c.points = (c.points || 0) + 80;
+      c.lifetime_points = (c.lifetime_points || 0) + 80;
+      c.rewards_available = Math.max(1, c.rewards_available || 1);
+      unlockedNow = true;
+    } else if (p.kind === "prepaid") {
+      c.prepaid_balance = (c.prepaid_balance || 0) + 575;
+      unlockedNow = simClickCount >= 2;
+    } else if (p.kind === "multivisit") {
+      c.pass_remaining = Math.max(1, (c.pass_remaining || 7) - 1);
+      unlockedNow = simClickCount >= 2;
+    } else {
+      c.rewards_available = 1;
+      unlockedNow = true;
+    }
+
+    if (unlockedNow || simClickCount >= 2) {
+      const rand8 = String(10000000 + ((Date.now() + simClickCount * 7919) % 89999999));
+      c.has_redeemable_value = true;
+      c.single_use_qr = "KADI1:" + (c.code || "ROAST842") + ":" + rand8;
+      c.totp_display_code = rand8.slice(0, 4) + "-" + rand8.slice(4);
+    }
+
+    drawDemo(activeDemoKind, true);
+    const passEl = $("#demo .pass");
+    if (passEl) {
+      passEl.classList.remove("sim-flash");
+      void passEl.offsetWidth;
+      passEl.classList.add("sim-flash");
+    }
+
+    const feed = $("#simEventFeed");
+    if (feed) {
+      if (unlockedNow || simClickCount >= 2) {
+        feed.className = "sim-feed rev";
+        feed.textContent = "🎁 Reward Unlocked + 2-Min Anti-Fraud QR Active · ★ 5-Star Google Review Prompt Sent (+25 Bonus Pts)";
+      } else {
+        feed.className = "sim-feed";
+        feed.textContent = "✓ M-Pesa Till Confirmed · KSh 500 from 0722 ••• 842 · Pass auto-updated in < 1s";
+      }
+    }
+  };
+  $("#simResetBtn").onclick = () => drawDemo(activeDemoKind, false);
+}
+
+const INDUSTRY_BENCHMARKS = {
+  cafe: {
+    label: "Café & Eatery Preset",
+    short: "Café",
+    biz: "WESTLANDS ROAST",
+    mono: "WR",
+    code: "ROAS42",
+    daily: 75,
+    spend: 650,
+    rewardCost: 0.08,
+    standLine: "6 Stamps = Free Barista Drink",
+    ruleDesc: "Recommended rule: 1 stamp per KSh 450 · 6 stamps = Free Barista Drink (~8% reward cost).",
+    guest: "Wanjiku Kamau",
+    staffPerk: "Unlocked: Free Barista Cappuccino",
+    stampsToday: 42,
+    prog: { name: "Westlands Roast", tagline: "Specialty Kenyan Coffee & Bakery", c1: "#214660", c2: "#E275A0", fg: "#FAF5ED", kind: "stamp", stamp_goal: 6, stamp_min_spend: 450, reward: "Free Barista Cappuccino" },
+    cust: { name: "Wanjiku Kamau", code: "ROAS42", stamps: 5, rewards_available: 0 }
+  },
+  salon: {
+    label: "Salon & Barber Preset",
+    short: "Salon",
+    biz: "KILIMANI GROOM & GLOW",
+    mono: "KG",
+    code: "GLOW19",
+    daily: 24,
+    spend: 1800,
+    rewardCost: 0.09,
+    standLine: "5 Visits = Free Wash & Style",
+    ruleDesc: "Recommended rule: 1 stamp per KSh 1,000 · 5 visits = Free Wash & Blow-Dry (~9% reward cost).",
+    guest: "Mercy Njeri",
+    staffPerk: "Unlocked: Free Wash, Treatment & Style",
+    stampsToday: 19,
+    prog: { name: "Kilimani Groom & Glow", tagline: "Hair, Nails & Executive Barber", c1: "#2D1930", c2: "#F28FB2", fg: "#FFFDF9", kind: "stamp", stamp_goal: 5, stamp_min_spend: 1000, reward: "Free Wash & Blow-Dry" },
+    cust: { name: "Mercy Njeri", code: "GLOW19", stamps: 4, rewards_available: 0 }
+  },
+  lounge: {
+    label: "Lounge & Grill Preset",
+    short: "Lounge",
+    biz: "KAREN VELVET TERRACE",
+    mono: "KV",
+    code: "VELV88",
+    daily: 90,
+    spend: 2400,
+    rewardCost: 0.07,
+    standLine: "150 Pts = KSh 1,500 Platter",
+    ruleDesc: "Recommended rule: 1 pt per KSh 100 · 150 pts = KSh 1,500 Signature Platter (~7% reward cost).",
+    guest: "Brian Ochieng",
+    staffPerk: "Unlocked: KSh 1,500 Signature Platter",
+    stampsToday: 68,
+    prog: { name: "Karen Velvet Terrace", tagline: "Cocktails, Grill & VIP Terrace", c1: "#0F1E2E", c2: "#E5A93C", fg: "#FAF6F0", kind: "points", point_goal: 150, spend_per_point: 100, reward: "KSh 1,500 Signature Platter" },
+    cust: { name: "Brian Ochieng", code: "VELV88", points: 135, rewards_available: 0 }
+  },
+  carwash: {
+    label: "Car Wash & Detailing Preset",
+    short: "Car Wash",
+    biz: "KIAMBU RD EXEC WASH",
+    mono: "KW",
+    code: "WASH64",
+    daily: 45,
+    spend: 700,
+    rewardCost: 0.08,
+    standLine: "6 Washes = Free Full Valet",
+    ruleDesc: "Recommended rule: 1 stamp per KSh 500 · 6 washes = Free Full Interior & Exterior Valet (~8% reward cost).",
+    guest: "David Mwangi",
+    staffPerk: "Unlocked: Free Full Valet Wash",
+    stampsToday: 37,
+    prog: { name: "Kiambu Rd Exec Wash", tagline: "Express Wash & Detailing", c1: "#12354A", c2: "#38BDF8", fg: "#F8FAFC", kind: "stamp", stamp_goal: 6, stamp_min_spend: 500, reward: "Free Full Valet Wash" },
+    cust: { name: "David Mwangi", code: "WASH64", stamps: 5, rewards_available: 0 }
+  },
+  retail: {
+    label: "Retail & Pharmacy Preset",
+    short: "Retail",
+    biz: "LAVINGTON WELLNESS",
+    mono: "LW",
+    code: "MART51",
+    daily: 65,
+    spend: 1100,
+    rewardCost: 0.06,
+    standLine: "100 Pts = KSh 1,000 Voucher",
+    ruleDesc: "Recommended rule: 1 pt per KSh 200 · 100 pts = KSh 1,000 Instant Voucher (~6% reward cost).",
+    guest: "Amina Hassan",
+    staffPerk: "Unlocked: KSh 1,000 Shopping Voucher",
+    stampsToday: 54,
+    prog: { name: "Lavington Wellness", tagline: "Everyday Essentials & Pharmacy", c1: "#16382C", c2: "#34D399", fg: "#F7FDF9", kind: "points", point_goal: 100, spend_per_point: 200, reward: "KSh 1,000 Shopping Voucher" },
+    cust: { name: "Amina Hassan", code: "MART51", points: 85, rewards_available: 0 }
+  }
+};
+
+let activeIndKey = "cafe";
+
+function recalcRoi() {
+  const preset = INDUSTRY_BENCHMARKS[activeIndKey] || INDUSTRY_BENCHMARKS.cafe;
+  const custEl = $("#roiCust");
+  const spendEl = $("#roiSpend");
+  if (!custEl || !spendEl) return;
+  const daily = Math.max(10, Number(custEl.value) || preset.daily);
+  const spend = Math.max(100, Number(spendEl.value) || preset.spend);
+  $("#roiCustVal").textContent = fmtNum(daily) + " guests / day";
+  $("#roiSpendVal").textContent = "KSh " + fmtNum(spend);
+
+  // Conservative Kenyan regular cohort model: ~40% unique monthly footfall, 22% enroll in Kadi, +1 extra repeat visit/month
+  const extraVisits = Math.max(4, Math.round(daily * 30 * 0.40 * 0.22));
+  const netLiftKes = Math.round(extraVisits * spend * (1 - preset.rewardCost));
+  const planCost = 4500;
+  const multiple = Math.max(1, Math.round((netLiftKes / planCost) * 10) / 10);
+  const paybackDays = Math.max(1, Math.ceil((planCost / Math.max(1, netLiftKes)) * 30));
+
+  $("#roiMonthlyKes").textContent = "+KSh " + fmtNum(netLiftKes) + " / mo";
+  $("#roiSubLine").textContent = "From ~" + fmtNum(extraVisits) + " extra repeat regular visits per month (net of ~" + Math.round(preset.rewardCost * 100) + "% reward cost).";
+  $("#roiMultiple").textContent = (multiple >= 10 ? Math.round(multiple) : multiple) + "× ROI";
+  $("#roiPayback").textContent = paybackDays <= 2 ? "< 2 days" : paybackDays + " days";
+}
+
+function selectIndustryBenchmark(key) {
+  activeIndKey = INDUSTRY_BENCHMARKS[key] ? key : "cafe";
+  const p = INDUSTRY_BENCHMARKS[activeIndKey];
+  if ($("#indTabs")) {
+    $("#indTabs").querySelectorAll("[data-ind-tab]").forEach((b) => b.classList.toggle("on", b.dataset.indTab === activeIndKey));
+  }
+  if ($("#trioStandee")) {
+    $("#trioStandee").style.background = p.prog.c1;
+    $("#trioBizName").textContent = p.biz;
+    $("#trioRewardLine").textContent = p.standLine;
+    $("#trioJoinCode").textContent = "CODE: " + p.code;
+    $("#trioQrBox").innerHTML = qrSvgWithMonogram("https://kadi.7starlabs.com/j/" + p.code.toLowerCase(), p.mono, p.prog.c1, p.prog.fg);
+    $("#trioPassBox").innerHTML = renderPass(p.prog, p.cust);
+    $("#trioStaffGuest").textContent = p.guest;
+    $("#trioStaffPerk").textContent = p.staffPerk;
+    $("#trioStaffCount").textContent = String(p.stampsToday);
+  }
+  if ($("#roiCust") && $("#roiSpend")) {
+    $("#roiBadge").textContent = p.label;
+    $("#roiRuleDesc").textContent = p.ruleDesc;
+    $("#roiCust").value = String(p.daily);
+    $("#roiSpend").value = String(p.spend);
+    const cta = $("#roiStartCta");
+    if (cta) {
+      cta.href = "/start?industry=" + encodeURIComponent(activeIndKey) + "&plan=biashara";
+      cta.textContent = "Build This " + p.short + " Card in 5 Min →";
+    }
+    recalcRoi();
+  }
+}
+
+if ($("#indTabs")) {
+  $("#indTabs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ind-tab]");
+    if (b) selectIndustryBenchmark(b.dataset.indTab);
+  });
+  if ($("#roiCust")) $("#roiCust").addEventListener("input", recalcRoi);
+  if ($("#roiSpend")) $("#roiSpend").addEventListener("input", recalcRoi);
+  selectIndustryBenchmark("cafe");
+}
 
 const KADI_PLANS = {
   monthly: {
@@ -381,6 +625,12 @@ const KADI_PLANS = {
   }
 };
 let activePricingCycle = "monthly";
+function syncPlanLinks() {
+  document.querySelectorAll("[data-plan-key]").forEach((a) => {
+    const k = a.dataset.planKey || "biashara";
+    a.href = "/start?plan=" + encodeURIComponent(k) + (activePricingCycle === "annual" ? "&cycle=annual" : "");
+  });
+}
 const bt = $("#kadiBillToggle");
 if (bt) {
   bt.addEventListener("click", (e) => {
@@ -396,16 +646,15 @@ if (bt) {
       if (pEl) pEl.innerHTML = map[tier].price;
       if (sEl) sEl.textContent = map[tier].sub;
     });
+    syncPlanLinks();
   });
 }
+syncPlanLinks();
 document.querySelectorAll("[data-pick-plan]").forEach((a) => {
   a.addEventListener("click", () => {
-    setMode("signup");
-    const rawLabel = String(a.dataset.pickPlan || "").toLowerCase();
+    const rawLabel = String(a.dataset.planKey || a.dataset.pickPlan || "").toLowerCase();
     const tierKey = rawLabel.includes("duka") ? "duka" : (rawLabel.includes("enterprise") ? "enterprise" : "biashara");
     try { localStorage.setItem("kadi:picked_plan", JSON.stringify({ tier: tierKey, cycle: activePricingCycle })); } catch {}
-    toast("Selected " + a.dataset.pickPlan + " — 14-day free trial (KSh 0 today)");
-    setTimeout(() => { const em = $("#email"); if (em) em.focus(); }, 180);
   });
 });`;
 

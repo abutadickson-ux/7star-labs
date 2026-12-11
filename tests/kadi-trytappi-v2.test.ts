@@ -124,7 +124,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       '/poster.js',
       '/sw.js',
     ]) {
-      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=34`), env);
+      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=35`), env);
       expect(jsRes.status, `Expected 200 on ${jsRoute}`).toBe(200);
       const jsSource = await jsRes.text();
       expect(() => new vm.Script(jsSource, { filename: jsRoute }), `SyntaxError in ${jsRoute}`).not.toThrow();
@@ -143,7 +143,19 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     expect(landingHtml).toContain('KSh 1,500');
     expect(landingHtml).toContain('KSh 4,500');
     expect(landingHtml).toContain('KSh 9,500');
+    expect(landingHtml).toContain('id="simMpesaBtn"');
+    expect(landingHtml).toContain('id="indTabs"');
+    expect(landingHtml).toContain('id="counterTrio"');
+    expect(landingHtml).toContain('id="roiMonthlyKes"');
+    expect(landingHtml).toContain('href="/start?plan=duka"');
+    expect(landingHtml).toContain('href="/start?plan=biashara"');
+    expect(landingHtml).toContain('href="/start?plan=enterprise"');
+    expect(landingHtml).toContain('id="how"');
+    expect(landingHtml).toContain('id="faq"');
+    expect(landingHtml).toContain('class="serif-em"');
     expect(landingHtml.toLowerCase()).not.toContain('tappi');
+    expect(landingHtml.toLowerCase()).not.toContain('loyaltick');
+    expect(landingHtml.toLowerCase()).not.toContain('tribe');
     expect(landingHtml).not.toContain('£');
     expect(landingHtml).not.toContain('$');
     const html5PinRegex = new RegExp('^(?:[0-9]{4,8})$');
