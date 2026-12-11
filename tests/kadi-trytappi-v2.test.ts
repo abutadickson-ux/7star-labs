@@ -124,7 +124,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       '/poster.js',
       '/sw.js',
     ]) {
-      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=35`), env);
+      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=36`), env);
       expect(jsRes.status, `Expected 200 on ${jsRoute}`).toBe(200);
       const jsSource = await jsRes.text();
       expect(() => new vm.Script(jsSource, { filename: jsRoute }), `SyntaxError in ${jsRoute}`).not.toThrow();
@@ -3616,5 +3616,139 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     );
     expect(verifyLoginRes.status).toBe(200);
     expect(extractCookieValue(verifyLoginRes, 'kadi_m').length).toBeGreaterThan(20);
+    const merchSessionCookie = `kadi_m=${extractCookieValue(verifyLoginRes, 'kadi_m')}`;
+
+    // 8. Zero-Trust Pay-First Paystack Kenya (KES) Card Checkout & Server-to-Server Verification Bridge:
+    let paystackTxState: { status: string; amountSubunits: number; currency: string; reference: string } = {
+      status: 'abandoned',
+      amountSubunits: 450_000,
+      currency: 'KES',
+      reference: '',
+    };
+    const cardEnv: KadiWorkerEnv = {
+      ...otpEnv,
+      N8N_PAYSTACK_CARD_WEBHOOK_URL: 'https://n8n.7starlabs.com/webhook/kadi-paystack-card',
+      fetchImpl: async (input, init) => {
+        const target = String(input);
+        if (target === 'https://n8n.7starlabs.com/webhook/kadi-paystack-card') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as {
+            action: 'initialize' | 'verify';
+            invoiceId: string;
+            intentSig?: string;
+            verifySig?: string;
+          };
+          const sig = body.action === 'verify' ? body.verifySig ?? '' : body.intentSig ?? '';
+          const hsRes = await worker.fetch(
+            new Request(
+              `${ORIGIN}/api/webhooks/verify-card-intent?mode=${body.action}&invoice=${encodeURIComponent(body.invoiceId)}&sig=${encodeURIComponent(sig)}`
+            ),
+            cardEnv
+          );
+          const hsJson = (await hsRes.json()) as {
+            verified: boolean;
+            accountRef?: string;
+            amountSubunits?: number;
+            currency?: string;
+            returnUrl?: string;
+          };
+          expect(hsJson.verified).toBe(true);
+          expect(hsJson.currency).toBe('KES');
+
+          if (body.action === 'initialize') {
+            expect(hsJson.amountSubunits).toBe(450_000); // KSh 4,500 * 100
+            paystackTxState.reference = hsJson.accountRef ?? '';
+            return new Response(
+              JSON.stringify({
+                ok: true,
+                authorizationUrl: `https://checkout.paystack.com/psk_live_${hsJson.accountRef}`,
+                accessCode: `psk_acc_${hsJson.accountRef}`,
+                reference: hsJson.accountRef,
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              txStatus: paystackTxState.status,
+              currency: paystackTxState.currency,
+              reference: paystackTxState.reference,
+              amountSubunits: paystackTxState.amountSubunits,
+              transactionId: '9911223344',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(null, { status: 201 });
+      },
+    };
+
+    // Initiate KSh 4,500 Biashara Visa/Mastercard checkout (without requiring M-Pesa phone!)
+    const cardInitRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/billing/checkout`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: merchSessionCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ planTier: 'biashara', billingCycle: 'monthly', rail: 'paystack_card', phone: '' }),
+      }),
+      cardEnv
+    );
+    expect(cardInitRes.status).toBe(200);
+    const cardInitJson = (await cardInitRes.json()) as {
+      ok: boolean;
+      invoiceId: string;
+      accountRef: string;
+      cardCheckoutDispatched: boolean;
+      redirectUrl: string;
+    };
+    expect(cardInitJson.cardCheckoutDispatched).toBe(true);
+    expect(cardInitJson.redirectUrl).toContain('https://checkout.paystack.com/');
+
+    // Reject underpaid card verification (e.g. KSh 1,500 paid on KSh 4,500 invoice)
+    paystackTxState = {
+      status: 'success',
+      amountSubunits: 150_000,
+      currency: 'KES',
+      reference: cardInitJson.accountRef,
+    };
+    const underpaidCardRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/billing/verify-card`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: merchSessionCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ invoiceId: cardInitJson.invoiceId }),
+      }),
+      cardEnv
+    );
+    expect(underpaidCardRes.status).toBe(422);
+
+    // Confirm full KSh 4,500 KES card payment -> upgrades merchant plan to `biashara`!
+    const cardInit2Res = await worker.fetch(
+      new Request(`${ORIGIN}/api/billing/checkout`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: merchSessionCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ planTier: 'biashara', billingCycle: 'monthly', rail: 'paystack_card', phone: '' }),
+      }),
+      cardEnv
+    );
+    const cardInit2Json = (await cardInit2Res.json()) as { invoiceId: string; accountRef: string };
+    paystackTxState = {
+      status: 'success',
+      amountSubunits: 450_000,
+      currency: 'KES',
+      reference: cardInit2Json.accountRef,
+    };
+    const paidCardRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/billing/verify-card`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, Cookie: merchSessionCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ invoiceId: cardInit2Json.invoiceId }),
+      }),
+      cardEnv
+    );
+    expect(paidCardRes.status).toBe(200);
+    const paidCardJson = (await paidCardRes.json()) as { upgraded: boolean; planTier: string; msgQuotaLimit: number };
+    expect(paidCardJson.upgraded).toBe(true);
+    expect(paidCardJson.planTier).toBe('biashara');
+    expect(paidCardJson.msgQuotaLimit).toBe(250);
   });
 });

@@ -66,6 +66,7 @@ export interface SaasBillingEnvLike {
   readonly PAYMENT_WEBHOOK_SECRET?: string | undefined;
   readonly SAAS_BILLING_WEBHOOK_SECRET?: string | undefined;
   readonly N8N_DARAJA_STK_WEBHOOK_URL?: string | undefined;
+  readonly N8N_PAYSTACK_CARD_WEBHOOK_URL?: string | undefined;
   readonly SAAS_MPESA_TILL?: string | undefined;
   readonly DARAJA_CONSUMER_KEY?: string | undefined;
   readonly DARAJA_CONSUMER_SECRET?: string | undefined;
@@ -288,6 +289,171 @@ export async function computeSaasStkIntentSig(
   invoiceId: string
 ): Promise<string> {
   return (await hmacFn(secret, `kadi_stk_intent:v1:${invoiceId}`)).toLowerCase();
+}
+
+export async function computeSaasCardIntentSig(
+  hmacFn: (secret: string, msg: string) => Promise<string>,
+  secret: string,
+  invoiceId: string
+): Promise<string> {
+  return (await hmacFn(secret, `kadi_card_intent:v1:${invoiceId}`)).toLowerCase();
+}
+
+export async function computeSaasCardVerifySig(
+  hmacFn: (secret: string, msg: string) => Promise<string>,
+  secret: string,
+  invoiceId: string
+): Promise<string> {
+  return (await hmacFn(secret, `kadi_card_verify:v1:${invoiceId}`)).toLowerCase();
+}
+
+/**
+ * Zero-Trust Handshake called by the n8n "Process Kadi SaaS Paystack KSh Card Payments" workflow
+ * (`GET /api/webhooks/verify-card-intent?mode=initialize|verify&invoice=<id>&sig=<hex64>`):
+ * - Ensures Paystack Secret Key stays exclusively in n8n's encrypted credential vault.
+ * - Supplies authoritative D1-backed KES amount (`amountSubunits = amountKes * 100`), merchant email,
+ *   accountRef (`KADI-XXXXXX`), and `/dashboard` return URL without trusting incoming webhook bodies.
+ */
+export async function verifySaasCardIntentHandshake(params: {
+  readonly env: SaasBillingEnvLike;
+  readonly mode: string;
+  readonly invoiceId: string;
+  readonly submittedSig: string;
+  readonly origin: string;
+  readonly hmacFn: (secret: string, msg: string) => Promise<string>;
+  readonly nowUnixSec?: number | undefined;
+}): Promise<{
+  readonly ok: boolean;
+  readonly verified: boolean;
+  readonly mode?: 'initialize' | 'verify';
+  readonly reason?: string;
+  readonly invoiceId?: string;
+  readonly accountRef?: string;
+  readonly email?: string;
+  readonly amountKes?: number;
+  readonly amountSubunits?: number;
+  readonly currency?: 'KES';
+  readonly planTier?: KadiSaasPaidPlan;
+  readonly planLabel?: string;
+  readonly billingCycle?: KadiSaasBillingCycle;
+  readonly returnUrl?: string;
+}> {
+  const whSecret = (params.env.SAAS_BILLING_WEBHOOK_SECRET || params.env.PAYMENT_WEBHOOK_SECRET || '').trim();
+  if (!whSecret) {
+    return { ok: false, verified: false, reason: 'webhook_secret_unconfigured' };
+  }
+
+  const cleanMode = params.mode.trim().toLowerCase() === 'verify' ? 'verify' : 'initialize';
+  const cleanId = params.invoiceId.trim();
+  const cleanSig = params.submittedSig.trim().toLowerCase();
+  if (!/^inv_[a-z0-9]{6,24}$/.test(cleanId) || !/^[a-f0-9]{64}$/.test(cleanSig)) {
+    return { ok: false, verified: false, reason: 'malformed_intent_parameters' };
+  }
+
+  const expectedSig =
+    cleanMode === 'verify'
+      ? await computeSaasCardVerifySig(params.hmacFn, whSecret, cleanId)
+      : await computeSaasCardIntentSig(params.hmacFn, whSecret, cleanId);
+  if (!safeEqualAscii(cleanSig, expectedSig)) {
+    return { ok: false, verified: false, reason: 'invalid_intent_signature' };
+  }
+
+  const inv = await params.env.DB.prepare(
+    `SELECT id, account_ref, merchant_id, target_plan, billing_cycle, rail, expected_amount_kes, status, checkout_request_id, created_at
+     FROM saas_billing_invoices
+     WHERE id=?`
+  )
+    .bind(cleanId)
+    .first<{
+      id: string;
+      account_ref: string;
+      merchant_id: number;
+      target_plan: KadiSaasPaidPlan;
+      billing_cycle: KadiSaasBillingCycle;
+      rail: KadiSaasBillingRail;
+      expected_amount_kes: number;
+      status: string;
+      checkout_request_id: string;
+      created_at: number;
+    }>();
+
+  if (!inv) {
+    return { ok: false, verified: false, reason: 'invoice_not_found' };
+  }
+  if (inv.rail !== 'paystack_card' && inv.rail !== 'pesapal_card') {
+    return { ok: false, verified: false, reason: 'not_a_card_invoice' };
+  }
+
+  const now = params.nowUnixSec ?? Math.floor(Date.now() / 1000);
+  const spec = KADI_SAAS_PLANS[inv.target_plan];
+
+  if (cleanMode === 'verify') {
+    if (now - inv.created_at > 3 * DAY_SEC) {
+      return { ok: false, verified: false, reason: 'verify_window_expired' };
+    }
+    return {
+      ok: true,
+      verified: true,
+      mode: 'verify',
+      invoiceId: inv.id,
+      accountRef: inv.account_ref,
+      amountKes: inv.expected_amount_kes,
+      amountSubunits: inv.expected_amount_kes * 100,
+      currency: 'KES',
+      planTier: inv.target_plan,
+      planLabel: spec.label,
+      billingCycle: inv.billing_cycle,
+    };
+  }
+
+  // mode === 'initialize'
+  if (inv.status !== 'pending') {
+    return { ok: false, verified: false, reason: 'invoice_not_pending' };
+  }
+  if ((inv.checkout_request_id ?? '').trim().length > 0) {
+    return { ok: false, verified: false, reason: 'card_checkout_already_initialized' };
+  }
+  if (now - inv.created_at > 300) {
+    return { ok: false, verified: false, reason: 'intent_expired' };
+  }
+
+  const merch = await params.env.DB.prepare('SELECT email, phone FROM merchants WHERE id=?')
+    .bind(inv.merchant_id)
+    .first<{ email?: string; phone?: string }>();
+  const rawEmail = String(merch?.email ?? '').trim();
+  const safeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)
+    ? rawEmail
+    : `merchant-${inv.merchant_id}@kadi.7starlabs.com`;
+
+  const returnUrl = `${params.origin.replace(/\/+$/, '')}/dashboard?tab=account&card_invoice=${encodeURIComponent(inv.id)}`;
+  return {
+    ok: true,
+    verified: true,
+    mode: 'initialize',
+    invoiceId: inv.id,
+    accountRef: inv.account_ref,
+    email: safeEmail,
+    amountKes: inv.expected_amount_kes,
+    amountSubunits: inv.expected_amount_kes * 100,
+    currency: 'KES',
+    planTier: inv.target_plan,
+    planLabel: spec.label,
+    billingCycle: inv.billing_cycle,
+    returnUrl,
+  };
+}
+
+function isAllowedPaystackCheckoutUrl(candidate: string): boolean {
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:') return false;
+    return (
+      parsed.hostname === 'checkout.paystack.com' ||
+      parsed.hostname === 'standard.paystack.co'
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -549,6 +715,7 @@ export async function initiateSaasPlanUpgradeCheckout(params: {
 
   const invoiceId = `inv_${randomShortCode(10).toLowerCase()}`;
   const accountRef = `KADI-${randomShortCode(6)}`;
+  const persistedRail = params.rail === 'paystack_card' ? 'pesapal_card' : params.rail;
 
   await params.env.DB.prepare(
     `INSERT INTO saas_billing_invoices(
@@ -562,7 +729,7 @@ export async function initiateSaasPlanUpgradeCheckout(params: {
       params.merchantId,
       params.planTier,
       params.billingCycle,
-      params.rail,
+      persistedRail,
       phoneE164,
       phone9,
       expectedAmountKes,
@@ -604,11 +771,56 @@ export async function initiateSaasPlanUpgradeCheckout(params: {
     }
   }
 
+  const isCardRail = params.rail === 'paystack_card' || params.rail === 'pesapal_card';
+  let cardCheckoutDispatched = false;
+  let cardAccessCode = '';
+  let redirectUrl: string | null = null;
+
+  const n8nCardUrl = params.env.N8N_PAYSTACK_CARD_WEBHOOK_URL?.trim();
+  if (isCardRail && n8nCardUrl && whSecret) {
+    try {
+      const intentSig = await computeSaasCardIntentSig(params.hmacFn, whSecret, invoiceId);
+      const bridgeRes = await fetchFn(
+        n8nCardUrl,
+        withOutboundTimeout(
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'initialize',
+              invoiceId,
+              intentSig,
+            }),
+          },
+          20_000
+        )
+      );
+      if (bridgeRes.ok) {
+        const bridgeJson = (await bridgeRes.json()) as {
+          ok?: boolean;
+          authorizationUrl?: string;
+          accessCode?: string;
+          reference?: string;
+        };
+        const candidateUrl = String(bridgeJson.authorizationUrl ?? '').trim();
+        if (bridgeJson.ok && isAllowedPaystackCheckoutUrl(candidateUrl)) {
+          redirectUrl = candidateUrl;
+          cardCheckoutDispatched = true;
+          cardAccessCode = String(bridgeJson.accessCode || bridgeJson.reference || accountRef).trim();
+          await params.env.DB.prepare('UPDATE saas_billing_invoices SET checkout_request_id=? WHERE id=?')
+            .bind(cardAccessCode, invoiceId)
+            .run();
+        }
+      }
+    } catch {
+      // Fall through cleanly to static checkout URL or M-Pesa Till fallback
+    }
+  }
+
   const pesapalBase = params.env.SAAS_PESAPAL_CHECKOUT_URL?.trim() || '';
-  const redirectUrl =
-    params.rail === 'pesapal_card' && pesapalBase
-      ? `${pesapalBase}${pesapalBase.includes('?') ? '&' : '?'}reference=${encodeURIComponent(accountRef)}&invoice=${encodeURIComponent(invoiceId)}&amount=${expectedAmountKes}&currency=KES`
-      : null;
+  if (!redirectUrl && isCardRail && pesapalBase) {
+    redirectUrl = `${pesapalBase}${pesapalBase.includes('?') ? '&' : '?'}reference=${encodeURIComponent(accountRef)}&invoice=${encodeURIComponent(invoiceId)}&amount=${expectedAmountKes}&currency=KES`;
+  }
 
   const explicitPaybill = params.env.SAAS_MPESA_PAYBILL?.trim() || '';
   const paybillNumber = explicitPaybill || resolvedTillNumber;
@@ -625,15 +837,20 @@ export async function initiateSaasPlanUpgradeCheckout(params: {
     currency: 'KES',
     expectedAmountKes,
     stkPushDispatched: stkDispatched,
-    checkoutRequestId,
+    cardCheckoutDispatched,
+    checkoutRequestId: checkoutRequestId || cardAccessCode,
     tillNumber: resolvedTillNumber,
     paybillNumber,
     redirectUrl,
     instructions: stkDispatched
       ? `📱 M-Pesa STK Push sent to ${phoneE164} for KSh ${expectedAmountKes.toLocaleString('en-KE')} (Till ${resolvedTillNumber} · ${accountRef}). ${stkPromptMessage}`
-      : params.rail === 'mpesa_ratiba'
-        ? `🔁 M-Pesa Ratiba Standing Order: Open M-Pesa → Ratiba → ${targetLabel} → KSh ${expectedAmountKes.toLocaleString('en-KE')} (${params.billingCycle}). Your ${spec.label} plan unlocks automatically once confirmed.`
-        : `⚡ Pay via Lipa na M-Pesa ${targetLabel}, Exact Amount KSh ${expectedAmountKes.toLocaleString('en-KE')}. Your ${spec.label} plan activates automatically once M-Pesa confirms settlement.`,
+      : cardCheckoutDispatched
+        ? `💳 Secure Visa & Mastercard (KSh) checkout opened for KSh ${expectedAmountKes.toLocaleString('en-KE')} (${accountRef}). Complete 3D-Secure card verification — your ${spec.label} plan activates automatically on return.`
+        : params.rail === 'mpesa_ratiba'
+          ? `🔁 M-Pesa Ratiba Standing Order: Open M-Pesa → Ratiba → ${targetLabel} → KSh ${expectedAmountKes.toLocaleString('en-KE')} (${params.billingCycle}). Your ${spec.label} plan unlocks automatically once confirmed.`
+          : isCardRail && !redirectUrl
+            ? `💳 Card gateway key is pending activation — pay instantly via M-Pesa STK Push or Lipa na M-Pesa ${targetLabel} for KSh ${expectedAmountKes.toLocaleString('en-KE')}.`
+            : `⚡ Pay via Lipa na M-Pesa ${targetLabel}, Exact Amount KSh ${expectedAmountKes.toLocaleString('en-KE')}. Your ${spec.label} plan activates automatically once M-Pesa confirms settlement.`,
   };
 }
 
@@ -911,4 +1128,151 @@ export async function settleVerifiedSaasBillingEvent(params: {
     ratibaActive: Boolean(nextRatiba),
     periodEndAt,
   };
+}
+
+/**
+ * Pay-First Server-to-Server Paystack KES Card Verification (`POST /api/billing/verify-card`):
+ * - Never trusts client browser redirect parameters (`?trxref=...`).
+ * - Queries Paystack's authoritative `/transaction/verify/{reference}` via the zero-trust n8n vault bridge.
+ * - Upgrades the merchant plan ONLY when Paystack confirms `status === 'success'`, `currency === 'KES'`,
+ *   matching `reference === inv.account_ref`, and `Math.floor(amountSubunits / 100) >= inv.expected_amount_kes`.
+ */
+export async function verifyAndSettleSaasCardInvoice(params: {
+  readonly env: SaasBillingEnvLike;
+  readonly merchantId: number;
+  readonly invoiceId: string;
+  readonly hmacFn: (secret: string, msg: string) => Promise<string>;
+  readonly nowUnixSec?: number | undefined;
+}) {
+  const cleanId = params.invoiceId.trim();
+  const inv = await params.env.DB.prepare(
+    `SELECT id, account_ref, merchant_id, target_plan, billing_cycle, rail, expected_amount_kes, status, provider_receipt, period_end_at
+     FROM saas_billing_invoices
+     WHERE id=? AND merchant_id=?`
+  )
+    .bind(cleanId, params.merchantId)
+    .first<{
+      id: string;
+      account_ref: string;
+      merchant_id: number;
+      target_plan: KadiSaasPaidPlan;
+      billing_cycle: KadiSaasBillingCycle;
+      rail: KadiSaasBillingRail;
+      expected_amount_kes: number;
+      status: string;
+      provider_receipt: string | null;
+      period_end_at: number | null;
+    }>();
+
+  if (!inv) {
+    throw Object.assign(new Error('Subscription invoice not found for this account'), { status: 404 });
+  }
+
+  if (inv.status === 'paid') {
+    return {
+      ok: true,
+      status: 'paid',
+      idempotentReplay: true,
+      upgraded: false,
+      invoiceId: inv.id,
+      accountRef: inv.account_ref,
+      planTier: inv.target_plan,
+      periodEndAt: inv.period_end_at,
+    };
+  }
+
+  const n8nCardUrl = params.env.N8N_PAYSTACK_CARD_WEBHOOK_URL?.trim();
+  const whSecret = (params.env.SAAS_BILLING_WEBHOOK_SECRET || params.env.PAYMENT_WEBHOOK_SECRET || '').trim();
+  if (!n8nCardUrl || !whSecret) {
+    return {
+      ok: true,
+      status: inv.status,
+      upgraded: false,
+      reason: 'card_bridge_unconfigured',
+    };
+  }
+
+  const fetchFn: FetchLike = params.env.fetchImpl ?? ((input, init) => fetch(input, init));
+  const verifySig = await computeSaasCardVerifySig(params.hmacFn, whSecret, inv.id);
+
+  let bridgeRes: Response;
+  try {
+    bridgeRes = await fetchFn(
+      n8nCardUrl,
+      withOutboundTimeout(
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'verify',
+            invoiceId: inv.id,
+            verifySig,
+          }),
+        },
+        20_000
+      )
+    );
+  } catch {
+    return {
+      ok: true,
+      status: inv.status,
+      upgraded: false,
+      reason: 'card_bridge_unreachable',
+    };
+  }
+
+  if (!bridgeRes.ok) {
+    return {
+      ok: true,
+      status: inv.status,
+      upgraded: false,
+      reason: `card_bridge_http_${bridgeRes.status}`,
+    };
+  }
+
+  const verified = (await bridgeRes.json()) as {
+    ok?: boolean;
+    txStatus?: string;
+    currency?: string;
+    reference?: string;
+    amountSubunits?: number;
+    transactionId?: string | number;
+  };
+
+  const txStatus = String(verified.txStatus ?? '').trim().toLowerCase();
+  if (!verified.ok || txStatus !== 'success') {
+    if (txStatus === 'failed' || txStatus === 'abandoned') {
+      await params.env.DB.prepare("UPDATE saas_billing_invoices SET status='failed' WHERE id=? AND status='pending'")
+        .bind(inv.id)
+        .run();
+      return { ok: true, status: 'failed', upgraded: false, reason: `paystack_${txStatus}` };
+    }
+    return { ok: true, status: 'pending', upgraded: false, reason: txStatus || 'awaiting_card_payment' };
+  }
+
+  if (String(verified.currency ?? '').trim().toUpperCase() !== 'KES') {
+    throw Object.assign(new Error('Card transaction currency mismatch: strictly KES required'), { status: 422 });
+  }
+  if (String(verified.reference ?? '').trim().toUpperCase() !== inv.account_ref.toUpperCase()) {
+    throw Object.assign(new Error('Card transaction reference mismatch'), { status: 422 });
+  }
+
+  const amountSubunits = Math.floor(Number(verified.amountSubunits ?? 0));
+  const paidAmountKes = Math.floor(amountSubunits / 100);
+  const rawTxId = String(verified.transactionId ?? '').trim().replace(/[^A-Za-z0-9_-]/g, '');
+  const providerReceipt = (rawTxId ? `PSK-${rawTxId}` : `PSK-${inv.account_ref}`).toUpperCase();
+
+  return settleVerifiedSaasBillingEvent({
+    env: params.env,
+    nowUnixSec: params.nowUnixSec,
+    event: {
+      kind: 'settlement',
+      invoiceId: inv.id,
+      accountRef: inv.account_ref,
+      checkoutRequestId: '',
+      providerReceipt,
+      paidAmountKes,
+      ratibaActivated: false,
+    },
+  });
 }

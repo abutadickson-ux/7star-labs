@@ -434,9 +434,18 @@ export const KadiSaasBillingRailEnum = z.enum([
   'mpesa_stk',
   'mpesa_ratiba',
   'mpesa_paybill',
+  'paystack_card',
   'pesapal_card',
 ]);
 export type KadiSaasBillingRail = z.infer<typeof KadiSaasBillingRailEnum>;
+
+export const KadiSaasCardVerifySchema = z.object({
+  invoiceId: z
+    .string()
+    .trim()
+    .regex(/^inv_[a-z0-9]{6,24}$/, 'Invalid subscription invoice ID'),
+});
+export type KadiSaasCardVerifyInput = z.infer<typeof KadiSaasCardVerifySchema>;
 
 export const KadiSaasCheckoutInitiateSchema = z
   .object({

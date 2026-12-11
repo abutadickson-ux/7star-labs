@@ -771,7 +771,9 @@ export const KADI_DASHBOARD_JS = `(() => {
       auto_winback_enabled: Boolean(p.auto_winback_enabled ?? 1),
     } : { ...DEFAULTS };
     draft = normProg(cur);
-    if (!cur) tab = "settings";
+    const bootQs = new URLSearchParams(location.search);
+    if (bootQs.get("tab") === "account" || bootQs.get("card_invoice")) tab = "account";
+    if (!cur && tab !== "account") tab = "settings";
     render();
   }
 
@@ -1517,11 +1519,11 @@ export const KADI_DASHBOARD_JS = `(() => {
             '<div><label for="billRail" style="margin-top:0">Payment Method</label>' +
               '<select id="billRail">' +
                 '<option value="mpesa_stk">M-Pesa STK Push</option>' +
+                '<option value="paystack_card">Visa &amp; Mastercard (KSh)</option>' +
                 '<option value="mpesa_ratiba">M-Pesa Ratiba Auto-Renew</option>' +
                 '<option value="mpesa_paybill">M-Pesa Till / Paybill</option>' +
-                '<option value="pesapal_card">Visa &amp; Mastercard (KSh)</option>' +
               "</select></div>" +
-            '<div><label for="billPhone" style="margin-top:0">M-Pesa Number</label>' +
+            '<div><label for="billPhone" id="billPhoneLbl" style="margin-top:0">M-Pesa Number</label>' +
               '<input id="billPhone" type="tel" inputmode="tel" placeholder="0722 000 000" value="' + esc((meInfo && (meInfo.billingPhone || meInfo.phone)) || "") + '"></div>' +
           "</div>" +
           '<div class="err" id="billErr" role="alert"></div>' +
@@ -1594,6 +1596,30 @@ export const KADI_DASHBOARD_JS = `(() => {
     });
     renderPlanCards();
 
+    $("#billRail").addEventListener("change", () => {
+      const isCard = $("#billRail").value === "paystack_card" || $("#billRail").value === "pesapal_card";
+      const lbl = $("#billPhoneLbl");
+      if (lbl) lbl.textContent = isCard ? "Contact Mobile (optional)" : "M-Pesa Number";
+    });
+
+    async function verifyCardInvoiceById(invId, showPendingToast) {
+      try {
+        const res = await api("/api/billing/verify-card", { method: "POST", body: { invoiceId: invId } });
+        if (res && (res.upgraded || res.status === "paid")) {
+          meInfo = await api("/api/me").catch(() => meInfo);
+          toast("🎉 Card payment verified! Upgraded to " + String(res.planTier || "PAID").toUpperCase());
+          render();
+          return true;
+        }
+        if (showPendingToast) {
+          toast("Card payment is still pending confirmation (" + (res.reason || res.status || "pending") + ").");
+        }
+      } catch (err) {
+        if (showPendingToast) toast(err.message, true);
+      }
+      return false;
+    }
+
     async function loadInvoices() {
       const box = $("#billInvBox");
       if (!box) return null;
@@ -1604,14 +1630,18 @@ export const KADI_DASHBOARD_JS = `(() => {
           return invoices;
         }
         box.innerHTML =
-          '<div class="table-wrap"><table><tr><th>Account Ref</th><th>Plan</th><th>Amount</th><th>M-Pesa Receipt</th><th>Status</th></tr>' +
+          '<div class="table-wrap"><table><tr><th>Account Ref</th><th>Plan</th><th>Amount</th><th>Payment Receipt</th><th>Status</th></tr>' +
           invoices.map((inv) => {
             const stStyle = inv.status === "paid" ? "color:#1E8E5A;font-weight:800" : (inv.status === "underpaid" || inv.status === "failed" ? "color:#BE123C;font-weight:700" : "color:#7A5200;font-weight:700");
+            const isCardPending = inv.status === "pending" && (inv.rail === "paystack_card" || inv.rail === "pesapal_card");
+            const verifyBtn = isCardPending
+              ? ' <button type="button" class="btn small" data-ver-card="' + esc(inv.id) + '" style="padding:3px 8px;font-size:11px;margin-left:6px">Verify Card</button>'
+              : "";
             return "<tr><td><code>" + esc(inv.account_ref) + "</code></td>" +
               "<td><b>" + esc(inv.target_plan.toUpperCase()) + '</b> <span class="muted">(' + esc(inv.billing_cycle) + ")</span></td>" +
               "<td>KSh " + fmtNum(inv.expected_amount_kes) + "</td>" +
               "<td>" + esc(inv.provider_receipt || "—") + "</td>" +
-              '<td style="' + stStyle + '">' + esc(inv.status.toUpperCase()) + "</td></tr>";
+              '<td style="' + stStyle + '">' + esc(inv.status.toUpperCase()) + verifyBtn + "</td></tr>";
           }).join("") + "</table></div>";
         return invoices;
       } catch {
@@ -1620,36 +1650,47 @@ export const KADI_DASHBOARD_JS = `(() => {
       }
     }
 
+    $("#billInvBox").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-ver-card]");
+      if (b) verifyCardInvoiceById(b.dataset.verCard, true);
+    });
+
     $("#saasBillF").onsubmit = async (e) => {
       e.preventDefault();
       $("#billSubmitBtn").disabled = true;
       $("#billErr").textContent = "";
       try {
+        const chosenRail = $("#billRail").value;
+        const isCard = chosenRail === "paystack_card" || chosenRail === "pesapal_card";
         const r = await api("/api/billing/checkout", {
           method: "POST",
           body: {
             planTier: selectedPlan,
             billingCycle: selectedCycle,
-            rail: $("#billRail").value,
+            rail: chosenRail,
             phone: $("#billPhone").value.trim(),
           },
         });
         const notice = $("#billLiveNotice");
         notice.hidden = false;
-        notice.textContent = r.instructions + " (Waiting for Pay-First M-Pesa confirmation…)";
+        notice.textContent = r.instructions + (r.redirectUrl ? " (Waiting for Pay-First card verification…)" : " (Waiting for Pay-First M-Pesa confirmation…)");
         if (r.redirectUrl) window.open(r.redirectUrl, "_blank", "noopener");
         await loadInvoices();
 
         let polls = 0;
         const pollTimer = setInterval(async () => {
           polls++;
-          if (polls > 25 || tab !== "account") { clearInterval(pollTimer); return; }
+          if (polls > 30 || tab !== "account") { clearInterval(pollTimer); return; }
+          if (isCard && r.redirectUrl) {
+            const done = await verifyCardInvoiceById(r.invoiceId, false);
+            if (done) { clearInterval(pollTimer); return; }
+          }
           const list = await loadInvoices();
           const hit = (list || []).find((x) => x.id === r.invoiceId);
           if (hit && hit.status === "paid") {
             clearInterval(pollTimer);
             meInfo = await api("/api/me").catch(() => meInfo);
-            toast("🎉 M-Pesa verified! Upgraded to " + hit.target_plan.toUpperCase());
+            toast("🎉 Payment verified! Upgraded to " + hit.target_plan.toUpperCase());
             render();
           }
         }, 4000);
@@ -1661,7 +1702,14 @@ export const KADI_DASHBOARD_JS = `(() => {
       }
     };
 
-    loadInvoices();
+    const retQs = new URLSearchParams(location.search);
+    const retCardInv = retQs.get("card_invoice");
+    if (retCardInv) {
+      try { history.replaceState(null, "", "/dashboard"); } catch {}
+      verifyCardInvoiceById(retCardInv, true).then((upgraded) => { if (!upgraded) loadInvoices(); });
+    } else {
+      loadInvoices();
+    }
   }
 
   init();

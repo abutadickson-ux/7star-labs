@@ -28,6 +28,7 @@ import {
   KadiProgramUpsertSchema,
   KadiPushSubscribeSchema,
   KadiResolveReviewSchema,
+  KadiSaasCardVerifySchema,
   KadiSaasCheckoutInitiateSchema,
   KadiSendPushCampaignSchema,
   KadiStaffActSchema,
@@ -57,6 +58,8 @@ import {
   maxNamedStaffForPlanTier,
   parseIncomingSaasBillingWebhook,
   settleVerifiedSaasBillingEvent,
+  verifyAndSettleSaasCardInvoice,
+  verifySaasCardIntentHandshake,
   verifySaasStkIntentHandshake,
 } from './staffAndSaasBilling.ts';
 import {
@@ -97,6 +100,7 @@ export interface KadiWorkerEnv {
   readonly PAYMENT_WEBHOOK_SECRET?: string | undefined;
   readonly SAAS_BILLING_WEBHOOK_SECRET?: string | undefined;
   readonly N8N_DARAJA_STK_WEBHOOK_URL?: string | undefined;
+  readonly N8N_PAYSTACK_CARD_WEBHOOK_URL?: string | undefined;
   readonly N8N_MESSAGING_WALLET_WEBHOOK_URL?: string | undefined;
   readonly SAAS_MPESA_TILL?: string | undefined;
   readonly DARAJA_CONSUMER_KEY?: string | undefined;
@@ -1713,6 +1717,20 @@ export async function handleKadiApiRequest(
     return jsonResp(verified);
   }
 
+  // Zero-Trust HMAC Handshake for n8n Paystack Kenya (KES) Card Bridge
+  if (path === '/api/webhooks/verify-card-intent' && method === 'GET') {
+    await throttle(env, `card_verify_hs:${clientIp(req)}`, 60, 60);
+    const verified = await verifySaasCardIntentHandshake({
+      env,
+      mode: url.searchParams.get('mode') ?? 'initialize',
+      invoiceId: url.searchParams.get('invoice') ?? '',
+      submittedSig: url.searchParams.get('sig') ?? '',
+      origin: url.origin,
+      hmacFn: hmacSha256Hex,
+    });
+    return jsonResp(verified);
+  }
+
   // Signed Automated SaaS Subscription Upgrade Webhook (M-Pesa Daraja STK Callback, C2B Paybill, Ratiba & Pesapal KES)
   if (path === '/api/webhooks/saas-billing' && method === 'POST') {
     const secret = (env.SAAS_BILLING_WEBHOOK_SECRET || env.PAYMENT_WEBHOOK_SECRET || '').trim();
@@ -2513,6 +2531,11 @@ export async function handleKadiApiRequest(
             : 'paybill_c2b_fallback',
         tillNumber: env.SAAS_MPESA_TILL || '6956726',
       },
+      paystackKesCardBilling: {
+        live: Boolean(env.N8N_PAYSTACK_CARD_WEBHOOK_URL && (env.SAAS_BILLING_WEBHOOK_SECRET || env.PAYMENT_WEBHOOK_SECRET)),
+        mode: env.N8N_PAYSTACK_CARD_WEBHOOK_URL ? 'n8n_paystack_kes_bridge' : 'static_fallback',
+        currency: 'KES',
+      },
       metaWhatsappUtility: {
         live: Boolean(
           (env.N8N_MESSAGING_WALLET_WEBHOOK_URL && env.PAYMENT_WEBHOOK_SECRET) ||
@@ -2578,6 +2601,24 @@ export async function handleKadiApiRequest(
       hmacFn: hmacSha256Hex,
     });
     return jsonResp(initiated);
+  }
+
+  if (path === '/api/billing/verify-card' && method === 'POST') {
+    const mid = await requireMerchant(env, req);
+    await throttle(env, `saas_cver:${mid}`, 30, 900);
+    const input = parseZod(KadiSaasCardVerifySchema, await readBoundedJson(req));
+    try {
+      const settled = await verifyAndSettleSaasCardInvoice({
+        env,
+        merchantId: mid,
+        invoiceId: input.invoiceId,
+        hmacFn: hmacSha256Hex,
+      });
+      return jsonResp(settled);
+    } catch (err) {
+      const status = (err as { status?: number })?.status ?? 400;
+      throw new KadiHttpError(status, err instanceof Error ? err.message : 'Card payment verification failed');
+    }
   }
 
   // ---------------- Merchant Programmes (All 7 Formats + Geofence + Reviews + Automations) ----------------

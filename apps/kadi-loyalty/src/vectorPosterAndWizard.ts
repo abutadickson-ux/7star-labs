@@ -516,7 +516,7 @@ export const KADI_START_HTML = `<!DOCTYPE html>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Create Your Loyalty Card · Kadi</title>
 <meta name="description" content="Create your digital loyalty card and download a print-ready A5 or A4 counter QR poster in minutes. 14-day free trial.">
-<link rel="stylesheet" href="/style.css?v=35">
+<link rel="stylesheet" href="/style.css?v=36">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head>
 <body>
@@ -722,9 +722,9 @@ export const KADI_START_HTML = `<!DOCTYPE html>
     </aside>
   </div>
 </main>
-<script src="/qrcode.js?v=35"></script>
-<script src="/lib.js?v=35"></script>
-<script src="/start.js?v=35"></script>
+<script src="/qrcode.js?v=36"></script>
+<script src="/lib.js?v=36"></script>
+<script src="/start.js?v=36"></script>
 </body>
 </html>`;
 
