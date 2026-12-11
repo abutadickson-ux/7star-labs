@@ -123,7 +123,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       '/poster.js',
       '/sw.js',
     ]) {
-      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=31`), env);
+      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=32`), env);
       expect(jsRes.status, `Expected 200 on ${jsRoute}`).toBe(200);
       const jsSource = await jsRes.text();
       expect(() => new vm.Script(jsSource, { filename: jsRoute }), `SyntaxError in ${jsRoute}`).not.toThrow();

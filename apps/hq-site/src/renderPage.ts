@@ -1,5 +1,4 @@
 import {
-  PLAN_TIER_QUOTAS,
   PRODUCT_CATALOG,
   type ProductDefinition,
 } from '@7star/contracts';
@@ -27,9 +26,9 @@ function renderProductCard(product: ProductDefinition): SafeHtmlFragment {
         Setup Pilot: <strong>KES ${product.defaultSetupFeeKes.toLocaleString('en-US')}</strong>
       </p>
       <ul>
-        <li>Starter: KES ${product.monthlyRetainerByTierKes.starter.toLocaleString('en-US')} / mo (${PLAN_TIER_QUOTAS.starter.maxAiTurnsPerMin} AI RPM)</li>
-        <li>Growth: KES ${product.monthlyRetainerByTierKes.growth.toLocaleString('en-US')} / mo (${PLAN_TIER_QUOTAS.growth.maxAiTurnsPerMin} AI RPM)</li>
-        <li>Enterprise: KES ${product.monthlyRetainerByTierKes.enterprise.toLocaleString('en-US')} / mo (${PLAN_TIER_QUOTAS.enterprise.maxAiTurnsPerMin} AI RPM)</li>
+        <li>Starter: KES ${product.monthlyRetainerByTierKes.starter.toLocaleString('en-US')} / mo</li>
+        <li>Growth: KES ${product.monthlyRetainerByTierKes.growth.toLocaleString('en-US')} / mo</li>
+        <li>Enterprise: KES ${product.monthlyRetainerByTierKes.enterprise.toLocaleString('en-US')} / mo</li>
       </ul>
     </article>
   `;
@@ -91,18 +90,17 @@ export function renderHqFlagshipDocument(props?: HqSiteRenderProps): string {
 
     <main id="main-content">
       <section class="card" aria-labelledby="hero-heading">
-        <span class="pill pill-gold">MULTI-PRODUCT AI &amp; FINTECH INFRASTRUCTURE</span>
-        <h1 id="hero-heading">Autonomous AI Operations &amp; Pay-First Multi-Rail Systems Built for Scale</h1>
+        <span class="pill pill-gold">7STAR LABS · NAIROBI</span>
+        <h1 id="hero-heading">24/7 AI Sales, Loyalty &amp; Verified Payment Automation</h1>
         <p class="muted">
-          7Star Labs engineers production-grade SaaS platforms combining Gemini 4 AI agents,
-          engine-enforced PostgreSQL Row-Level Security, AES-256-GCM tenant vaults, and verified
-          M-Pesa Daraja, Visa/Mastercard (Stripe), and PayPal checkouts.
+          We build business software that captures orders, answers customers around the clock,
+          and verifies M-Pesa, Visa/Mastercard, and PayPal payments automatically before fulfillment.
         </p>
         <div class="rail-grid">
-          <div class="pill pill-emerald">Safaricom M-Pesa Daraja STK</div>
-          <div class="pill pill-emerald">Visa &amp; Mastercard (Stripe)</div>
-          <div class="pill pill-emerald">PayPal Orders v2 Global FX</div>
-          <div class="pill pill-emerald">PostgreSQL 16 NOBYPASSRLS</div>
+          <div class="pill pill-emerald">M-Pesa STK &amp; Till</div>
+          <div class="pill pill-emerald">Visa &amp; Mastercard</div>
+          <div class="pill pill-emerald">PayPal Global</div>
+          <div class="pill pill-emerald">Dedicated Business Subdomains</div>
         </div>
       </section>
 
@@ -114,19 +112,19 @@ export function renderHqFlagshipDocument(props?: HqSiteRenderProps): string {
       </section>
 
       <section id="architecture" class="card" aria-labelledby="arch-heading" style="margin-top: 24px;">
-        <h2 id="arch-heading">Zero-Trust Engineering Architecture</h2>
+        <h2 id="arch-heading">Built for Reliability &amp; Financial Control</h2>
         <div class="grid-cards">
           <div>
-            <h3>Pay-First Financial Gate</h3>
-            <p class="muted">Zero unpaid orders or retainers unlock fulfillment until cryptographic provider signatures and exact minor-unit amounts verify on the server.</p>
+            <h3>Verified Payments First</h3>
+            <p class="muted">Orders and subscriptions confirm automatically only after full settlement is verified.</p>
           </div>
           <div>
-            <h3>Dedicated Subdomain &amp; Vault Isolation</h3>
-            <p class="muted">Every business runs on its own isolated subdomain with HKDF-SHA256 + AES-256-GCM per-tenant credential sealing and encrypted off-host DR backups.</p>
+            <h3>Isolated Client Workspaces</h3>
+            <p class="muted">Every business operates on its own dedicated subdomain with isolated customer data and encrypted backups.</p>
           </div>
           <div>
-            <h3>3-Layer Anti-Hack AI Shield</h3>
-            <p class="muted">Blocks prompt injection, pasted fake SMS payment scams, and cross-guest IDOR probes before a single AI token is consumed.</p>
+            <h3>Scam &amp; Fake-SMS Protection</h3>
+            <p class="muted">Automatically blocks fake payment messages and unauthorized requests before staff ever see them.</p>
           </div>
         </div>
       </section>

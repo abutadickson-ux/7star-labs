@@ -177,21 +177,16 @@ function renderPass(p, c, opts = {}) {
     qr = '<div class="totp-ring-wrap">' +
       '<svg class="totp-svg-ring" viewBox="0 0 124 124" aria-hidden="true"><circle class="ring-bg" cx="62" cy="62" r="57"></circle><circle class="ring-fg" id="totpRingArc" cx="62" cy="62" r="57" style="stroke-dashoffset:' + dashOffset + '"></circle></svg>' +
       '<div class="qrbox" id="liveTotpQrBox">' + qrSvg(c.single_use_qr, 4, "M") + "</div></div>" +
-      '<div class="code" id="liveTotpDigits" style="letter-spacing:.08em">2-MIN: ' + esc(c.totp_display_code || c.single_use_claim_code || "") + "</div>" +
-      (c.single_use_claim_code ? '<div style="font-size:10px;opacity:.86;margin-top:1px">1-TIME: ' + esc(c.single_use_claim_code) + "</div>" : "") +
+      '<div class="code" id="liveTotpDigits">' + esc(c.totp_display_code || c.single_use_claim_code || "") + "</div>" +
       '<div class="eat-clock"><span class="eat-dot"></span><span id="liveEatClock">' + esc(eatNow) + '</span> · <span id="liveTotpRem">' + remSec + "s</span></div>";
   } else if (c && c.single_use_qr === null) {
-    qr = '<div style="border:1.5px dashed rgba(255,255,255,.45);border-radius:12px;padding:10px 11px;text-align:center;min-width:118px;background:rgba(0,0,0,.15)">' +
-      '<div style="font-size:16px;line-height:1">⚡</div>' +
-      '<div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin-top:4px">Auto-Stamp</div>' +
-      '<div style="font-size:9.5px;opacity:.84;margin-top:2px">2-Min QR unlocks with reward</div>' +
-      '<div class="code" style="font-size:10px;opacity:.75;margin-top:4px">' + esc(c.code) + "</div></div>" +
-      '<div class="eat-clock"><span class="eat-dot"></span><span id="liveEatClock">' + esc(eatNow) + "</span></div>";
+    qr = '<div style="border:1px solid rgba(255,255,255,.28);border-radius:14px;padding:10px 12px;text-align:center;min-width:110px;background:rgba(0,0,0,.14)">' +
+      '<div style="font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">Auto-Stamp</div>' +
+      '<div class="code" style="font-size:10.5px;opacity:.82;margin-top:4px">' + esc(c.code) + "</div></div>";
   } else {
-    qr = '<div style="border:1.5px dashed rgba(255,255,255,.45);border-radius:12px;padding:10px 11px;text-align:center;min-width:118px;background:rgba(0,0,0,.15)">' +
-      '<div style="font-size:16px;line-height:1">🔒</div>' +
-      '<div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin-top:4px">2-Min Rotating QR</div>' +
-      '<div style="font-size:9.5px;opacity:.84;margin-top:2px">Staff PWA · Anti-Screenshot</div></div>';
+    qr = '<div style="border:1px solid rgba(255,255,255,.28);border-radius:14px;padding:10px 12px;text-align:center;min-width:110px;background:rgba(0,0,0,.14)">' +
+      '<div style="font-size:14px;line-height:1">✦</div>' +
+      '<div style="font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-top:4px">Live Pass</div></div>';
   }
 
   const passCls = c && hasRedeemable && c.single_use_qr ? "pass live-anti-spoof" : "pass";
@@ -209,7 +204,7 @@ const setMode = (m) => {
   mode = m;
   $("#tabSignup").classList.toggle("on", m === "signup");
   $("#tabLogin").classList.toggle("on", m === "login");
-  $("#authBtn").textContent = m === "signup" ? "Create my business account" : "Log in to Merchant Studio";
+  $("#authBtn").textContent = m === "signup" ? "Create business account" : "Sign in to Studio";
   $("#password").autocomplete = m === "signup" ? "new-password" : "current-password";
   $("#authErr").textContent = "";
   showForms("auth");
@@ -312,14 +307,14 @@ drawDemo("stamp");
 
 const KADI_PLANS = {
   monthly: {
-    duka: { price: "KSh 1,500 <small>/ month</small>", sub: "14-Day Free Trial · Pay via M-Pesa or KES Card" },
-    biashara: { price: "KSh 4,500 <small>/ month</small>", sub: "All 7 Card Formats + M-Pesa Auto-Stamp · 0% Commission" },
-    enterprise: { price: "KSh 9,500 <small>/ month</small>", sub: "Extra branches +KSh 1,200/mo · Dedicated Nairobi Desk" }
+    duka: { price: "KSh 1,500 <small>/ month</small>", sub: "14-day free trial · Pay via M-Pesa" },
+    biashara: { price: "KSh 4,500 <small>/ month</small>", sub: "All 7 card formats + M-Pesa Auto-Stamp" },
+    enterprise: { price: "KSh 9,500 <small>/ month</small>", sub: "Multi-branch (+KSh 1,200/branch)" }
   },
   annual: {
-    duka: { price: "KSh 15,000 <small>/ year</small>", sub: "2 Months Free (Eq. KSh 1,250/mo · Save KSh 3,000)" },
-    biashara: { price: "KSh 45,000 <small>/ year</small>", sub: "2 Months Free (Eq. KSh 3,750/mo · Save KSh 9,000)" },
-    enterprise: { price: "KSh 95,000 <small>/ year</small>", sub: "2 Months Free (Eq. KSh 7,917/mo · Save KSh 19,000)" }
+    duka: { price: "KSh 15,000 <small>/ year</small>", sub: "2 months free · Save KSh 3,000" },
+    biashara: { price: "KSh 45,000 <small>/ year</small>", sub: "2 months free · Save KSh 9,000" },
+    enterprise: { price: "KSh 95,000 <small>/ year</small>", sub: "2 months free · Save KSh 19,000" }
   }
 };
 let activePricingCycle = "monthly";
@@ -375,26 +370,26 @@ export const KADI_DASHBOARD_JS = `(() => {
     authed = false;
     draft = { ...DEFAULTS, name: "Westlands Artisan Roast", tagline: "Specialty Kenyan Coffee & Bakery" };
     renderPreview();
-    $("#who").textContent = "Guest mode (KSh)";
-    $("#logout").textContent = "Sign in below";
+    $("#who").textContent = "Not signed in";
+    $("#logout").textContent = "Sign in";
     $("#logout").onclick = () => { const el = $("#dEmail"); if (el) el.focus(); };
     let authMode = "login";
     $("#content").innerHTML =
       '<div class="card-box">' +
-        '<span class="badge-pill" style="margin-bottom:10px">Merchant Studio · 14-Day Free Trial (KSh 0)</span>' +
-        '<h2>Sign in or launch your KSh digital loyalty card</h2>' +
-        '<p class="muted">Log in to manage your existing loyalty cards, M-Pesa Auto-Stamp table QRs, and Tap-to-Review inbox — or start a new 14-day free trial in 15 seconds.</p>' +
+        '<span class="badge-pill" style="margin-bottom:10px">14-Day Free Trial</span>' +
+        '<h2>Sign in to Merchant Studio</h2>' +
+        '<p class="muted" style="margin-top:0">Manage your loyalty cards, customer visits, and counter posters.</p>' +
         '<div class="seg" style="grid-template-columns:1fr 1fr;margin:14px 0 8px">' +
-          '<button type="button" id="dTabLogin" class="on">Log in to existing account</button>' +
-          '<button type="button" id="dTabSignup">Create new business account</button>' +
+          '<button type="button" id="dTabLogin" class="on">Sign in</button>' +
+          '<button type="button" id="dTabSignup">Create account</button>' +
         '</div>' +
         '<form id="dAuthF" autocomplete="on">' +
           '<label for="dEmail">Business Email</label>' +
-          '<input id="dEmail" type="email" autocomplete="email" placeholder="owner@yourbusiness.co.ke" required>' +
-          '<label for="dPass">Password (8+ characters)</label>' +
-          '<input id="dPass" type="password" minlength="8" autocomplete="current-password" required>' +
+          '<input id="dEmail" type="email" autocomplete="email" placeholder="you@business.co.ke" required>' +
+          '<label for="dPass">Password</label>' +
+          '<input id="dPass" type="password" minlength="8" autocomplete="current-password" placeholder="8+ characters" required>' +
           '<div class="err" id="dErr" role="alert"></div>' +
-          '<button class="btn brand" style="width:100%;margin-top:6px" id="dBtn">Open Merchant Studio</button>' +
+          '<button class="btn brand" style="width:100%;margin-top:6px" id="dBtn">Open Studio</button>' +
         '</form>' +
         '<div id="dKeyBox" hidden style="margin-top:14px"></div>' +
       '</div>';
@@ -485,16 +480,18 @@ export const KADI_DASHBOARD_JS = `(() => {
     const trialChip = meInfo
       ? '<span class="badge-pill">' +
           (meInfo.planTier === "trial_paylock"
-            ? ("14-Day Trial · " + (meInfo.trialDaysLeft ?? 14) + "d left")
-            : ("Plan: " + esc(String(meInfo.planTier).toUpperCase()) + (meInfo.paidDaysLeft !== null && meInfo.paidDaysLeft !== undefined ? " · " + meInfo.paidDaysLeft + "d" : "") + (meInfo.ratibaActive ? " · Ratiba" : ""))) +
-          " · Alerts " + (meInfo.msgQuotaUsed ?? 0) + "/" + (meInfo.msgQuotaLimit ?? 50) + "</span>"
+            ? ("Free Trial · " + (meInfo.trialDaysLeft ?? 14) + "d left")
+            : (esc(String(meInfo.planTier).toUpperCase()) + (meInfo.ratibaActive ? " · Auto-Renew" : ""))) +
+          "</span>"
       : "";
     const upgradeBtnHtml = meInfo && meInfo.planTier === "trial_paylock"
-      ? '<button type="button" class="btn small brand" id="quickUpgradeBtn">⚡ Activate KSh Plan (M-Pesa)</button>'
+      ? '<button type="button" class="btn small brand" id="quickUpgradeBtn">Upgrade Plan</button>'
       : "";
-    $("#progbar").innerHTML = programs.map((p) => '<button type="button" class="btn small ' + (cur && p.id === cur.id ? "primary" : "") + '" data-p="' + p.id + '">' + esc(p.name) + "</button>").join("") +
-      (programs.length ? '<button type="button" class="btn small" id="newProg">+ New Location / Card</button>' : "") +
-      '<a class="btn small" href="/start">⚡ 5-Min Poster Wizard</a>' + trialChip + upgradeBtnHtml;
+    const leftProgs = programs.map((p) => '<button type="button" class="btn small ' + (cur && p.id === cur.id ? "primary" : "") + '" data-p="' + p.id + '">' + esc(p.name) + "</button>").join("") +
+      (programs.length ? '<button type="button" class="btn small" id="newProg">+ New Card</button>' : "");
+    $("#progbar").innerHTML =
+      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + leftProgs + "</div>" +
+      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + trialChip + upgradeBtnHtml + "</div>";
     $("#progbar").querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => {
       cur = programs.find((p) => p.id === +b.dataset.p);
       draft = {
@@ -528,25 +525,28 @@ export const KADI_DASHBOARD_JS = `(() => {
   }
 
   async function overview() {
-    const c = $("#content"); c.innerHTML = '<p class="muted">Loading live insights…</p>';
+    const c = $("#content"); c.innerHTML = '<p class="muted">Loading overview…</p>';
     const s = await api("/api/programs/" + cur.id + "/stats");
     const max = Math.max(1, ...s.daily.map((d) => d.n));
     const wa = (name, phone, msg) => {
       const n = (phone || "").replace(/[^0-9]/g, "");
-      if (!n) return '<span class="muted">no phone</span>';
-      return '<a class="btn small" target="_blank" rel="noopener" href="https://wa.me/' + n + "?text=" + encodeURIComponent(msg) + '">WhatsApp</a>';
+      if (!n) return '<span class="muted">—</span>';
+      return '<a class="btn small" target="_blank" rel="noopener" href="https://wa.me/' + n + "?text=" + encodeURIComponent(msg) + '">Message</a>';
     };
     const ago = (t) => Math.floor((Date.now() / 1000 - t) / 86400) + "d ago";
-    const selfServeStrip =
-      '<div class="card-box" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">' +
-        '<div><strong style="color:var(--brand)">⚡ Zero-Touch Kenyan Self-Serve Setup</strong>' +
-        '<div class="muted" style="font-size:12.5px;margin-top:2px">Link your Buy Goods Till in 2 minutes with a live KSh 1 test ping, or auto-activate Duka (KSh 1,500) / Biashara (KSh 4,500) / Enterprise (KSh 9,500) via M-Pesa STK Push or Ratiba.</div></div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-          '<button type="button" class="btn small primary" id="ovLinkTillBtn">🔗 Link Buy Goods Till (2-Min)</button>' +
-          (meInfo && meInfo.planTier === "trial_paylock"
-            ? '<button type="button" class="btn small brand" id="ovUpgradePlanBtn">⚡ Activate KSh Plan (M-Pesa)</button>'
-            : "") +
-        "</div></div>";
+    const needsSetup = !cur.mpesa_till || (meInfo && meInfo.planTier === "trial_paylock");
+    const selfServeStrip = needsSetup
+      ? '<div class="card-box" style="margin-bottom:14px;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">' +
+          '<div><strong style="font-size:14.5px">Quick Setup</strong>' +
+          '<div class="muted" style="font-size:13px">Connect your M-Pesa Till for automatic stamping or print your counter QR poster.</div></div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+            '<button type="button" class="btn small primary" id="ovLinkTillBtn">Connect Till</button>' +
+            '<a class="btn small" target="_blank" href="/poster/' + esc(cur.slug) + '">Print Poster</a>' +
+            (meInfo && meInfo.planTier === "trial_paylock"
+              ? '<button type="button" class="btn small brand" id="ovUpgradePlanBtn">Upgrade Plan</button>'
+              : "") +
+          "</div></div>"
+      : "";
     c.innerHTML =
       selfServeStrip +
       '<div class="stat-grid">' +
@@ -554,25 +554,38 @@ export const KADI_DASHBOARD_JS = `(() => {
         '<div class="stat"><b>' + s.visits7 + '</b><span>Visits (7d)</span></div>' +
         '<div class="stat"><b>' + s.redeemed + '</b><span>Redeemed</span></div>' +
         '<div class="stat"><b>' + (s.avgRating ? s.avgRating + "★" : "—") + '</b><span>' + s.totalReviews + ' Reviews</span></div>' +
-        '<div class="stat"><b>' + s.unresolvedRecovery + '</b><span>Recovery Alerts</span></div>' +
+        '<div class="stat"><b>' + s.unresolvedRecovery + '</b><span>Private Alerts</span></div>' +
         '<div class="stat"><b>KSh ' + fmtNum(s.prepaidRevenue) + '</b><span>Pass Sales</span></div>' +
       "</div>" +
-      '<div class="card-box"><h3>Visits (Last 14 Days)</h3>' +
-        '<div class="spark">' + (s.daily.map((d) => '<div title="' + esc(d.d) + ": " + d.n + '" style="height:' + ((d.n / max) * 100) + '%"></div>').join("") || '<span class="muted">No visits logged yet — print your QR standee in the QR &amp; NFC tab!</span>') + "</div></div>" +
-      '<div class="card-box" style="margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">365-Day FIFO Point Liability &amp; Breakage Accounting</h3><button type="button" class="btn small primary" id="runExpiryBtn">Run 09:00 EAT Expiry &amp; Breakage Check</button></div>' +
-        '<p class="muted" style="margin:6px 0 10px">Oldest point batches burn first (FIFO). Daily 09:00 AM EAT cron retires expired 365-day batches (<code>BREAKAGE_EXPIRE</code>) and dispatches consolidated 30-day &amp; 7-day Meta Utility notices (~KSh 0.52/msg) with SMS failover &amp; KDPA STOP/TOKA suppression.</p>' +
-        '<div class="stat-grid" style="margin-bottom:0">' +
-          '<div class="stat"><b>' + fmtNum(s.activePointsLiability || 0) + ' pts</b><span>Active Liability (KSh ' + fmtNum(s.activeKshLiability || 0) + ')</span></div>' +
-          '<div class="stat"><b>' + fmtNum(s.expiring30dPoints || 0) + ' pts</b><span>Expiring Within 30d</span></div>' +
-          '<div class="stat"><b>' + fmtNum(s.breakageExpiredPoints || 0) + ' pts</b><span>Retired Breakage (KSh ' + fmtNum(s.breakageKshRetired || 0) + ')</span></div>' +
-          '<div class="stat"><b>' + fmtNum(s.expiryAlertsSent || 0) + '</b><span>Consolidated 30d/7d Notices</span></div>' +
-        '</div></div>' +
-      '<div class="card-box" style="margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Automated Birthdays &amp; "We Miss You"</h3><button type="button" class="btn small brand" id="runAutoBtn">Run Retention Sweep Now</button></div>' +
-        '<p class="muted" style="margin:8px 0 0">Daily cron automatically unlocks birthday rewards and dispatches win-back campaigns after ' + (cur.winback_days || 30) + " inactive days.</p></div>" +
-      '<div class="card-box" style="margin-top:14px"><h3>Lapsed Guests (' + (cur.winback_days || 30) + '+ Days)</h3>' +
-        (s.lapsed.length ? '<div class="table-wrap"><table>' + s.lapsed.map((l) => "<tr><td>" + esc(l.name) + '</td><td class="muted">' + ago(l.last_visit) + "</td><td>" + wa(l.name, l.phone, "Hi " + l.name + "! " + (cur.winback_message || "We miss you at " + cur.name)) + "</td></tr>").join("") + "</table></div>" : '<p class="muted">Zero lapsed members right now.</p>') + "</div>" +
-      '<div class="card-box" style="margin-top:14px"><h3>Birthdays This Month</h3>' +
-        (s.birthdays.length ? '<div class="table-wrap"><table>' + s.birthdays.map((l) => "<tr><td>" + esc(l.name) + '</td><td class="muted">' + esc(l.birthday) + "</td><td>" + wa(l.name, l.phone, "Happy birthday " + l.name + "! " + (cur.birthday_message || "")) + "</td></tr>").join("") + "</table></div>" : '<p class="muted">No birthdays this month.</p>') + "</div>";
+      '<div class="card-box"><h3 style="font-size:16px">Visits (Last 14 Days)</h3>' +
+        '<div class="spark">' + (s.daily.map((d) => '<div title="' + esc(d.d) + ": " + d.n + '" style="height:' + ((d.n / max) * 100) + '%"></div>').join("") || '<span class="muted">No visits yet — print your QR poster in Poster &amp; Staff.</span>') + "</div></div>" +
+
+      '<details class="adv-details">' +
+        '<summary>Birthdays &amp; Quiet Guests (' + (s.birthdays.length + s.lapsed.length) + ')</summary>' +
+        '<div class="adv-body">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">' +
+            '<span class="muted" style="font-size:13px">Automatic birthday treats &amp; ' + (cur.winback_days || 30) + '-day win-back alerts run daily.</span>' +
+            '<button type="button" class="btn small" id="runAutoBtn">Run Check Now</button>' +
+          '</div>' +
+          '<h3 style="font-size:14.5px">Birthdays This Month</h3>' +
+          (s.birthdays.length ? '<div class="table-wrap" style="margin-bottom:14px"><table>' + s.birthdays.map((l) => "<tr><td>" + esc(l.name) + '</td><td class="muted">' + esc(l.birthday) + "</td><td>" + wa(l.name, l.phone, "Happy birthday " + l.name + "! " + (cur.birthday_message || "")) + "</td></tr>").join("") + "</table></div>" : '<p class="muted" style="margin:0 0 14px">No birthdays this month.</p>') +
+          '<h3 style="font-size:14.5px">Quiet Guests (' + (cur.winback_days || 30) + '+ Days)</h3>' +
+          (s.lapsed.length ? '<div class="table-wrap"><table>' + s.lapsed.map((l) => "<tr><td>" + esc(l.name) + '</td><td class="muted">' + ago(l.last_visit) + "</td><td>" + wa(l.name, l.phone, "Hi " + l.name + "! " + (cur.winback_message || "We miss you at " + cur.name)) + "</td></tr>").join("") + "</table></div>" : '<p class="muted" style="margin:0">No lapsed members right now.</p>') +
+        '</div>' +
+      '</details>' +
+
+      '<details class="adv-details">' +
+        '<summary>Points Liability &amp; Expiry Summary</summary>' +
+        '<div class="adv-body">' +
+          '<div class="stat-grid">' +
+            '<div class="stat"><b>' + fmtNum(s.activePointsLiability || 0) + ' pts</b><span>Active (KSh ' + fmtNum(s.activeKshLiability || 0) + ')</span></div>' +
+            '<div class="stat"><b>' + fmtNum(s.expiring30dPoints || 0) + ' pts</b><span>Expiring in 30d</span></div>' +
+            '<div class="stat"><b>' + fmtNum(s.breakageExpiredPoints || 0) + ' pts</b><span>Expired (KSh ' + fmtNum(s.breakageKshRetired || 0) + ')</span></div>' +
+            '<div class="stat"><b>' + fmtNum(s.expiryAlertsSent || 0) + '</b><span>Reminders Sent</span></div>' +
+          '</div>' +
+          '<button type="button" class="btn small" id="runExpiryBtn">Run Expiry Check</button>' +
+        '</div>' +
+      '</details>';
 
     const ovTill = $("#ovLinkTillBtn");
     if (ovTill) ovTill.onclick = () => { tab = "till"; render(); };
@@ -583,7 +596,7 @@ export const KADI_DASHBOARD_JS = `(() => {
       rab.disabled = true;
       try {
         const r = await api("/api/programs/" + cur.id + "/automations/run", { method: "POST", body: {} });
-        toast("Sweep done: " + r.birthdayCount + " birthday & " + r.winbackCount + " win-back triggers");
+        toast("Updated: " + r.birthdayCount + " birthday & " + r.winbackCount + " win-back rewards");
       } catch (err) { toast(err.message, true); }
       rab.disabled = false;
     };
@@ -592,7 +605,7 @@ export const KADI_DASHBOARD_JS = `(() => {
       reb.disabled = true;
       try {
         const r = await api("/api/programs/" + cur.id + "/expiry-sweep/run", { method: "POST", body: {} });
-        toast("FIFO check complete: " + r.expiredPointsTotal + " pts retired (KSh " + fmtNum(r.kshLiabilityRetiredTotal) + ") · " + (r.alerts30dSent + r.alerts7dSent) + " notices sent");
+        toast("Expiry check complete (" + r.expiredPointsTotal + " pts retired)");
         overview();
       } catch (err) { toast(err.message, true); reb.disabled = false; }
     };
@@ -630,8 +643,8 @@ export const KADI_DASHBOARD_JS = `(() => {
     const d = draft, creating = !cur;
     const f = (id, label, type = "text", extra = "") => '<label for="' + id + '">' + label + '</label><input id="' + id + '" type="' + type + '" value="' + esc(d[id] ?? "") + '" ' + extra + ">";
     $("#content").innerHTML = '<form id="sf" class="card-box">' +
-      "<h3>" + (creating ? "Create your digital wallet card" : "Card Design, 7 Formats & 0%-Commission Payments") + "</h3>" +
-      "<label>Choose 1 of 7 Kadi Digital Wallet Formats</label>" +
+      "<h3>" + (creating ? "Create Loyalty Card" : "Card Design & Rules") + "</h3>" +
+      "<label>Card Format</label>" +
       '<div class="seg" id="kindSeg">' +
         '<button type="button" data-k="stamp">Stamps</button>' +
         '<button type="button" data-k="points">Points</button>' +
@@ -639,43 +652,48 @@ export const KADI_DASHBOARD_JS = `(() => {
         '<button type="button" data-k="prepaid">Prepaid</button>' +
         '<button type="button" data-k="membership">Membership</button>' +
         '<button type="button" data-k="multivisit">Punch Pass</button>' +
-        '<button type="button" data-k="coupon">Coupon</button>' +
+        '<button type="button" data-k="coupon">Voucher</button>' +
       "</div>" +
-      '<div class="row">' + '<div>' + f("name", "Business / Venue Name", "text", 'maxlength="48" required') + '</div><div><label for="currency">Currency (Strictly Kenyan Shillings)</label><input id="currency" type="text" value="KSh " readonly style="background:var(--linen);font-weight:700"></div></div>' +
-      f("tagline", "Card Subtitle / Tagline", "text", 'maxlength="80"') +
-      '<div class="row3"><div>' + f("c1", "Card Background", "color") + "</div><div>" + f("c2", "Accent Circle & Badges", "color") + "</div><div>" + f("fg", "Text Colour", "color") + "</div></div>" +
-      f("reward", "Reward / Member Perk / Offer Headline", "text", 'maxlength="80" required') +
+      f("name", "Business Name", "text", 'maxlength="48" required') +
+      '<input id="currency" type="hidden" value="KSh ">' +
+      f("tagline", "Short Subtitle", "text", 'maxlength="80" placeholder="e.g. Specialty Coffee & Bakery"') +
+      '<div class="row3"><div>' + f("c1", "Card Colour", "color") + "</div><div>" + f("c2", "Accent Colour", "color") + "</div><div>" + f("fg", "Text Colour", "color") + "</div></div>" +
+      f("reward", "Reward / Member Perk", "text", 'maxlength="80" required') +
 
-      '<div id="o-stamp"><div class="row"><div>' + f("stamp_goal", "Stamps for reward (3–20)", "number", 'min="3" max="20"') + "</div><div>" + f("stamp_min_spend", "Min spend per stamp (0 = none)", "number", 'min="0"') + "</div></div>" +
-        f("welcome_stamps", "Free welcome stamps on join (0–5)", "number", 'min="0" max="5"') + "</div>" +
+      '<div id="o-stamp"><div class="row"><div>' + f("stamp_goal", "Stamps Needed (3–20)", "number", 'min="3" max="20"') + "</div><div>" + f("stamp_min_spend", "Min Spend per Stamp (KSh)", "number", 'min="0"') + "</div></div>" +
+        f("welcome_stamps", "Welcome Stamps on Join (0–5)", "number", 'min="0" max="5"') + "</div>" +
 
-      '<div id="o-points"><div class="row"><div>' + f("spend_per_point", "Spend per 1 point (KSh)", "number", 'min="1"') + "</div><div>" + f("point_goal", "Points needed for reward", "number", 'min="5"') + '</div></div><div class="row"><div>' + f("point_ttl_days", "FIFO Point Expiry TTL (days, default 365)", "number", 'min="30" max="1095"') + "</div><div>" + f("ksh_per_point", "Accounting Value per Point (KSh)", "number", 'min="1" max="10000"') + "</div></div></div>" +
+      '<div id="o-points"><div class="row"><div>' + f("spend_per_point", "Spend per Point (KSh)", "number", 'min="1"') + "</div><div>" + f("point_goal", "Points for Reward", "number", 'min="5"') + "</div></div></div>" +
 
-      '<div id="o-tier"><div class="row"><div>' + f("silver_at", "Silver threshold (1.5× pts)", "number", 'min="1"') + "</div><div>" + f("gold_at", "Gold threshold (2× pts)", "number", 'min="2"') + "</div></div></div>" +
+      '<div id="o-tier"><div class="row"><div>' + f("silver_at", "Silver Tier (1.5× pts)", "number", 'min="1"') + "</div><div>" + f("gold_at", "Gold Tier (2× pts)", "number", 'min="2"') + "</div></div></div>" +
 
-      '<div id="o-prepaid"><div class="row"><div>' + f("prepaid_topup_price", "Top-up price", "number", 'min="1"') + "</div><div>" + f("prepaid_bonus_pct", "Bonus credit % (e.g. 10%)", "number", 'min="0" max="100"') + "</div></div></div>" +
+      '<div id="o-prepaid"><div class="row"><div>' + f("prepaid_topup_price", "Top-Up Amount (KSh)", "number", 'min="1"') + "</div><div>" + f("prepaid_bonus_pct", "Bonus Credit %", "number", 'min="0" max="100"') + "</div></div></div>" +
 
-      '<div id="o-membership"><div class="row"><div>' + f("membership_price", "Membership price", "number", 'min="1"') + "</div><div>" + f("membership_days", "Billing cycle days", "number", 'min="7" max="365"') + "</div></div></div>" +
+      '<div id="o-membership"><div class="row"><div>' + f("membership_price", "Membership Price (KSh)", "number", 'min="1"') + "</div><div>" + f("membership_days", "Cycle Days", "number", 'min="7" max="365"') + "</div></div></div>" +
 
-      '<div id="o-multivisit"><div class="row"><div>' + f("pass_visits", "Visits included in pass", "number", 'min="2" max="100"') + "</div><div>" + f("pass_price", "Pass bundle price", "number", 'min="1"') + "</div></div></div>" +
+      '<div id="o-multivisit"><div class="row"><div>' + f("pass_visits", "Visits Included", "number", 'min="2" max="100"') + "</div><div>" + f("pass_price", "Bundle Price (KSh)", "number", 'min="1"') + "</div></div></div>" +
 
-      '<hr style="border:0;border-top:1px solid var(--line);margin:18px 0">' +
-      "<h3>⚡ Auto-Stamp on Payment &amp; First-Scan Table Rules</h3>" +
-      '<p class="muted" style="margin:4px 0 10px">First Table QR scan registers the guest once with their phone number; every verified payment automatically ticks their stamp or points.</p>' +
-      '<label style="display:flex;gap:8px;align-items:center;font-weight:600;margin-top:8px"><input type="checkbox" id="auto_stamp_enabled" style="width:auto" ' + (d.auto_stamp_enabled ? "checked" : "") + '> Auto-tick +1 stamp / points as soon as bill payment is verified</label>' +
-      '<label style="display:flex;gap:8px;align-items:center;font-weight:600;margin-top:8px"><input type="checkbox" id="require_phone_on_join" style="width:auto" ' + (d.require_phone_on_join ? "checked" : "") + '> Require customer mobile number on first Table QR scan (matches M-Pesa &amp; POS payments)</label>' +
-      f("auto_stamp_cooldown_min", "Split-bill anti-farming cooldown in minutes (0–1440, default 30)", "number", 'min="0" max="1440"') +
+      f("mpesa_till", "M-Pesa Till or Paybill Number", "text", 'maxlength="32" placeholder="e.g. Till 5123456"') +
 
-      '<hr style="border:0;border-top:1px solid var(--line);margin:18px 0">' +
-      "<h3>0%-Commission Kenyan Payment Rails (M-Pesa, Airtel Money &amp; KES Cards)</h3>" +
-      f("mpesa_till", "Safaricom M-Pesa Buy Goods Till or Paybill Number (Direct Settlement)", "text", 'maxlength="32" placeholder="e.g. Till 5123456 or Paybill 400200"') +
-      '<div class="row"><div>' + f("paypal_checkout_url", "Pesapal / Paystack / DPO KES Checkout Link (https://...)", "url", 'placeholder="https://paystack.com/pay/... or https://pesapal.com/..."') + "</div><div>" + f("stripe_checkout_url", "Visa / Mastercard KES Card Link (https://...)", "url", 'placeholder="https://..."') + "</div></div>" +
+      '<label for="staffPin">Master Staff PIN ' + (creating ? "(4–8 digits)" : "(leave blank to keep current)") + "</label>" +
+      '<input id="staffPin" type="text" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" title="Enter 4 to 8 digits (0-9)" placeholder="' + (creating ? "e.g. 1234" : "••••") + '" autocomplete="off" ' + (creating ? "required" : "") + ">" +
 
-      '<hr style="border:0;border-top:1px solid var(--line);margin:18px 0">' +
-      '<label for="staffPin">Staff Scanner PIN ' + (creating ? "(4–8 digits, required)" : "(4–8 digits, or leave blank to keep current PIN)") + "</label>" +
-      '<input id="staffPin" type="text" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" title="Enter 4 to 8 digits (0-9)" placeholder="' + (creating ? "e.g. 1234" : "Leave blank to keep current PIN, or enter new 4–8 digit PIN") + '" autocomplete="off" ' + (creating ? "required" : "") + ">" +
+      '<details class="adv-details" style="margin-bottom:8px">' +
+        '<summary>Advanced Rules &amp; Card Payment Links</summary>' +
+        '<div class="adv-body">' +
+          '<label style="display:flex;gap:8px;align-items:center;font-weight:500;margin-top:0"><input type="checkbox" id="auto_stamp_enabled" style="width:auto" ' + (d.auto_stamp_enabled ? "checked" : "") + '> Auto-add stamps/points when M-Pesa payment settles</label>' +
+          '<label style="display:flex;gap:8px;align-items:center;font-weight:500;margin-top:8px"><input type="checkbox" id="require_phone_on_join" style="width:auto" ' + (d.require_phone_on_join ? "checked" : "") + '> Require customer mobile number on sign-up</label>' +
+          '<div class="row">' +
+            '<div>' + f("auto_stamp_cooldown_min", "Split-Bill Cooldown (mins)", "number", 'min="0" max="1440"') + '</div>' +
+            '<div>' + f("point_ttl_days", "Point Validity (days)", "number", 'min="30" max="1095"') + '</div>' +
+          '</div>' +
+          f("ksh_per_point", "Point Value (KSh)", "number", 'min="1" max="10000"') +
+          '<div class="row"><div>' + f("paypal_checkout_url", "Paystack / Pesapal Checkout Link", "url", 'placeholder="https://..."') + "</div><div>" + f("stripe_checkout_url", "Card Checkout Link", "url", 'placeholder="https://..."') + "</div></div>" +
+        '</div>' +
+      '</details>' +
+
       '<div class="err" id="sErr" role="alert"></div>' +
-      '<button class="btn brand" style="width:100%" id="sBtn">' + (creating ? "Launch Digital Card" : "Save Card & Format Settings") + "</button></form>";
+      '<button class="btn brand" style="width:100%" id="sBtn">' + (creating ? "Publish Card" : "Save Changes") + "</button></form>";
 
     const sync = () => {
       $("#kindSeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.k === d.kind));
@@ -727,93 +745,75 @@ export const KADI_DASHBOARD_JS = `(() => {
 
   async function till() {
     const c = $("#content");
-    c.innerHTML = '<div class="card-box"><p class="muted" style="margin:0">Loading 2-Minute Till Self-Linking Wizard…</p></div>';
+    c.innerHTML = '<div class="card-box"><p class="muted" style="margin:0">Loading Till setup…</p></div>';
     const w = await api("/api/programs/" + cur.id + "/till-wizard");
     let activeProv = w.tillProvider || "daraja_c2b";
     const minSpend = w.kind === "stamp" ? Math.max(1, w.stampMinSpendKes || 450) : Math.max(1, w.spendPerPointKes || 100);
 
     const statusBadge = w.tillVerified
-      ? '<span class="badge-pill" style="background:#ECFDF5;border-color:#1E8E5A;color:#1E8E5A">✅ Verified Live · ' + esc(w.tillLastPingRef || "Active") + "</span>"
-      : '<span class="badge-pill">⏳ Step 3 Pending · Run Test KSh 1 Ping Below</span>';
+      ? '<span class="badge-pill" style="background:#EAF7F0;border-color:#A3CFBB;color:#0F6B41">✓ Connected</span>'
+      : '<span class="badge-pill">Not tested yet</span>';
 
     c.innerHTML =
       '<div class="card-box">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">' +
-          '<h3 style="margin:0">🔗 2-Minute Buy Goods Till &amp; Payment Gateway Self-Linking Wizard</h3>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">' +
+          '<h3 style="margin:0">Connect M-Pesa Till or Payment Gateway</h3>' +
           statusBadge +
         "</div>" +
-        '<p class="muted" style="margin:0 0 14px">Connect your Safaricom Daraja C2B Till/Paybill, Paystack Kenya, or Pesapal account in 2 minutes with zero engineering desk ticket. Every customer paying <b>KSh ' + fmtNum(minSpend) + '+</b> from their registered M-Pesa number auto-ticks their loyalty card immediately.</p>' +
+        '<p class="muted" style="margin:0 0 16px">Customers paying KSh ' + fmtNum(minSpend) + '+ from their registered mobile number receive stamps automatically.</p>' +
 
-        '<div style="padding:14px;border-radius:14px;border:1px solid var(--line);background:var(--linen);margin-bottom:14px">' +
-          '<strong style="font-size:14px;color:var(--brand)">Step 1 of 3 · Choose Payment Rail &amp; Enter Your Shortcode</strong>' +
-          '<div class="seg" id="tillProvSeg" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin:10px 0">' +
-            '<button type="button" data-prov="daraja_c2b">📱 Safaricom Daraja C2B</button>' +
-            '<button type="button" data-prov="paystack_webhook">💳 Paystack Kenya (KES)</button>' +
-            '<button type="button" data-prov="pesapal_ipn">⚡ Pesapal v3 IPN</button>' +
+        '<div style="padding:16px;border-radius:14px;border:1px solid var(--line);background:var(--bg);margin-bottom:12px">' +
+          '<strong style="font-size:13.5px">1. Choose Provider &amp; Shortcode</strong>' +
+          '<div class="seg" id="tillProvSeg" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:10px 0">' +
+            '<button type="button" data-prov="daraja_c2b">M-Pesa Daraja</button>' +
+            '<button type="button" data-prov="paystack_webhook">Paystack Kenya</button>' +
+            '<button type="button" data-prov="pesapal_ipn">Pesapal</button>' +
           "</div>" +
           '<div class="row" style="grid-template-columns:1fr auto;align-items:end">' +
-            '<div><label for="twTill" style="margin-top:4px">Your Safaricom Buy Goods Till or Paybill Shortcode</label>' +
-              '<input id="twTill" maxlength="32" value="' + esc(w.mpesaTill || "") + '" placeholder="e.g. Till 6956726 or Paybill 400200"></div>' +
-            '<button type="button" class="btn primary" id="twSaveBtn">Save Till</button>' +
+            '<div><label for="twTill" style="margin-top:2px">Till or Paybill Number</label>' +
+              '<input id="twTill" maxlength="32" value="' + esc(w.mpesaTill || "") + '" placeholder="e.g. 6956726"></div>' +
+            '<button type="button" class="btn primary" id="twSaveBtn">Save</button>' +
           "</div>" +
         "</div>" +
 
-        '<div style="padding:14px;border-radius:14px;border:1px solid var(--line);background:#FFFFFF;margin-bottom:14px">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
-            '<strong style="font-size:14px;color:var(--brand)">Step 2 of 3 · Copy Your Venue-Isolated HTTPS Webhook URL</strong>' +
-            '<button type="button" class="btn small" id="twRotBtn">🔒 Rotate Security Key</button>' +
+        '<div style="padding:16px;border-radius:14px;border:1px solid var(--line);background:#FFFFFF;margin-bottom:12px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">' +
+            '<strong style="font-size:13.5px">2. Paste This Webhook URL in Your Gateway</strong>' +
+            '<button type="button" class="btn small" id="twRotBtn">Rotate Key</button>' +
           "</div>" +
-          '<p class="muted" style="font-size:12.5px;margin:6px 0 8px">This URL carries a cryptographic token isolated strictly to <b>' + esc(w.programName) + '</b>. Paste it into your gateway dashboard:</p>' +
-          '<div class="linkbox"><input readonly id="twUrl" aria-label="Venue isolated webhook URL" value="' + esc(w.webhookUrlWithKey) + '"><button type="button" class="btn brand" id="twCopyBtn">Copy Webhook URL</button></div>' +
-          '<div id="twGuideBox" style="margin-top:12px;font-size:13px;line-height:1.55;color:var(--ink)"></div>' +
+          '<div class="linkbox"><input readonly id="twUrl" aria-label="Venue webhook URL" value="' + esc(w.webhookUrlWithKey) + '"><button type="button" class="btn brand" id="twCopyBtn">Copy</button></div>' +
+          '<div id="twGuideBox" class="muted" style="margin-top:10px;font-size:13px;line-height:1.55"></div>' +
         "</div>" +
 
-        '<div style="padding:14px;border-radius:14px;border:2px solid var(--rose);background:var(--rose-soft)">' +
-          '<strong style="font-size:14px;color:var(--brand)">Step 3 of 3 · Verify End-to-End with Live KSh 1 Auto-Stamp Ping</strong>' +
-          '<p class="muted" style="font-size:12.5px;margin:6px 0 10px">Simulates an authentic KSh 1 payment callback through your exact webhook parser &amp; phone matcher. Isolated dry-run: zero fake revenue or balance inflation.</p>' +
-          '<div class="row" style="grid-template-columns:1fr auto;align-items:end">' +
-            '<div><label for="twSamplePhone" style="margin-top:0">Optional Registered Member Phone to Test Match</label>' +
-              '<input id="twSamplePhone" type="tel" inputmode="tel" value="' + esc((meInfo && (meInfo.billingPhone || meInfo.phone)) || "") + '" placeholder="e.g. 0722 000 000"></div>' +
-            '<button type="button" class="btn brand" id="twPingBtn">⚡ Send Test KSh 1 Auto-Stamp Ping</button>' +
+        '<div style="padding:16px;border-radius:14px;border:1.5px solid rgba(200,62,118,.35);background:var(--rose-soft)">' +
+          '<strong style="font-size:13.5px">3. Verify Connection</strong>' +
+          '<div class="row" style="grid-template-columns:1fr auto;align-items:end;margin-top:6px">' +
+            '<div><label for="twSamplePhone" style="margin-top:0">Test Member Phone (optional)</label>' +
+              '<input id="twSamplePhone" type="tel" inputmode="tel" value="' + esc((meInfo && (meInfo.billingPhone || meInfo.phone)) || "") + '" placeholder="0722 000 000"></div>' +
+            '<button type="button" class="btn brand" id="twPingBtn">Send Test Ping</button>' +
           "</div>" +
-          '<div id="twPingOut" class="netbar ok" hidden style="margin-top:10px"></div>' +
+          '<div id="twPingOut" class="netbar ok" hidden style="margin-top:10px;margin-bottom:0"></div>' +
         "</div>" +
       "</div>" +
 
-      '<div class="card-box" style="margin-top:14px"><h3>Recent Self-Serve KSh 1 Verification Pings</h3>' +
-        (w.recentPings && w.recentPings.length
-          ? '<div class="table-wrap"><table><tr><th>Ping Ref</th><th>Provider</th><th>Phone</th><th>Amount</th><th>Member Match</th><th>Verified At</th></tr>' +
-            w.recentPings.map((p) =>
-              "<tr><td><code>" + esc(p.ping_ref) + "</code></td><td>" + esc(p.provider) + "</td><td>" + esc(p.phone_e164) +
-              "</td><td>KSh " + fmtNum(p.amount_kes) + "</td><td>" +
-              (p.matched_customer_code ? '<span style="color:#1E8E5A;font-weight:700">✓ ' + esc(p.matched_customer_code) + "</span>" : '<span class="muted">Parser Verified</span>') +
-              '</td><td class="muted">' + esc(new Date(p.created_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })) + "</td></tr>"
-            ).join("") + "</table></div>"
-          : '<p class="muted" style="margin:0">No test pings run yet — click <b>Send Test KSh 1 Auto-Stamp Ping</b> above to verify your webhook.</p>') +
-      "</div>";
+      (w.recentPings && w.recentPings.length
+        ? '<details class="adv-details"><summary>Recent Test Pings (' + w.recentPings.length + ')</summary><div class="adv-body"><div class="table-wrap"><table><tr><th>Reference</th><th>Provider</th><th>Phone</th><th>Match</th></tr>' +
+          w.recentPings.map((p) =>
+            "<tr><td><code>" + esc(p.ping_ref) + "</code></td><td>" + esc(p.provider) + "</td><td>" + esc(p.phone_e164) +
+            "</td><td>" + (p.matched_customer_code ? ('✓ ' + esc(p.matched_customer_code)) : "Verified") + "</td></tr>"
+          ).join("") + "</table></div></div></details>"
+        : "");
 
     function syncProvGuide() {
       $("#tillProvSeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.prov === activeProv));
-      const tillVal = ($("#twTill").value || w.mpesaTill || "your Till/Paybill").trim();
+      const tillVal = ($("#twTill").value || w.mpesaTill || "your shortcode").trim();
       const g = $("#twGuideBox");
       if (activeProv === "paystack_webhook") {
-        g.innerHTML =
-          '<b>Paystack Kenya 60-Second Setup:</b><ol style="margin:6px 0 0;padding-left:18px">' +
-          "<li>Open <b>Paystack Dashboard → Settings → API Keys &amp; Webhooks</b>.</li>" +
-          "<li>Paste the <b>Webhook URL</b> above into <b>Live Webhook URL</b> and click <b>Save Changes</b>.</li>" +
-          "<li>Every <code>charge.success</code> (M-Pesa STK or KES Card) matches the customer phone and auto-ticks their stamp!</li></ol>";
+        g.innerHTML = 'In <b>Paystack → Settings → API Keys &amp; Webhooks</b>, paste the URL above into <b>Live Webhook URL</b> and save.';
       } else if (activeProv === "pesapal_ipn") {
-        g.innerHTML =
-          '<b>Pesapal v3 IPN 60-Second Setup:</b><ol style="margin:6px 0 0;padding-left:18px">' +
-          "<li>Open <b>Pesapal Merchant Dashboard → IPN Settings</b>.</li>" +
-          "<li>Register the <b>Webhook URL</b> above with notification method <code>POST</code>.</li>" +
-          "<li>Every settled KES M-Pesa or PDQ card payment automatically credits the customer card with 0% Kadi markup!</li></ol>";
+        g.innerHTML = 'In <b>Pesapal → IPN Settings</b>, register the URL above as a <code>POST</code> notification endpoint.';
       } else {
-        g.innerHTML =
-          "<b>Safaricom Daraja C2B 2-Minute Setup (Shortcode " + esc(tillVal) + '):</b><ol style="margin:6px 0 0;padding-left:18px">' +
-          "<li>Open <b>developer.safaricom.co.ke</b> (or your M-Pesa C2B v2 <code>RegisterURL</code> portal).</li>" +
-          "<li>Paste the <b>Webhook URL</b> above as your <code>ConfirmationURL</code> (<code>ResponseType: Completed</code>).</li>" +
-          "<li>Every customer paying <b>KSh " + fmtNum(minSpend) + "+</b> to <b>" + esc(tillVal) + "</b> from their registered Safaricom number auto-ticks +1 stamp in under 2 seconds!</li></ol>";
+        g.innerHTML = 'In <b>Safaricom Daraja C2B</b> for <b>' + esc(tillVal) + '</b>, set the URL above as your <code>ConfirmationURL</code>.';
       }
     }
     syncProvGuide();
@@ -996,33 +996,38 @@ export const KADI_DASHBOARD_JS = `(() => {
     const autoHook = location.origin + "/api/webhooks/auto-stamp";
     const joinCode = cur.join_code || "";
     $("#content").innerHTML =
-      '<div class="card-box"><h3>1. Table QR, 6-Char Counter Code &amp; Vector A5 / A4 Poster</h3><p class="muted">Static table/counter QR codes never expire. Guests scan once to join (or enter your 6-char code if their camera is broken), and every M-Pesa payment auto-ticks their stamp.</p>' +
-        (joinCode ? '<div class="netbar ok" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><span>📱 <b>Broken-Camera Counter Code:</b> <code style="font-size:17px;font-weight:900;letter-spacing:.12em">' + esc(joinCode) + '</code> (enter at kadi.7starlabs.com)</span><button type="button" class="btn small" id="copyJoinCodeBtn">Copy Code</button></div>' : "") +
-        '<div class="row" style="margin-bottom:10px"><div><label for="tblQrIn" style="margin-top:0">Optional Table Label (e.g. T1, T4, VIP-2)</label><input id="tblQrIn" maxlength="24" placeholder="Leave blank for general counter QR"></div>' +
-        '<div style="display:flex;align-items:flex-end"><a class="btn brand" id="posterLink" style="width:100%" target="_blank" href="/poster/' + esc(cur.slug) + '">📄 Vector A5 / A4 PDF &amp; WhatsApp Poster</a></div></div>' +
-        '<div class="linkbox"><input readonly aria-label="Customer join URL" value="' + esc(baseJoin) + '" id="jl"><button type="button" class="btn" data-copy="jl">Copy</button></div>' +
-        '<div style="display:flex;gap:16px;align-items:center;margin-top:14px;flex-wrap:wrap"><div class="qrbox" id="joinQrBox" style="width:130px;height:130px">' + qrSvgWithMonogram(baseJoin, cur.logo_monogram || cur.name, cur.c1, cur.fg) + "</div>" +
-          '<div class="muted" style="max-width:340px;font-size:13px"><b>Venue Slug:</b> <code>' + esc(cur.slug) + '</code>' + (joinCode ? ' · <b>6-Char Code:</b> <code>' + esc(joinCode) + '</code>' : '') + '<br>Error Correction Level H (30% scratch/spill recovery) with circular brand monogram badge.</div></div></div>' +
-      '<div class="card-box" style="margin-top:14px"><h3>2. Tap-to-Review NFC / QR Stand URL</h3><p class="muted">Write this URL onto your NFC review cards or table tents to capture 5★ Google/TripAdvisor reviews and private service recovery.</p>' +
-        '<div class="linkbox"><input readonly aria-label="Tap to review URL" value="' + esc(rev) + '" id="rl"><button type="button" class="btn" data-copy="rl">Copy</button></div></div>' +
-      '<div class="card-box" style="margin-top:14px"><h3>3. Installable Staff Rewards PWA &amp; Named Per-Cashier PINs</h3><p class="muted">Normal phone cameras cannot scan or open Kadi reward tokens. Give each waiter, barista, or cashier their own unique 4–8 digit PIN below so every stamp, prepaid deduction, and reward scan is attributed by name.</p>' +
-        '<div class="linkbox"><input readonly aria-label="Staff Rewards PWA URL" value="' + esc(staff) + '" id="sl"><button type="button" class="btn" data-copy="sl">Copy</button></div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;margin-bottom:14px"><a class="btn primary" target="_blank" href="/staff/' + esc(cur.slug) + '">📲 Open &amp; Install Staff Rewards PWA</a><a class="btn" target="_blank" href="/staff">Universal Staff App (/staff)</a></div>' +
-        '<hr style="border:0;border-top:1px solid var(--line);margin:14px 0">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin:0;font-size:16px">Named Cashier / Waiter PINs &amp; Shift Accountability</h3><span class="badge-pill" id="staffCapPill">Loading capacity…</span></div>' +
-        '<form id="addStaffF" style="margin-bottom:14px">' +
+      '<div class="card-box"><h3>Counter QR Poster &amp; Venue Code</h3>' +
+        (joinCode ? '<div class="netbar ok" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><span>Counter Code: <code style="font-size:17px;font-weight:900;letter-spacing:.12em">' + esc(joinCode) + '</code></span><button type="button" class="btn small" id="copyJoinCodeBtn">Copy Code</button></div>' : "") +
+        '<div class="row" style="margin-bottom:10px"><div><label for="tblQrIn" style="margin-top:0">Table Number (optional)</label><input id="tblQrIn" maxlength="24" placeholder="e.g. T4"></div>' +
+        '<div style="display:flex;align-items:flex-end"><a class="btn brand" id="posterLink" style="width:100%" target="_blank" href="/poster/' + esc(cur.slug) + '">Download A5 / A4 Poster</a></div></div>' +
+        '<div class="linkbox"><input readonly aria-label="Customer join URL" value="' + esc(baseJoin) + '" id="jl"><button type="button" class="btn" data-copy="jl">Copy Link</button></div>' +
+        '<div style="display:flex;gap:16px;align-items:center;margin-top:14px;flex-wrap:wrap"><div class="qrbox" id="joinQrBox" style="width:118px;height:118px">' + qrSvgWithMonogram(baseJoin, cur.logo_monogram || cur.name, cur.c1, cur.fg) + "</div>" +
+          '<div class="muted" style="max-width:320px;font-size:13px">Venue ID: <code>' + esc(cur.slug) + '</code><br>Place on tables or at the till — customers scan once to join.</div></div></div>' +
+
+      '<div class="card-box" style="margin-top:14px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin:0">Staff App &amp; Cashier PINs</h3><span class="badge-pill" id="staffCapPill">Loading…</span></div>' +
+        '<div class="linkbox" style="margin-bottom:10px"><input readonly aria-label="Staff App URL" value="' + esc(staff) + '" id="sl"><button type="button" class="btn" data-copy="sl">Copy</button><a class="btn primary" target="_blank" href="/staff/' + esc(cur.slug) + '">Open Staff App</a></div>' +
+        '<form id="addStaffF" style="margin:12px 0">' +
           '<div class="row3">' +
-            '<div><label for="stfName" style="margin-top:4px">Staff Name</label><input id="stfName" maxlength="48" placeholder="e.g. Brian Ochieng" required></div>' +
-            '<div><label for="stfRole" style="margin-top:4px">Role</label><select id="stfRole"><option value="cashier">Cashier</option><option value="waiter">Waiter / Server</option><option value="barista">Barista / Bartender</option><option value="supervisor">Supervisor</option><option value="manager">Manager</option></select></div>' +
-            '<div><label for="stfPin" style="margin-top:4px">Unique 4–8 Digit PIN</label><input id="stfPin" type="text" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" placeholder="e.g. 4820" autocomplete="off" required></div>' +
+            '<div><label for="stfName" style="margin-top:2px">Staff Name</label><input id="stfName" maxlength="48" placeholder="e.g. Brian Ochieng" required></div>' +
+            '<div><label for="stfRole" style="margin-top:2px">Role</label><select id="stfRole"><option value="cashier">Cashier</option><option value="waiter">Waiter</option><option value="barista">Barista</option><option value="supervisor">Supervisor</option><option value="manager">Manager</option></select></div>' +
+            '<div><label for="stfPin" style="margin-top:2px">4–8 Digit PIN</label><input id="stfPin" type="text" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" placeholder="e.g. 4820" autocomplete="off" required></div>' +
           '</div>' +
           '<div class="err" id="stfErr" role="alert"></div>' +
-          '<button class="btn brand small" id="stfAddBtn" style="margin-top:4px">+ Assign Individual Staff PIN</button>' +
+          '<button class="btn brand small" id="stfAddBtn">+ Add Staff PIN</button>' +
         '</form>' +
-        '<div id="staffAuditBox" class="muted">Loading staff shift accountability…</div></div>' +
-      '<div class="card-box" style="margin-top:14px"><h3>4. Automatic Payment Webhook (M-Pesa Daraja C2B / Paystack / Pesapal)</h3><p class="muted">Use our 2-minute self-linking wizard (with a live KSh 1 test ping) to connect your Buy Goods Till without needing an engineer, or use the signed POS webhook below.</p>' +
-        '<button type="button" class="btn brand small" id="goTillWizBtn" style="margin-bottom:10px">🔗 Open 2-Minute Till Self-Linking Wizard →</button>' +
-        '<div class="linkbox"><input readonly aria-label="Auto-stamp webhook URL" value="' + esc(autoHook) + '" id="whl"><button type="button" class="btn" data-copy="whl">Copy</button></div></div>';
+        '<div id="staffAuditBox" class="muted">Loading staff…</div></div>' +
+
+      '<details class="adv-details">' +
+        '<summary>Review Stand Link &amp; POS Webhook</summary>' +
+        '<div class="adv-body">' +
+          '<label style="margin-top:0">Review Stand URL</label>' +
+          '<div class="linkbox" style="margin-bottom:12px"><input readonly aria-label="Tap to review URL" value="' + esc(rev) + '" id="rl"><button type="button" class="btn" data-copy="rl">Copy</button></div>' +
+          '<label>Payment Integration</label>' +
+          '<button type="button" class="btn small primary" id="goTillWizBtn" style="margin-bottom:8px">Open Till Connection Setup →</button>' +
+          '<div class="linkbox"><input readonly aria-label="Auto-stamp webhook URL" value="' + esc(autoHook) + '" id="whl"><button type="button" class="btn" data-copy="whl">Copy</button></div>' +
+        '</div>' +
+      '</details>';
     const gwBtn = $("#goTillWizBtn");
     if (gwBtn) gwBtn.onclick = () => { tab = "till"; render(); };
     const tblIn = $("#tblQrIn");
@@ -1169,63 +1174,65 @@ export const KADI_DASHBOARD_JS = `(() => {
     }
 
     const PLAN_META = {
-      duka: { label: "Duka Starter", monthly: 1500, annual: 15000, desc: "3 Named Staff PINs · 50 Utility Alerts/mo · Stamps & Points" },
-      biashara: { label: "Biashara Growth", monthly: 4500, annual: 45000, desc: "10 Named Staff PINs · 250 Utility Alerts/mo · All 7 Formats + M-Pesa Auto-Stamp" },
-      enterprise: { label: "Enterprise & Multi-Branch", monthly: 9500, annual: 95000, desc: "Unlimited Staff PINs · 600 Utility Alerts/mo · Webhooks + Multi-Branch" },
+      duka: { label: "Duka", monthly: 1500, annual: 15000, desc: "3 Staff PINs · Stamps & Points" },
+      biashara: { label: "Biashara", monthly: 4500, annual: 45000, desc: "10 Staff PINs · All 7 Formats + Auto-Stamp" },
+      enterprise: { label: "Enterprise", monthly: 9500, annual: 95000, desc: "Unlimited Staff · Multi-Branch & Webhooks" },
     };
 
     $("#content").innerHTML =
       '<div class="card-box">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
-          '<h3 style="margin:0">Automated Kenyan Shilling (KSh) Plan &amp; M-Pesa Billing</h3>' +
-          '<span class="badge-pill">Current: ' + esc(tierNow.toUpperCase()) + (meInfo && meInfo.ratibaActive ? " · Ratiba Auto-Renew" : "") + "</span>" +
+          '<h3 style="margin:0">Plan &amp; Billing</h3>' +
+          '<span class="badge-pill">' + esc(tierNow === "trial_paylock" ? "Free Trial" : tierNow.toUpperCase()) + (meInfo && meInfo.ratibaActive ? " · Auto-Renew" : "") + "</span>" +
         "</div>" +
         '<div class="stat-grid">' +
-          '<div class="stat"><b>' + esc(tierNow === "trial_paylock" ? "14d Trial" : tierNow.toUpperCase()) + '</b><span>Valid until ' + esc(expDateStr) + '</span></div>' +
-          '<div class="stat"><b>' + ((meInfo && meInfo.msgQuotaUsed) || 0) + " / " + ((meInfo && meInfo.msgQuotaLimit) || 50) + '</b><span>Monthly Utility Alerts</span></div>' +
-          '<div class="stat"><b>' + ((meInfo && meInfo.maxNamedStaff > 900) ? "Unlimited" : ((meInfo && meInfo.maxNamedStaff) || 3)) + '</b><span>Named Staff PIN Limit</span></div>' +
+          '<div class="stat"><b>' + esc(tierNow === "trial_paylock" ? "14d Trial" : tierNow.toUpperCase()) + '</b><span>Until ' + esc(expDateStr) + '</span></div>' +
+          '<div class="stat"><b>' + ((meInfo && meInfo.msgQuotaUsed) || 0) + " / " + ((meInfo && meInfo.msgQuotaLimit) || 50) + '</b><span>Monthly Reminders</span></div>' +
+          '<div class="stat"><b>' + ((meInfo && meInfo.maxNamedStaff > 900) ? "Unlimited" : ((meInfo && meInfo.maxNamedStaff) || 3)) + '</b><span>Staff PINs</span></div>' +
         "</div>" +
 
-        '<form id="saasBillF" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">' +
+        '<form id="saasBillF" style="margin-top:12px;padding-top:14px;border-top:1px solid var(--line)">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
-            '<strong style="font-size:14px;color:var(--brand)">1. Choose KSh Plan &amp; Billing Cycle</strong>' +
+            '<strong style="font-size:14px">Choose Plan</strong>' +
             '<div class="bill-toggle" id="acctCycleToggle" style="margin:0">' +
-              '<button type="button" data-cyc="monthly" class="' + (selectedCycle === "monthly" ? "on" : "") + '">Monthly (KSh)</button>' +
-              '<button type="button" data-cyc="annual" class="' + (selectedCycle === "annual" ? "on" : "") + '">Annual (Save 17% · 2 Mo Free)</button>' +
+              '<button type="button" data-cyc="monthly" class="' + (selectedCycle === "monthly" ? "on" : "") + '">Monthly</button>' +
+              '<button type="button" data-cyc="annual" class="' + (selectedCycle === "annual" ? "on" : "") + '">Annual (2 Mo Free)</button>' +
             "</div>" +
           "</div>" +
-          '<div class="stat-grid" id="acctPlanCards" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))"></div>' +
+          '<div class="stat-grid" id="acctPlanCards" style="grid-template-columns:repeat(auto-fit,minmax(175px,1fr))"></div>' +
 
           '<div class="row" style="margin-top:10px">' +
-            '<div><label for="billRail" style="margin-top:0">2. Kenyan Shilling Payment Rail</label>' +
+            '<div><label for="billRail" style="margin-top:0">Payment Method</label>' +
               '<select id="billRail">' +
-                '<option value="mpesa_stk">📱 Safaricom M-Pesa Instant STK Push (Auto-Upgrades)</option>' +
-                '<option value="mpesa_ratiba">🔁 Safaricom M-Pesa Ratiba Standing Order (Auto-Renew)</option>' +
-                '<option value="mpesa_paybill">⚡ M-Pesa Paybill / Buy Goods C2B (Account Ref)</option>' +
-                '<option value="pesapal_card">💳 Pesapal / Paystack Visa &amp; Mastercard (KES)</option>' +
+                '<option value="mpesa_stk">M-Pesa STK Push</option>' +
+                '<option value="mpesa_ratiba">M-Pesa Ratiba Auto-Renew</option>' +
+                '<option value="mpesa_paybill">M-Pesa Till / Paybill</option>' +
+                '<option value="pesapal_card">Visa &amp; Mastercard (KSh)</option>' +
               "</select></div>" +
-            '<div><label for="billPhone" style="margin-top:0">3. Safaricom M-Pesa Mobile Number</label>' +
-              '<input id="billPhone" type="tel" inputmode="tel" placeholder="e.g. 0722 000 000" value="' + esc((meInfo && (meInfo.billingPhone || meInfo.phone)) || "") + '"></div>' +
+            '<div><label for="billPhone" style="margin-top:0">M-Pesa Number</label>' +
+              '<input id="billPhone" type="tel" inputmode="tel" placeholder="0722 000 000" value="' + esc((meInfo && (meInfo.billingPhone || meInfo.phone)) || "") + '"></div>' +
           "</div>" +
           '<div class="err" id="billErr" role="alert"></div>' +
-          '<button class="btn brand" id="billSubmitBtn" style="width:100%;margin-top:8px">⚡ Pay &amp; Auto-Activate Selected Plan</button>' +
+          '<button class="btn brand" id="billSubmitBtn" style="width:100%;margin-top:6px">Pay &amp; Activate Plan</button>' +
         "</form>" +
         '<div id="billLiveNotice" class="netbar ok" hidden style="margin-top:12px"></div>' +
       "</div>" +
 
-      '<div class="card-box" style="margin-top:14px"><h3>Subscription Invoices &amp; M-Pesa Receipts</h3><div id="billInvBox" class="muted">Loading billing history…</div></div>' +
+      '<div class="card-box" style="margin-top:14px"><h3 style="font-size:16px">Billing History</h3><div id="billInvBox" class="muted">Loading…</div></div>' +
 
-      '<div class="card-box" style="margin-top:14px"><h3>Live Messaging &amp; Native Mobile Wallet Infrastructure</h3><div id="infraReadyBox" class="muted">Checking live bridges…</div></div>' +
-
-      '<div class="card-box" style="margin-top:14px"><h3>Change Password</h3><form id="pwF">' +
-        '<label for="pw1">Current password</label><input id="pw1" type="password" autocomplete="current-password" required>' +
-        '<label for="pw2">New password (8+ characters)</label><input id="pw2" type="password" minlength="8" autocomplete="new-password" required>' +
-        '<div class="err" id="pwErr" role="alert"></div><button class="btn primary">Update Password</button></form></div>' +
-      '<div class="card-box" style="margin-top:14px"><h3>Rotate Emergency Recovery Key</h3>' +
-        '<p class="muted">Generating a new recovery key invalidates your previous key immediately.</p>' +
-        '<form id="rkF"><label for="rk1">Confirm your password</label><input id="rk1" type="password" autocomplete="current-password" required>' +
-        '<div class="err" id="rkErr" role="alert"></div><button class="btn">Generate New Recovery Key</button></form>' +
-        '<div id="rkOut" style="margin-top:12px"></div></div>';
+      '<details class="adv-details">' +
+        '<summary>Password &amp; Emergency Recovery Key</summary>' +
+        '<div class="adv-body">' +
+          '<h3 style="font-size:15px">Change Password</h3><form id="pwF" style="margin-bottom:16px">' +
+            '<div class="row"><div><label for="pw1" style="margin-top:0">Current password</label><input id="pw1" type="password" autocomplete="current-password" required></div>' +
+            '<div><label for="pw2" style="margin-top:0">New password</label><input id="pw2" type="password" minlength="8" autocomplete="new-password" placeholder="8+ characters" required></div></div>' +
+            '<div class="err" id="pwErr" role="alert"></div><button class="btn primary small">Update Password</button></form>' +
+          '<h3 style="font-size:15px">Rotate Recovery Key</h3>' +
+            '<form id="rkF"><div class="row" style="grid-template-columns:1fr auto;align-items:end"><div><label for="rk1" style="margin-top:0">Confirm password</label><input id="rk1" type="password" autocomplete="current-password" required></div>' +
+            '<button class="btn small">New Recovery Key</button></div><div class="err" id="rkErr" role="alert"></div></form>' +
+            '<div id="rkOut" style="margin-top:10px"></div>' +
+        '</div>' +
+      '</details>';
     $("#pwF").onsubmit = async (e) => {
       e.preventDefault();
       try { await api("/api/account/password", { method: "POST", body: { current: $("#pw1").value, newPassword: $("#pw2").value } }); toast("Password updated"); $("#pwF").reset(); $("#pwErr").textContent = ""; }
@@ -1256,7 +1263,7 @@ export const KADI_DASHBOARD_JS = `(() => {
       const btn = $("#billSubmitBtn");
       if (btn) {
         const amt = selectedCycle === "annual" ? PLAN_META[selectedPlan].annual : PLAN_META[selectedPlan].monthly;
-        btn.textContent = "⚡ Pay KSh " + fmtNum(amt) + " & Auto-Activate " + PLAN_META[selectedPlan].label;
+        btn.textContent = "Pay KSh " + fmtNum(amt) + " · Activate " + PLAN_META[selectedPlan].label;
       }
     }
 
@@ -1343,21 +1350,6 @@ export const KADI_DASHBOARD_JS = `(() => {
     };
 
     loadInvoices();
-    api("/api/platform/readiness").then((rd) => {
-      const box = $("#infraReadyBox");
-      if (!box || !rd) return;
-      const badge = (live, okTxt, pendTxt) => live
-        ? '<span style="color:#1E8E5A;font-weight:800">● ' + esc(okTxt) + "</span>"
-        : '<span style="color:#7A5200;font-weight:700">◐ ' + esc(pendTxt) + "</span>";
-      box.innerHTML =
-        '<div class="table-wrap"><table><tr><th>Capability</th><th>Live Production Status</th></tr>' +
-        "<tr><td><b>Safaricom Daraja STK Push &amp; Ratiba</b></td><td>" + badge(rd.darajaStkAndRatiba && rd.darajaStkAndRatiba.live, "Live (Auto-Upgrades Plan Tier & Quota)", "C2B Fallback") + "</td></tr>" +
-        "<tr><td><b>Meta WhatsApp Cloud Utility Alerts</b></td><td>" + badge(rd.metaWhatsappUtility && rd.metaWhatsappUtility.live, "Live (" + (rd.metaWhatsappUtility.templateName || "Utility") + " · ~KSh 0.52/msg)", "Sandbox Queue") + "</td></tr>" +
-        "<tr><td><b>Google Wallet RS256 Pass Signer</b></td><td>" + badge(rd.googleWalletPassSigning && rd.googleWalletPassSigning.live, "Live (1-Tap Android Save to Google Wallet)", "PWA Install Mode") + "</td></tr>" +
-        "<tr><td><b>Africa&#39;s Talking SMS Failover</b></td><td>" + badge(rd.africasTalkingSmsFailover && rd.africasTalkingSmsFailover.live, "Live Automatic SMS Failover", "Code Ready (Attach AT_SMS_API_KEY)") + "</td></tr>" +
-        "<tr><td><b>iOS Apple Wallet Signed .pkpass &amp; Push</b></td><td>" + badge(rd.appleWalletNativePkpass && rd.appleWalletNativePkpass.live, "Live Signed .pkpass + Lock-Screen Push", "PassKit v1 Ready (Attach Apple Pass Type ID Cert)") + "</td></tr>" +
-        "</table></div>";
-    }).catch(() => {});
   }
 
   init();
@@ -1684,7 +1676,7 @@ export const KADI_CARDPAGE_JS = `(() => {
       const digEl = $("#liveTotpDigits");
       if (qrEl && digEl) {
         qrEl.innerHTML = qrSvg(qrVal, 4, "M");
-        digEl.textContent = "2-MIN: " + fmt;
+        digEl.textContent = fmt;
       } else {
         last = "";
         $("#pass").innerHTML = renderPass(curProg, activeCustomer);
@@ -1724,15 +1716,15 @@ export const KADI_CARDPAGE_JS = `(() => {
       ((customer.pass_remaining || 0) > 0)
     );
     if (hasRedeemable && (customer.totp_display_code || customer.totp_seed_hex)) {
-      $("#hint").textContent = "🔒 Live 2-Minute Rotating Pass active — rotates every 120s (even offline) & blocks screenshots after 1 scan.";
+      $("#hint").textContent = "Show this live pass code to staff to claim your reward.";
     } else if (["stamp", "points", "tier"].includes(program.kind) && Boolean(program.auto_stamp_enabled ?? true)) {
-      $("#hint").textContent = "Pay below or via M-Pesa / Till using your registered number — your stamp ticks automatically (no camera scan needed)!";
+      $("#hint").textContent = "Stamps automatically when you pay with your registered number.";
     } else {
-      $("#hint").textContent = "Your 2-Minute Rotating Redemption QR unlocks automatically as soon as a reward or prepaid balance is ready.";
+      $("#hint").textContent = "Your redemption QR appears automatically once a reward is ready.";
     }
     $("#btnReview").href = "/review/" + encodeURIComponent(program.slug) + "?code=" + encodeURIComponent(customer.code);
     const mb = $("#btnMuteAlerts");
-    if (mb) mb.textContent = customer.marketing_opt_out ? "🔔 Resume Expiry Alerts" : "🔕 Mute Expiry Alerts";
+    if (mb) mb.textContent = customer.marketing_opt_out ? "Resume Expiry Alerts" : "Mute Expiry Alerts";
     const banner = offlineAt
       ? '<div class="offline-note">Offline: showing saved card from ' + esc(new Date(offlineAt).toLocaleTimeString()) + ". 2-minute rotating pass continues working offline!</div>"
       : "";
@@ -2294,7 +2286,7 @@ export const KADI_STAFF_JS = `(() => {
     await v.play();
     const det = new BarcodeDetector({ formats: ["qr_code"] });
     scanning = true;
-    $("#scanOnceBtn").textContent = "⏹ Stop 1-Scan Reader";
+    $("#scanOnceBtn").textContent = "Stop Scanner";
     const tick = async () => {
       if (!scanning) return;
       try {
@@ -2323,7 +2315,7 @@ export const KADI_STAFF_JS = `(() => {
     const v = $("#cam");
     if (v) v.hidden = true;
     const sb = $("#scanOnceBtn");
-    if (sb) sb.textContent = "🎯 In-App 1-Scan Reader";
+    if (sb) sb.textContent = "Scan QR Code";
   }
 
   $("#scanOnceBtn").onclick = () => (scanning ? stopCam() : startOneScanReader());

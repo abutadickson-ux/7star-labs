@@ -514,17 +514,17 @@ export const KADI_START_HTML = `<!DOCTYPE html>
 <html lang="en-KE">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>5-Minute Loyalty Card &amp; Counter Poster Builder · Kadi Kenya (KSh)</title>
-<meta name="description" content="Launch your digital loyalty card and download a print-ready vector A5/A4 counter QR poster in under 5 minutes. 14-day free trial, strictly Kenyan Shillings (KSh).">
-<link rel="stylesheet" href="/style.css?v=31">
+<title>Create Your Loyalty Card · Kadi</title>
+<meta name="description" content="Create your digital loyalty card and download a print-ready A5 or A4 counter QR poster in minutes. 14-day free trial.">
+<link rel="stylesheet" href="/style.css?v=32">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head>
 <body>
 <header class="nav-header">
-  <div class="wrap nav" style="padding:13px 0">
-    <a class="logo" href="/">Kadi<span>.</span> <span class="badge-pill">5-Min Self-Serve Launch</span></a>
+  <div class="wrap nav">
+    <a class="logo" href="/">Kadi<span>.</span></a>
     <div style="display:flex;gap:8px;align-items:center">
-      <span class="badge-pill" id="wizTimer">⏱ 00:00 / 05:00 target</span>
+      <span class="badge-pill" id="wizTimer">Step 1 of 4</span>
       <a class="btn small" href="/dashboard">Merchant Studio</a>
     </div>
   </div>
@@ -532,183 +532,183 @@ export const KADI_START_HTML = `<!DOCTYPE html>
 
 <main class="wrap" style="padding-bottom:54px">
   <div class="wiz-steps" id="wizStepBar" aria-label="Onboarding steps">
-    <div class="wiz-step-pill on" data-ws="1">1. Instant Account</div>
-    <div class="wiz-step-pill" data-ws="2">2. KSh Preset</div>
-    <div class="wiz-step-pill" data-ws="3">3. Brand Studio</div>
-    <div class="wiz-step-pill" data-ws="4">4. Vector Poster</div>
+    <div class="wiz-step-pill on" data-ws="1">1. Account</div>
+    <div class="wiz-step-pill" data-ws="2">2. Business Type</div>
+    <div class="wiz-step-pill" data-ws="3">3. Brand &amp; Reward</div>
+    <div class="wiz-step-pill" data-ws="4">4. Print Poster</div>
   </div>
 
   <div class="dash">
     <div>
-      <!-- STEP 1: INSTANT ACCOUNT (OTP OR EMAIL) -->
+      <!-- STEP 1: INSTANT ACCOUNT -->
       <section class="card-box" id="wStep1">
-        <span class="badge-pill" style="margin-bottom:8px">Step 1 of 4 · 14-Day Free Trial (KSh 0 · 50 Utility Alerts Included)</span>
-        <h2>Create your venue workspace in 45 seconds</h2>
-        <p class="muted">Verify your Safaricom or Airtel mobile number with a 4-digit OTP — zero credit card required.</p>
+        <span class="badge-pill" style="margin-bottom:8px">14-Day Free Trial</span>
+        <h2>Set up your business</h2>
+        <p class="muted" style="margin-top:0">No card required — takes under a minute.</p>
 
         <div id="wAuthedBanner" class="netbar ok" hidden style="margin-bottom:12px"></div>
 
-        <label for="wBizName">Business / Venue Name</label>
+        <label for="wBizName">Business Name</label>
         <input id="wBizName" maxlength="48" placeholder="e.g. Westlands Roast &amp; Bakery" required>
 
-        <label for="wPin">4–8 Digit Counter Staff PIN (unlocks your Staff Rewards PWA)</label>
+        <label for="wPin">Staff PIN <span class="muted" style="font-weight:400">(4–8 digits for your counter staff)</span></label>
         <input id="wPin" type="text" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" placeholder="e.g. 2580" value="2580" required>
 
         <div id="wOtpWrap">
-          <label for="wPhone">Owner Safaricom / Airtel Mobile Number</label>
+          <label for="wPhone">Your Mobile Number</label>
           <div class="row" style="grid-template-columns:1fr auto">
-            <input id="wPhone" type="tel" inputmode="tel" placeholder="e.g. 0722 000 000" autocomplete="tel">
-            <button type="button" class="btn primary" id="wSendOtpBtn" style="white-space:nowrap">Send 4-Digit OTP</button>
+            <input id="wPhone" type="tel" inputmode="tel" placeholder="0722 000 000" autocomplete="tel">
+            <button type="button" class="btn primary" id="wSendOtpBtn" style="white-space:nowrap">Send Code</button>
           </div>
 
           <div id="wOtpVerifyBox" hidden style="margin-top:10px">
             <div id="wOtpNotice" class="netbar ok" style="margin-bottom:8px"></div>
-            <label for="wOtp">Enter 4-Digit Verification Code</label>
+            <label for="wOtp">4-Digit Verification Code</label>
             <input id="wOtp" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="1234" style="font:900 20px ui-monospace,Consolas,monospace;letter-spacing:.25em;text-align:center">
-            <button type="button" class="btn brand" id="wVerifyOtpBtn" style="width:100%;margin-top:10px">Verify &amp; Choose Industry Preset →</button>
+            <button type="button" class="btn brand" id="wVerifyOtpBtn" style="width:100%;margin-top:10px">Continue →</button>
           </div>
-          <p style="margin:12px 0 0;font-size:13px"><a href="#" id="wUseEmailLink">Prefer Email + Password instead?</a></p>
+          <p style="margin:12px 0 0;font-size:13px"><a href="#" id="wUseEmailLink">Sign up with email &amp; password instead</a></p>
         </div>
 
         <div id="wEmailWrap" hidden>
           <label for="wEmail">Business Email</label>
-          <input id="wEmail" type="email" placeholder="owner@yourbusiness.co.ke">
-          <label for="wPass">Password (8+ characters)</label>
+          <input id="wEmail" type="email" placeholder="you@business.co.ke">
+          <label for="wPass">Password</label>
           <input id="wPass" type="password" minlength="8" placeholder="8+ characters">
-          <button type="button" class="btn brand" id="wEmailSignupBtn" style="width:100%;margin-top:10px">Create Account &amp; Continue →</button>
-          <p style="margin:10px 0 0;font-size:13px"><a href="#" id="wUseOtpLink">← Back to 4-Digit Phone OTP</a></p>
+          <button type="button" class="btn brand" id="wEmailSignupBtn" style="width:100%;margin-top:10px">Create Account →</button>
+          <p style="margin:10px 0 0;font-size:13px"><a href="#" id="wUseOtpLink">← Use mobile verification code instead</a></p>
         </div>
 
-        <button type="button" class="btn brand" id="wContinueAuthedBtn" hidden style="width:100%;margin-top:12px">Continue to Step 2: Industry Preset →</button>
+        <button type="button" class="btn brand" id="wContinueAuthedBtn" hidden style="width:100%;margin-top:12px">Continue →</button>
         <div class="err" id="wErr1" role="alert"></div>
       </section>
 
-      <!-- STEP 2: 1-TAP INDUSTRY TEMPLATE -->
+      <!-- STEP 2: INDUSTRY PRESET -->
       <section class="card-box" id="wStep2" hidden>
-        <span class="badge-pill" style="margin-bottom:8px">Step 2 of 4 · Margin-Safe Kenyan Shilling Rules</span>
-        <h2>Pick your business preset</h2>
-        <p class="muted">Pre-configured with healthy Kenyan Shilling (` + "`KSh`" + `) spend rules. You can tweak every number on the next screen.</p>
+        <span class="badge-pill" style="margin-bottom:8px">Step 2 of 4</span>
+        <h2>Choose a starting template</h2>
+        <p class="muted" style="margin-top:0">Pre-filled with proven KSh reward rules. You can adjust everything next.</p>
 
         <div class="industry-grid" id="wIndustryGrid">
           <button type="button" class="industry-btn on" data-ind="cafe">
             <span>☕</span><b>Café / Eatery</b>
-            <small>1 Stamp per KSh 450 · 6 Stamps = Free Barista Drink</small>
+            <small>1 stamp per KSh 450 · 6 stamps = Free Drink</small>
           </button>
           <button type="button" class="industry-btn" data-ind="salon">
             <span>💇</span><b>Salon / Barber</b>
-            <small>1 Stamp per KSh 1,000 · 5 Visits = Free Wash &amp; Style</small>
+            <small>1 stamp per KSh 1,000 · 5 visits = Free Style</small>
           </button>
           <button type="button" class="industry-btn" data-ind="lounge">
-            <span>🥂</span><b>Lounge / Bar &amp; Grill</b>
-            <small>1 Pt per KSh 100 · 150 Pts = KSh 1,500 Platter</small>
+            <span>🥂</span><b>Lounge / Grill</b>
+            <small>1 pt per KSh 100 · 150 pts = KSh 1,500 Platter</small>
           </button>
           <button type="button" class="industry-btn" data-ind="carwash">
-            <span>🚗</span><b>Car Wash &amp; Valet</b>
-            <small>1 Stamp per KSh 500 · 6 Washes = Free Full Valet</small>
+            <span>🚗</span><b>Car Wash</b>
+            <small>1 stamp per KSh 500 · 6 washes = Free Valet</small>
           </button>
           <button type="button" class="industry-btn" data-ind="retail">
             <span>🛍️</span><b>Retail / Pharmacy</b>
-            <small>1 Pt per KSh 200 · 100 Pts = KSh 1,000 Voucher</small>
+            <small>1 pt per KSh 200 · 100 pts = KSh 1,000 Voucher</small>
           </button>
         </div>
 
         <div style="display:flex;gap:8px;margin-top:14px">
           <button type="button" class="btn" id="wBack1">← Back</button>
-          <button type="button" class="btn brand" style="flex:1" id="wToStep3">Customize Brand &amp; Colours →</button>
+          <button type="button" class="btn brand" style="flex:1" id="wToStep3">Customize Card →</button>
         </div>
       </section>
 
-      <!-- STEP 3: LIVE BRAND STUDIO -->
+      <!-- STEP 3: BRAND & REWARD -->
       <section class="card-box" id="wStep3" hidden>
-        <span class="badge-pill" style="margin-bottom:8px">Step 3 of 4 · Live Brand Studio &amp; WCAG Contrast Check</span>
-        <h2>Match your brand colours &amp; reward headline</h2>
-        <p class="muted">Upload your logo to extract your dominant brand colour automatically in your browser, or fine-tune colours &amp; monogram below.</p>
+        <span class="badge-pill" style="margin-bottom:8px">Step 3 of 4</span>
+        <h2>Brand colours &amp; reward</h2>
+        <p class="muted" style="margin-top:0">Upload your logo to match your brand colours automatically, or pick colours below.</p>
 
         <div class="row">
           <div>
-            <label for="wLogoFile">Upload Logo (extracts brand hex locally)</label>
+            <label for="wLogoFile">Logo <span class="muted" style="font-weight:400">(optional)</span></label>
             <input id="wLogoFile" type="file" accept="image/*">
           </div>
           <div>
-            <label for="wMonogram">Center QR Monogram (1–3 chars)</label>
+            <label for="wMonogram">QR Initials (1–3 letters)</label>
             <input id="wMonogram" maxlength="3" autocapitalize="characters" placeholder="WR" style="font:900 16px ui-monospace,Consolas,monospace;letter-spacing:.12em">
           </div>
         </div>
 
         <div class="row3">
-          <div><label for="wC1">Card Background</label><input id="wC1" type="color" value="#214660"></div>
-          <div><label for="wC2">Accent Badge</label><input id="wC2" type="color" value="#E275A0"></div>
+          <div><label for="wC1">Card Colour</label><input id="wC1" type="color" value="#214660"></div>
+          <div><label for="wC2">Accent Colour</label><input id="wC2" type="color" value="#E275A0"></div>
           <div><label for="wFg">Text Colour</label><input id="wFg" type="color" value="#FAF5ED"></div>
         </div>
 
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <span class="contrast-pill ok" id="wContrastBadge">✓ WCAG Contrast: 10.4:1 (AA Pass)</span>
-          <button type="button" class="btn small" id="wFixContrastBtn" hidden>Auto-Fix Text Contrast</button>
+          <span class="contrast-pill ok" id="wContrastBadge">✓ Clear &amp; easy to read</span>
+          <button type="button" class="btn small" id="wFixContrastBtn" hidden>Auto-Fix Readability</button>
         </div>
 
-        <label for="wTagline">Card Tagline</label>
-        <input id="wTagline" maxlength="80" placeholder="Scan once · Every M-Pesa payment auto-ticks">
+        <label for="wTagline">Short Subtitle</label>
+        <input id="wTagline" maxlength="80" placeholder="Specialty Coffee &amp; Bakery">
 
-        <label for="wReward">Reward Headline (shown on pass &amp; counter poster)</label>
+        <label for="wReward">Reward Customers Unlock</label>
         <input id="wReward" maxlength="80" required>
 
         <div class="row" id="wRuleStamp">
-          <div><label for="wStampGoal">Stamps Needed (3–20)</label><input id="wStampGoal" type="number" min="3" max="20" value="6"></div>
+          <div><label for="wStampGoal">Stamps Needed</label><input id="wStampGoal" type="number" min="3" max="20" value="6"></div>
           <div><label for="wStampMin">Min Spend per Stamp (KSh)</label><input id="wStampMin" type="number" min="0" value="450"></div>
         </div>
 
         <div class="row" id="wRulePoints" hidden>
-          <div><label for="wSpendPt">Spend per 1 Point (KSh)</label><input id="wSpendPt" type="number" min="1" value="100"></div>
-          <div><label for="wPtGoal">Points Needed for Reward</label><input id="wPtGoal" type="number" min="5" value="150"></div>
+          <div><label for="wSpendPt">Spend per Point (KSh)</label><input id="wSpendPt" type="number" min="1" value="100"></div>
+          <div><label for="wPtGoal">Points for Reward</label><input id="wPtGoal" type="number" min="5" value="150"></div>
         </div>
 
         <div style="display:flex;gap:8px;margin-top:16px">
           <button type="button" class="btn" id="wBack2">← Back</button>
-          <button type="button" class="btn brand" style="flex:1" id="wToStep4">Next: Counter Poster &amp; Go-Live →</button>
+          <button type="button" class="btn brand" style="flex:1" id="wToStep4">Continue to Poster →</button>
         </div>
       </section>
 
       <!-- STEP 4: POSTER & GO-LIVE -->
       <section class="card-box" id="wStep4" hidden>
-        <span class="badge-pill" style="margin-bottom:8px">Step 4 of 4 · Print-Shop Ready Vector A5 / A4 PDF &amp; WhatsApp Status PNG</span>
-        <h2>Connect optional Till &amp; download your counter poster</h2>
-        <p class="muted">Your poster QR uses Error Correction Level H (30% damage recovery) with your circular monogram badge, broken-camera 6-char code strip, and optional 3mm print-shop bleed.</p>
+        <span class="badge-pill" style="margin-bottom:8px">Step 4 of 4</span>
+        <h2>Publish &amp; download your QR poster</h2>
+        <p class="muted" style="margin-top:0">Ready to print on A5 table stands or A4 counter posters, or post to WhatsApp Status.</p>
 
         <div id="wPublishBox">
-          <label for="wTill">Optional Safaricom M-Pesa Buy Goods Till or Paybill Number</label>
-          <input id="wTill" maxlength="32" placeholder="e.g. Till 5123456 or Paybill 400200 (can also add later)">
+          <label for="wTill">M-Pesa Till or Paybill <span class="muted" style="font-weight:400">(optional — can add later)</span></label>
+          <input id="wTill" maxlength="32" placeholder="e.g. Till 5123456">
           <div class="err" id="wErr4" role="alert"></div>
           <div style="display:flex;gap:8px;margin-top:12px">
             <button type="button" class="btn" id="wBack3">← Back</button>
-            <button type="button" class="btn brand" style="flex:1" id="wPublishBtn">🚀 Publish Live Card &amp; Generate Vector Posters</button>
+            <button type="button" class="btn brand" style="flex:1" id="wPublishBtn">Publish My Card →</button>
           </div>
         </div>
 
         <div id="wLivePosterBox" hidden>
           <div class="netbar ok" style="margin-bottom:14px">
-            🎉 <b>Live!</b> Broken-Camera Counter Code: <code id="wLiveJoinCode" style="font-size:18px;font-weight:900;letter-spacing:.12em"></code>
-            <div style="font-size:12.5px;margin-top:4px">Join URL: <a id="wLiveJoinUrl" href="#" target="_blank" rel="noopener"></a></div>
+            <b>Your card is live!</b> Venue Code: <code id="wLiveJoinCode" style="font-size:17px;font-weight:900;letter-spacing:.10em"></code>
+            <div style="font-size:12.5px;margin-top:4px"><a id="wLiveJoinUrl" href="#" target="_blank" rel="noopener"></a></div>
           </div>
 
           <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
-            <div class="qrbox" id="wPosterQrPreview" style="width:144px;height:144px"></div>
+            <div class="qrbox" id="wPosterQrPreview" style="width:140px;height:140px"></div>
             <div style="flex:1;min-width:210px">
-              <label style="display:flex;align-items:center;gap:8px;margin-top:0;color:var(--ink)">
+              <label style="display:flex;align-items:center;gap:8px;margin-top:0;font-weight:500">
                 <input type="checkbox" id="wBleedChk" style="width:auto" checked>
-                Include 3mm Print-Shop Bleed &amp; Corner Crop Marks
+                Include print-shop crop marks
               </label>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
-                <button type="button" class="btn brand" id="wDlA5">📄 Vector A5 Standee (PDF)</button>
-                <button type="button" class="btn primary" id="wDlA4">📄 Vector A4 Wall Poster (PDF)</button>
+                <button type="button" class="btn brand" id="wDlA5">Download A5 PDF</button>
+                <button type="button" class="btn primary" id="wDlA4">Download A4 PDF</button>
               </div>
-              <button type="button" class="btn" id="wDlPng" style="width:100%;margin-top:8px">📱 Download 1080×1920 WhatsApp Status (PNG)</button>
+              <button type="button" class="btn" id="wDlPng" style="width:100%;margin-top:8px">Download WhatsApp Status PNG</button>
             </div>
           </div>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-            <a class="btn primary" id="wOpenPosterPage" target="_blank" href="/dashboard">🖨️ Open Full Print Preview</a>
-            <a class="btn" id="wOpenStaffPwa" target="_blank" href="/staff">🔒 Open Staff Rewards PWA</a>
-            <a class="btn brand" style="flex:1" href="/dashboard">Open Full Merchant Studio →</a>
+            <a class="btn" id="wOpenPosterPage" target="_blank" href="/dashboard">Print Preview</a>
+            <a class="btn" id="wOpenStaffPwa" target="_blank" href="/staff">Open Staff App</a>
+            <a class="btn brand" style="flex:1" href="/dashboard">Open Merchant Studio →</a>
           </div>
         </div>
       </section>
@@ -716,28 +716,19 @@ export const KADI_START_HTML = `<!DOCTYPE html>
 
     <aside>
       <div style="position:sticky;top:76px">
-        <p class="muted" style="margin:0 0 8px;font-weight:700;text-align:center">Live Interactive 9:16 Pass Preview (Strictly KSh):</p>
+        <p class="muted" style="margin:0 0 8px;font-size:12.5px;font-weight:600;text-align:center">Live Card Preview</p>
         <div id="wPassPreview"></div>
       </div>
     </aside>
   </div>
 </main>
-<script src="/qrcode.js?v=31"></script>
-<script src="/lib.js?v=31"></script>
-<script src="/start.js?v=31"></script>
+<script src="/qrcode.js?v=32"></script>
+<script src="/lib.js?v=32"></script>
+<script src="/start.js?v=32"></script>
 </body>
 </html>`;
 
 export const KADI_START_JS = `(() => {
-  const startedAt = Date.now();
-  setInterval(() => {
-    const sec = Math.floor((Date.now() - startedAt) / 1000);
-    const mm = String(Math.floor(sec / 60)).padStart(2, "0");
-    const ss = String(sec % 60).padStart(2, "0");
-    const el = $("#wizTimer");
-    if (el) el.textContent = "⏱ " + mm + ":" + ss + " / 05:00 target";
-  }, 1000);
-
   const PRESETS = {
     cafe: {
       industry: "cafe", kind: "stamp", c1: "#214660", c2: "#E275A0", fg: "#FAF5ED",
@@ -794,6 +785,8 @@ export const KADI_START_JS = `(() => {
       const sec = $("#wStep" + i);
       if (sec) sec.hidden = i !== n;
     }
+    const wt = $("#wizTimer");
+    if (wt) wt.textContent = "Step " + n + " of 4";
     $("#wizStepBar").querySelectorAll("[data-ws]").forEach((pill) => {
       const idx = +pill.dataset.ws;
       pill.classList.toggle("on", idx === n);
@@ -810,11 +803,11 @@ export const KADI_START_JS = `(() => {
     if (!badge) return;
     if (ratio >= 4.5) {
       badge.className = "contrast-pill ok";
-      badge.textContent = "✓ WCAG Contrast: " + ratio + ":1 (AA QR & Text Pass)";
+      badge.textContent = "✓ Clear & easy to read";
       if (fixBtn) fixBtn.hidden = true;
     } else {
       badge.className = "contrast-pill warn";
-      badge.textContent = "⚠ Low Contrast: " + ratio + ":1 (Recommended 4.5:1+)";
+      badge.textContent = "Low text contrast";
       if (fixBtn) fixBtn.hidden = false;
     }
   }
