@@ -213,14 +213,77 @@ function showForms(which) {
   $("#authForm").hidden = which !== "auth";
   $("#resetForm").hidden = which !== "reset";
   $("#keyBox").hidden = which !== "key";
+  const otpBox = $("#otpLoginBox");
+  if (otpBox) otpBox.hidden = which !== "otp";
+  const waWrap = $("#whatsappLoginWrap");
+  if (waWrap) waWrap.hidden = which !== "auth";
   $("#forgotWrap").hidden = which !== "auth" || mode !== "login";
-  document.querySelector("#auth .seg").hidden = which === "key";
+  document.querySelector("#auth .seg").hidden = which === "key" || which === "otp";
 }
 $("#tabSignup").onclick = () => setMode("signup");
 $("#tabLogin").onclick = () => setMode("login");
 $("#navLogin").onclick = () => setMode("login");
 $("#forgot").onclick = (e) => { e.preventDefault(); showForms("reset"); };
 $("#backLogin").onclick = (e) => { e.preventDefault(); showForms("auth"); };
+if ($("#openWhatsappOtp")) {
+  $("#openWhatsappOtp").onclick = (e) => {
+    e.preventDefault();
+    $("#loginOtpErr").textContent = "";
+    showForms("otp");
+    $("#loginPhone").focus();
+  };
+  $("#backEmailAuth").onclick = (e) => { e.preventDefault(); showForms("auth"); };
+  $("#loginSendOtpBtn").onclick = async () => {
+    const phone = ($("#loginPhone").value || "").trim();
+    if (phone.replace(/[^0-9]/g, "").length < 9) {
+      $("#loginOtpErr").textContent = "Enter a valid Kenyan mobile number (e.g. 0722 000 000).";
+      return;
+    }
+    $("#loginSendOtpBtn").disabled = true;
+    $("#loginOtpErr").textContent = "";
+    try {
+      const r = await api("/api/auth/otp/request", { method: "POST", body: { phone } });
+      $("#loginOtpVerifyWrap").hidden = false;
+      const notice = $("#loginOtpNotice");
+      if (r.instantTrialOtp) {
+        notice.textContent = "Verification code for " + r.phoneE164 + ": " + r.instantTrialOtp + " (pre-filled below)";
+        $("#loginOtpCode").value = r.instantTrialOtp;
+      } else {
+        notice.textContent = "Sent 4-digit WhatsApp verification code to " + r.phoneE164;
+        $("#loginOtpCode").value = "";
+        $("#loginOtpCode").focus();
+      }
+    } catch (err) {
+      $("#loginOtpErr").textContent = err.message;
+    } finally {
+      $("#loginSendOtpBtn").disabled = false;
+    }
+  };
+  $("#loginVerifyOtpBtn").onclick = async () => {
+    const otp = ($("#loginOtpCode").value || "").replace(/[^0-9]/g, "");
+    if (otp.length !== 4) {
+      $("#loginOtpErr").textContent = "Enter the 4-digit verification code.";
+      return;
+    }
+    $("#loginVerifyOtpBtn").disabled = true;
+    $("#loginOtpErr").textContent = "";
+    try {
+      const r = await api("/api/auth/otp/verify", {
+        method: "POST",
+        body: { phone: ($("#loginPhone").value || "").trim(), otp },
+      });
+      if (r.recoveryKey) {
+        showRecoveryKey(r.recoveryKey, "Save your recovery key", () => (location.href = "/dashboard"));
+      } else {
+        location.href = "/dashboard";
+      }
+    } catch (err) {
+      $("#loginOtpErr").textContent = err.message;
+    } finally {
+      $("#loginVerifyOtpBtn").disabled = false;
+    }
+  };
+}
 
 function showRecoveryKey(key, title, next) {
   $("#keyBox").innerHTML = "<h3>" + esc(title) + "</h3>" +

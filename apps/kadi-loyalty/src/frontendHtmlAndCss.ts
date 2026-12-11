@@ -219,7 +219,7 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kadi — Digital Loyalty Cards, M-Pesa Auto-Stamp &amp; Reviews for Kenya</title>
 <meta name="description" content="No-app digital loyalty cards that stamp themselves when customers pay via M-Pesa or card. Built in Nairobi for cafes, restaurants, salons, lounges, and retail. Plans from KSh 1,500/month.">
-<link rel="stylesheet" href="/style.css?v=33">
+<link rel="stylesheet" href="/style.css?v=34">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head>
 <body>
@@ -375,7 +375,23 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
       <div class="err" id="authErr" role="alert"></div>
       <button class="btn brand" style="width:100%" id="authBtn">Create business account</button>
     </form>
-    <p style="margin:12px 0 0;font-size:13px;text-align:center" id="forgotWrap" hidden><a href="#" id="forgot">Forgot password? Reset with recovery key</a></p>
+    <p style="margin:12px 0 0;font-size:13px;text-align:center" id="whatsappLoginWrap"><a href="#" id="openWhatsappOtp">Sign in or start with WhatsApp verification code</a></p>
+    <p style="margin:8px 0 0;font-size:13px;text-align:center" id="forgotWrap" hidden><a href="#" id="forgot">Forgot password? Reset with recovery key</a></p>
+    <div id="otpLoginBox" hidden>
+      <label for="loginPhone">Your Mobile / WhatsApp Number</label>
+      <div class="row" style="grid-template-columns:1fr auto">
+        <input id="loginPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0722 000 000">
+        <button type="button" class="btn primary" id="loginSendOtpBtn" style="white-space:nowrap">Send Code</button>
+      </div>
+      <div id="loginOtpVerifyWrap" hidden style="margin-top:10px">
+        <div id="loginOtpNotice" class="netbar ok" style="margin-bottom:8px"></div>
+        <label for="loginOtpCode">4-Digit Verification Code</label>
+        <input id="loginOtpCode" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="1234" style="font:900 20px ui-monospace,Consolas,monospace;letter-spacing:.25em;text-align:center">
+        <button type="button" class="btn brand" id="loginVerifyOtpBtn" style="width:100%;margin-top:10px">Open Studio →</button>
+      </div>
+      <div class="err" id="loginOtpErr" role="alert"></div>
+      <p style="margin:10px 0 0;font-size:13px;text-align:center"><a href="#" id="backEmailAuth">Use email &amp; password instead</a></p>
+    </div>
     <form id="resetForm" hidden autocomplete="off">
       <h3 style="margin-top:6px">Reset password</h3>
       <label for="rEmail">Business Email</label><input id="rEmail" type="email" required>
@@ -390,9 +406,9 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
 
   <footer>© 2026 Kadi by <a href="https://7starlabs.com/">7Star Labs</a> · Nairobi, Kenya · <a href="/start">Card Builder</a> · <a href="/staff">Staff App</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></footer>
 </main>
-<script src="/qrcode.js?v=33"></script>
-<script src="/lib.js?v=33"></script>
-<script src="/index.js?v=33"></script>
+<script src="/qrcode.js?v=34"></script>
+<script src="/lib.js?v=34"></script>
+<script src="/index.js?v=34"></script>
 </body>
 </html>`;
 
@@ -400,7 +416,7 @@ export const KADI_DASHBOARD_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Merchant Studio · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=33">
+<link rel="stylesheet" href="/style.css?v=34">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head><body>
 <div class="wrap">
@@ -422,14 +438,14 @@ export const KADI_DASHBOARD_HTML = `<!DOCTYPE html>
     <aside><div style="position:sticky;top:20px"><p class="muted" style="margin:0 0 8px;font-size:12.5px;font-weight:600;text-align:center">Live Card Preview</p><div id="preview"></div></div></aside>
   </div>
 </div>
-<script src="/qrcode.js?v=33"></script><script src="/lib.js?v=33"></script><script src="/dashboard.js?v=33"></script>
+<script src="/qrcode.js?v=34"></script><script src="/lib.js?v=34"></script><script src="/dashboard.js?v=34"></script>
 </body></html>`;
 
 export const KADI_JOIN_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Get Your Loyalty Card · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=33">
+<link rel="stylesheet" href="/style.css?v=34">
 </head><body>
 <div class="center"><div class="panel">
   <div id="tablePill" class="badge-pill" hidden style="margin:0 auto 12px;display:table"></div>
@@ -456,7 +472,7 @@ export const KADI_JOIN_HTML = `<!DOCTYPE html>
   </div>
   <p id="missing" class="muted" hidden style="text-align:center">This link is no longer active.</p>
 </div></div>
-<script src="/qrcode.js?v=33"></script><script src="/lib.js?v=33"></script><script src="/join.js?v=33"></script>
+<script src="/qrcode.js?v=34"></script><script src="/lib.js?v=34"></script><script src="/join.js?v=34"></script>
 </body></html>`;
 
 export const KADI_CARD_HTML = `<!DOCTYPE html>
@@ -465,7 +481,7 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
 <title>My Loyalty Card</title><meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#214660" id="theme">
-<link rel="stylesheet" href="/style.css?v=33">
+<link rel="stylesheet" href="/style.css?v=34">
 </head><body>
 <div class="center"><div class="panel">
   <div id="tableBanner" class="badge-pill" hidden style="margin:0 auto 10px;display:table"></div>
@@ -527,14 +543,14 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
   </div>
   <p class="err" id="err" style="text-align:center"></p>
 </div></div>
-<script src="/qrcode.js?v=33"></script><script src="/lib.js?v=33"></script><script src="/cardpage.js?v=33"></script>
+<script src="/qrcode.js?v=34"></script><script src="/lib.js?v=34"></script><script src="/cardpage.js?v=34"></script>
 </body></html>`;
 
 export const KADI_REVIEW_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Rate Your Visit · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=33">
+<link rel="stylesheet" href="/style.css?v=34">
 </head><body>
 <div class="center"><div class="panel">
   <div class="card-box" id="revBox">
@@ -576,7 +592,7 @@ export const KADI_REVIEW_HTML = `<!DOCTYPE html>
     <div id="revDone" hidden style="text-align:center;padding:12px 0"></div>
   </div>
 </div></div>
-<script src="/qrcode.js?v=33"></script><script src="/lib.js?v=33"></script><script src="/review.js?v=33"></script>
+<script src="/qrcode.js?v=34"></script><script src="/lib.js?v=34"></script><script src="/review.js?v=34"></script>
 </body></html>`;
 
 export const KADI_STAFF_HTML = `<!DOCTYPE html>
@@ -589,7 +605,7 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
 <meta name="theme-color" content="#081521">
 <link rel="manifest" id="staffManifest" href="/staff-manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css?v=33">
+<link rel="stylesheet" href="/style.css?v=34">
 </head><body class="staff-pwa">
 <div class="wrap" style="max-width:460px;padding-top:16px;padding-bottom:44px">
   <div class="nav">
@@ -664,14 +680,14 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
     </details>
   </div>
 </div>
-<script src="/qrcode.js?v=33"></script><script src="/lib.js?v=33"></script><script src="/staff.js?v=33"></script>
+<script src="/qrcode.js?v=34"></script><script src="/lib.js?v=34"></script><script src="/staff.js?v=34"></script>
 </body></html>`;
 
 export const KADI_POSTER_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Counter QR Poster · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=33">
+<link rel="stylesheet" href="/style.css?v=34">
 </head><body>
 <div class="noprint" style="text-align:center;padding:12px 16px;display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);background:var(--surface)">
   <button type="button" class="btn primary small" id="modeJoin">Loyalty Poster</button>
@@ -684,10 +700,10 @@ export const KADI_POSTER_HTML = `<!DOCTYPE html>
   <button type="button" class="btn small" id="print">Print</button>
 </div>
 <div id="poster"></div>
-<script src="/qrcode.js?v=33"></script><script src="/lib.js?v=33"></script><script src="/poster.js?v=33"></script>
+<script src="/qrcode.js?v=34"></script><script src="/lib.js?v=34"></script><script src="/poster.js?v=34"></script>
 </body></html>`;
 
-export const KADI_SW_JS = `const CACHE = "kadi-7star-v3.3-push";
+export const KADI_SW_JS = `const CACHE = "kadi-7star-v3.4-wa-otp";
 const SHELL = [
   "/", "/start", "/dashboard", "/card", "/join", "/review", "/staff", "/poster", "/privacy", "/terms",
   "/style.css", "/lib.js", "/qrcode.js", "/index.js", "/start.js", "/dashboard.js", "/cardpage.js", "/join.js", "/review.js", "/staff.js", "/poster.js",

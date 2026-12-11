@@ -124,7 +124,7 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
       '/poster.js',
       '/sw.js',
     ]) {
-      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=33`), env);
+      const jsRes = await worker.fetch(new Request(`${ORIGIN}${jsRoute}?v=34`), env);
       expect(jsRes.status, `Expected 200 on ${jsRoute}`).toBe(200);
       const jsSource = await jsRes.text();
       expect(() => new vm.Script(jsSource, { filename: jsRoute }), `SyntaxError in ${jsRoute}`).not.toThrow();
@@ -3497,5 +3497,112 @@ describe('7Star Labs — Kadi v2 (TryTappi-UK Parity + Pay-First Multi-Rail & Ta
     const remOtps = await db.prepare('SELECT COUNT(*) AS cnt FROM merchant_otps').first<{ cnt: number }>();
     expect(Number(remBridge?.cnt ?? 0)).toBe(0);
     expect(Number(remOtps?.cnt ?? 0)).toBe(0);
+
+    // 7. Zero-touch self-activating WhatsApp Login OTP (`kadi_auth_otp_v1`):
+    //    - While Meta is PENDING (bridge returns 422), /api/auth/otp/request falls back instantaneously to `instant_trial_code`.
+    //    - The moment Meta flips `kadi_auth_otp_v1` to APPROVED (bridge returns 200 wamid), /api/auth/otp/request sends COPY_CODE body+button and switches to `deliveryChannel: "whatsapp"` automatically!
+    let metaApproved = false;
+    let capturedWaPayload: unknown = null;
+    const otpEnv: KadiWorkerEnv = {
+      ...env,
+      N8N_MESSAGING_WALLET_WEBHOOK_URL: 'https://n8n.7starlabs.com/webhook/kadi-messaging-wallet-bridge',
+      WHATSAPP_OTP_TEMPLATE_NAME: 'kadi_auth_otp_v1',
+      fetchImpl: async (input, init) => {
+        const target = String(input);
+        if (target === 'https://n8n.7starlabs.com/webhook/kadi-messaging-wallet-bridge') {
+          const bridgeBody = JSON.parse(String(init?.body ?? '{}')) as { opId: string; opSig: string };
+          const verifyRes = await worker.fetch(
+            new Request(
+              `${ORIGIN}/api/webhooks/verify-bridge-op?op=${encodeURIComponent(bridgeBody.opId)}&sig=${encodeURIComponent(bridgeBody.opSig)}`
+            ),
+            otpEnv
+          );
+          const verifiedJson = (await verifyRes.json()) as {
+            verified: boolean;
+            whatsappPayload?: Record<string, unknown>;
+          };
+          expect(verifiedJson.verified).toBe(true);
+          capturedWaPayload = verifiedJson.whatsappPayload ?? null;
+          if (!metaApproved) {
+            return new Response(
+              JSON.stringify({ ok: false, action: 'send_whatsapp', error: 'meta_not_delivered', metaCode: 132001 }),
+              { status: 422, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          return new Response(
+            JSON.stringify({ ok: true, action: 'send_whatsapp', messageId: 'wamid.HBgM254758667974LIVEOTP' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(null, { status: 201 });
+      },
+    };
+
+    // State A: Meta still PENDING -> seamless instant fallback without businessName (homepage login flow)
+    const pendingOtpRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/otp/request`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: '0758 667 974' }),
+      }),
+      otpEnv
+    );
+    expect(pendingOtpRes.status).toBe(200);
+    const pendingOtpJson = (await pendingOtpRes.json()) as {
+      deliveryChannel: string;
+      instantTrialOtp?: string;
+    };
+    expect(pendingOtpJson.deliveryChannel).toBe('instant_trial_code');
+    expect(pendingOtpJson.instantTrialOtp).toMatch(/^[0-9]{4}$/);
+
+    // State B: Meta flips `kadi_auth_otp_v1` to APPROVED -> live WhatsApp COPY_CODE OTP activates automatically!
+    metaApproved = true;
+    const approvedOtpRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/otp/request`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: '0758 667 974' }),
+      }),
+      otpEnv
+    );
+    expect(approvedOtpRes.status).toBe(200);
+    const approvedOtpJson = (await approvedOtpRes.json()) as {
+      deliveryChannel: string;
+      whatsappAttempted: boolean;
+      instantTrialOtp?: string;
+    };
+    expect(approvedOtpJson.deliveryChannel).toBe('whatsapp');
+    expect(approvedOtpJson.whatsappAttempted).toBe(true);
+    expect(approvedOtpJson.instantTrialOtp).toBeUndefined();
+
+    // Verify exact Meta AUTHENTICATION COPY_CODE payload (body + url index 0 button)
+    const tmpl = (
+      capturedWaPayload as {
+        template?: {
+          name?: string;
+          components?: Array<{ type: string; sub_type?: string; parameters?: Array<{ text: string }> }>;
+        };
+      } | null
+    )?.template;
+    expect(tmpl?.name).toBe('kadi_auth_otp_v1');
+    expect(tmpl?.components?.length).toBe(2);
+    expect(tmpl?.components?.[0]?.type).toBe('body');
+    expect(tmpl?.components?.[1]?.type).toBe('button');
+    expect(tmpl?.components?.[1]?.sub_type).toBe('url');
+    const deliveredDigits = tmpl?.components?.[0]?.parameters?.[0]?.text ?? '';
+    expect(deliveredDigits).toMatch(/^[0-9]{4}$/);
+    expect(tmpl?.components?.[1]?.parameters?.[0]?.text).toBe(deliveredDigits);
+
+    // Verify passwordless WhatsApp OTP login succeeds with the delivered 4-digit code!
+    const verifyLoginRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/auth/otp/verify`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: '0758 667 974', otp: deliveredDigits }),
+      }),
+      otpEnv
+    );
+    expect(verifyLoginRes.status).toBe(200);
+    expect(extractCookieValue(verifyLoginRes, 'kadi_m').length).toBeGreaterThan(20);
   });
 });

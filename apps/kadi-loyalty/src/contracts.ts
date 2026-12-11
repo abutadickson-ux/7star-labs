@@ -237,7 +237,7 @@ export const KadiStaffActSchema = z.object({
 });
 
 export const KadiOtpRequestSchema = z.object({
-  businessName: z.string().trim().min(1, 'Enter your business name').max(48),
+  businessName: z.string().trim().max(48).default('Kadi Merchant'),
   phone: z
     .string()
     .trim()
@@ -249,7 +249,7 @@ export const KadiOtpRequestSchema = z.object({
 });
 
 export const KadiOtpVerifySchema = z.object({
-  businessName: z.string().trim().min(1, 'Enter your business name').max(48),
+  businessName: z.string().trim().max(48).default('Kadi Merchant'),
   phone: z
     .string()
     .trim()

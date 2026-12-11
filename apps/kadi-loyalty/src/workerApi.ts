@@ -2282,9 +2282,11 @@ export async function handleKadiApiRequest(
 
     await env.DB.prepare('DELETE FROM merchant_otps WHERE phone_norm=?').bind(phoneKey).run();
 
-    let existing = await env.DB.prepare('SELECT id, email FROM merchants WHERE phone=? OR email=?')
-      .bind(phoneE164, `${phoneKey}@phone.kadi.7starlabs.com`)
-      .first<{ id: number; email: string }>();
+    let existing = await env.DB.prepare(
+      'SELECT id, email, plan_tier FROM merchants WHERE phone=? OR billing_phone=? OR email=? ORDER BY id ASC LIMIT 1'
+    )
+      .bind(phoneE164, phoneE164, `${phoneKey}@phone.kadi.7starlabs.com`)
+      .first<{ id: number; email: string; plan_tier?: string }>();
 
     let recoveryKey: string | undefined;
     if (!existing) {
@@ -2307,7 +2309,7 @@ export async function handleKadiApiRequest(
           new Date().toISOString().slice(0, 7)
         )
         .run();
-      existing = { id: ins.meta.last_row_id, email: synthEmail };
+      existing = { id: ins.meta.last_row_id, email: synthEmail, plan_tier: 'trial_paylock' };
     }
 
     const token = await createSession(env, 'merchant', existing.id, 30);
@@ -2316,7 +2318,7 @@ export async function handleKadiApiRequest(
         ok: true,
         merchantId: existing.id,
         phoneE164,
-        planTier: 'trial_paylock',
+        planTier: existing.plan_tier ?? 'trial_paylock',
         trialDays: 14,
         recoveryKey,
       },
