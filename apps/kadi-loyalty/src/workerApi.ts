@@ -2206,6 +2206,7 @@ export async function handleKadiApiRequest(
       }
     } else if (env.N8N_MESSAGING_WALLET_WEBHOOK_URL && env.PAYMENT_WEBHOOK_SECRET) {
       const otpTemplate = env.WHATSAPP_OTP_TEMPLATE_NAME?.trim();
+      const isAuthCopyCode = Boolean(otpTemplate && /auth/i.test(otpTemplate));
       const waPayload = otpTemplate
         ? {
             messaging_product: 'whatsapp',
@@ -2214,7 +2215,17 @@ export async function handleKadiApiRequest(
             template: {
               name: otpTemplate,
               language: { code: 'en' },
-              components: [{ type: 'body', parameters: [{ type: 'text', text: otpDigits }] }],
+              components: isAuthCopyCode
+                ? [
+                    { type: 'body', parameters: [{ type: 'text', text: otpDigits }] },
+                    {
+                      type: 'button',
+                      sub_type: 'url',
+                      index: '0',
+                      parameters: [{ type: 'text', text: otpDigits }],
+                    },
+                  ]
+                : [{ type: 'body', parameters: [{ type: 'text', text: otpDigits }] }],
             },
           }
         : {
