@@ -8,11 +8,13 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "build:api": "esbuild apps/api/src/index.ts --bundle --format=esm --target=es2022 --platform=neutral --conditions=workerd --outfile=dist/api/worker.js --sourcemap",
+    "build:api": "esbuild apps/api/src/index.ts --bundle --format=esm --target=es2022 --platform=neutral --conditions=workerd --external:*.wasm --outfile=dist/api/worker.js --sourcemap",
     "verify": "npm run typecheck && npm run test && npm run build:api"
   },
   "dependencies": {
+    "@resvg/resvg-wasm": "^2.6.2",
     "hono": "^4.7.4",
+    "uqr": "^0.1.3",
     "zod": "^3.24.2"
   },
   "devDependencies": {

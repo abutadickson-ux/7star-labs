@@ -11,6 +11,7 @@ import type { AppEnv } from '../env.ts';
 import { hmacSha256Hex, randomHex, sha256Hex, timingSafeEqualStr } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import { logEvent } from '../lib/logger.ts';
+import { evaluatePromptInjection } from '../lib/promptShield.ts';
 import { checkRateLimit } from '../lib/rateLimit.ts';
 import { buildAuditStatement, buildOutboxStatement } from './audit.ts';
 import type { RequestMeta } from './authService.ts';
@@ -52,9 +53,21 @@ interface MetaMessage {
     list_reply?: { id?: string; title?: string; description?: string };
   };
   image?: { id?: string; mime_type?: string; sha256?: string; caption?: string };
+  audio?: { id?: string; mime_type?: string; sha256?: string; url?: string; voice?: boolean };
+  voice?: { id?: string; mime_type?: string; sha256?: string; url?: string };
   video?: { caption?: string };
   document?: { caption?: string; filename?: string };
   location?: { latitude?: number; longitude?: number; name?: string };
+  order?: {
+    catalog_id?: string;
+    text?: string;
+    product_items?: Array<{
+      product_retailer_id?: string;
+      quantity?: number | string;
+      item_price?: number | string;
+      currency?: string;
+    }>;
+  };
 }
 
 interface MetaStatus {
@@ -133,6 +146,24 @@ function extractMessageText(msg: MetaMessage): string {
       return `[Location: ${loc.latitude}, ${loc.longitude}]`;
     }
     return '[Location shared]';
+  }
+  if (type === 'order') {
+    const items = Array.isArray(msg.order?.product_items) ? msg.order.product_items : [];
+    const encoded = items
+      .map((it) => {
+        const sku = String(it?.product_retailer_id || '')
+          .trim()
+          .replace(/[^A-Za-z0-9._-]/g, '');
+        const qty = Math.max(1, Math.min(20, Math.round(Number(it?.quantity || 1)) || 1));
+        return sku ? `${sku}:${qty}` : '';
+      })
+      .filter(Boolean)
+      .join(',');
+    const note = String(msg.order?.text || '').trim();
+    if (encoded) {
+      return note ? `[Catalog Order: ${encoded}] ${note}` : `[Catalog Order: ${encoded}]`;
+    }
+    return note || '[Catalog order received]';
   }
   return `[${type} message]`;
 }
@@ -228,6 +259,53 @@ async function sendMetaComplianceConfirmation(
     .run();
 }
 
+export async function sendMetaReadAndTypingIndicator(
+  env: AppEnv,
+  params: {
+    tenantId: string;
+    phoneNumberId: string;
+    messageId: string;
+    encryptedToken?: string;
+  },
+  fetchImpl?: typeof fetch
+): Promise<boolean> {
+  const phoneNumId = params.phoneNumberId.trim();
+  const messageId = params.messageId.trim();
+  if (!phoneNumId || !messageId || messageId.startsWith('edge_')) return false;
+
+  const resolved = await resolveTenantWhatsAppToken(env, params.tenantId, params.encryptedToken);
+  const metaToken = resolved.token;
+  if (!metaToken) return false;
+
+  const fetchFn = fetchImpl ?? fetch;
+  const graphVer = env.META_GRAPH_VERSION || 'v22.0';
+
+  try {
+    const res = await fetchFn(
+      `https://graph.facebook.com/${graphVer}/${encodeURIComponent(phoneNumId)}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${metaToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          status: 'read',
+          message_id: messageId,
+          typing_indicator: {
+            type: 'text',
+          },
+        }),
+        signal: AbortSignal.timeout(3_500),
+      }
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function verifyMetaWebhookChallenge(
   env: AppEnv,
   tenantSlug: string,
@@ -269,6 +347,7 @@ export interface MetaIngressResult {
   droppedBlockedSenders: number;
   bsuidSenders: number;
   welcomeRequests: number;
+  typingIndicatorsSent: number;
   upstreamConfigured: boolean;
 }
 
@@ -393,8 +472,14 @@ export async function handleMetaCloudIngress(
     droppedBlockedSenders: 0,
     bsuidSenders: 0,
     welcomeRequests: 0,
+    typingIndicatorsSent: 0,
     upstreamConfigured: Boolean(tenant.whatsapp_upstream_url),
   };
+
+  const typingPulses: Array<{
+    phoneNumberId: string;
+    messageId: string;
+  }> = [];
 
   const inboundPushAlerts: Array<{
     phoneE164: string;
@@ -768,7 +853,15 @@ export async function handleMetaCloudIngress(
 
         await env.DB.batch(batchStmts);
 
-        if (queueStatus === 'queued') summary.enqueuedForAi++;
+        if (queueStatus === 'queued') {
+          summary.enqueuedForAi++;
+          if (replyPhoneNumId && !externalMessageId.startsWith('edge_')) {
+            typingPulses.push({
+              phoneNumberId: replyPhoneNumId,
+              messageId: externalMessageId,
+            });
+          }
+        }
         else if (queueStatus === 'paused_for_human') summary.pausedForHuman++;
         else if (isOptOut) summary.optOutsHandled++;
 
@@ -781,6 +874,32 @@ export async function handleMetaCloudIngress(
           });
         }
       }
+    }
+  }
+
+  // Immediately mark blue read ticks + live "typing..." presence on WhatsApp (<150ms) before AI/voice processing
+  if (typingPulses.length > 0) {
+    summary.typingIndicatorsSent = typingPulses.length;
+    const typingWork = Promise.allSettled(
+      typingPulses.map((pulse) =>
+        sendMetaReadAndTypingIndicator(
+          env,
+          {
+            tenantId: tenant.id,
+            phoneNumberId: pulse.phoneNumberId,
+            messageId: pulse.messageId,
+            encryptedToken: tenant.whatsapp_token_enc,
+          },
+          options?.metaFetchImpl
+        )
+      )
+    );
+    if (options?.ctx) {
+      options.ctx.waitUntil(typingWork);
+    } else if (options?.metaFetchImpl) {
+      await typingWork;
+    } else {
+      void typingWork;
     }
   }
 
@@ -978,7 +1097,15 @@ async function sendEdgeFailoverWhatsAppReply(
 
   // Tier 2 Zero-Continuity-Break Failover: for plain text messages, answer real menu/venue/VIP
   // questions natively from live D1 so guests never feel an upstream outage.
-  if (row.message_type === 'text' && row.message_text.trim()) {
+  if (row.message_type === 'audio' || row.message_type === 'voice') {
+    failoverIntent = 'voice_holding_notice';
+    body =
+      `🎙️ Hi${greetingName}! We received your voice note at *${row.tenant_business_name}* and our live AI concierge is syncing right now.\n\n` +
+      `You can also tap our live menu, order with instant M-Pesa, or book a VIP booth right away (or send a short text keyword like *MENU*):\n` +
+      `• Live Menu & Voice Concierge: ${origin}\n` +
+      `• Pay Checkout: ${origin}/pay\n` +
+      `• Reserve VIP Booth: ${origin}/reserve`;
+  } else if (row.message_type === 'text' && row.message_text.trim()) {
     try {
       const tenantRow = await resolveTenantBySlugOrHost(env, row.tenant_slug);
       const answer = await generateEdgeConciergeAnswer(env, tenantRow, {
@@ -1439,4 +1566,555 @@ export async function retryAllDeadLetterIngress(
   ]);
 
   return { requeuedCount };
+}
+
+const ALLOWED_META_CDN_HOST_SUFFIXES = [
+  '.fbsbx.com',
+  '.fbcdn.net',
+  '.facebook.com',
+  '.whatsapp.net',
+] as const;
+
+const MAX_AUDIO_MEDIA_BYTES = 16 * 1024 * 1024; // 16 MB WhatsApp voice/audio cap
+const MAX_IMAGE_MEDIA_BYTES = 6 * 1024 * 1024; // 6 MB vision cap
+
+function isAllowedMetaMediaHost(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return ALLOWED_META_CDN_HOST_SUFFIXES.some(
+      (suffix) => host === suffix.slice(1) || host.endsWith(suffix)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeWhatsAppMediaMime(
+  rawMime: string,
+  expectedKind?: 'audio' | 'image'
+): { mime: string; ext: string; kind: 'audio' | 'image' } | null {
+  const base = (String(rawMime || '').split(';')[0] ?? '')
+    .trim()
+    .toLowerCase();
+
+  if (
+    base === 'audio/ogg' ||
+    base === 'audio/opus' ||
+    base === 'application/ogg' ||
+    (expectedKind === 'audio' && (base === 'application/octet-stream' || base === ''))
+  ) {
+    return { mime: 'audio/ogg', ext: 'ogg', kind: 'audio' };
+  }
+  if (base === 'audio/mpeg' || base === 'audio/mp3') {
+    return { mime: 'audio/mp3', ext: 'mp3', kind: 'audio' };
+  }
+  if (base === 'audio/mp4' || base === 'audio/m4a' || base === 'audio/x-m4a') {
+    return { mime: 'audio/mp4', ext: 'm4a', kind: 'audio' };
+  }
+  if (base === 'audio/aac' || base === 'audio/x-aac') {
+    return { mime: 'audio/aac', ext: 'aac', kind: 'audio' };
+  }
+  if (base === 'audio/amr') {
+    return { mime: 'audio/amr', ext: 'amr', kind: 'audio' };
+  }
+  if (base === 'audio/wav' || base === 'audio/x-wav' || base === 'audio/wave') {
+    return { mime: 'audio/wav', ext: 'wav', kind: 'audio' };
+  }
+  if (
+    base === 'image/jpeg' ||
+    base === 'image/jpg' ||
+    (expectedKind === 'image' && (base === 'application/octet-stream' || base === ''))
+  ) {
+    return { mime: 'image/jpeg', ext: 'jpg', kind: 'image' };
+  }
+  if (base === 'image/png') {
+    return { mime: 'image/png', ext: 'png', kind: 'image' };
+  }
+  if (base === 'image/webp') {
+    return { mime: 'image/webp', ext: 'webp', kind: 'image' };
+  }
+  if (base === 'image/gif') {
+    return { mime: 'image/gif', ext: 'gif', kind: 'image' };
+  }
+  return null;
+}
+
+async function resolveAuthenticatedWebhookTenant(
+  env: AppEnv,
+  tenantOrPhoneId: string,
+  webhookToken: string
+): Promise<{
+  id: string;
+  slug: string;
+  business_name: string;
+  whatsapp_phone_number_id: string;
+  whatsapp_webhook_secret: string;
+  whatsapp_token_enc?: string;
+  is_throttled?: number;
+}> {
+  const key = tenantOrPhoneId.trim();
+  if (!key) {
+    throw new AppError(400, 'INVALID_TENANT_REF', 'Tenant slug or WhatsApp phone_number_id is required.');
+  }
+  const tenant = await env.DB.prepare(
+    `SELECT id, slug, business_name, whatsapp_phone_number_id, whatsapp_webhook_secret, whatsapp_token_enc, is_throttled
+     FROM tenants
+     WHERE status = 'active' AND (whatsapp_phone_number_id = ? OR slug = ?)
+     LIMIT 1`
+  )
+    .bind(key, key)
+    .first<{
+      id: string;
+      slug: string;
+      business_name: string;
+      whatsapp_phone_number_id: string;
+      whatsapp_webhook_secret: string;
+      whatsapp_token_enc?: string;
+      is_throttled?: number;
+    }>();
+
+  if (!tenant) {
+    throw new AppError(404, 'TENANT_NOT_FOUND', `Active venue '${key}' was not found.`);
+  }
+  if (
+    !webhookToken ||
+    !tenant.whatsapp_webhook_secret ||
+    !(await timingSafeEqualStr(webhookToken.trim(), tenant.whatsapp_webhook_secret))
+  ) {
+    throw new AppError(401, 'INVALID_WEBHOOK_TOKEN', 'Invalid WhatsApp webhook authentication token.');
+  }
+  return tenant;
+}
+
+export async function triggerAuthenticatedWhatsAppTyping(
+  env: AppEnv,
+  tenantOrPhoneId: string,
+  webhookToken: string,
+  input: { messageId: string; senderPhone?: string },
+  fetchImpl?: typeof fetch
+): Promise<{ sent: boolean; suppressed: boolean }> {
+  const tenant = await resolveAuthenticatedWebhookTenant(env, tenantOrPhoneId, webhookToken);
+  const messageId = String(input.messageId || '').trim();
+  if (!messageId || messageId.length > 200 || messageId.startsWith('edge_')) {
+    return { sent: false, suppressed: true };
+  }
+
+  if (Number(tenant.is_throttled ?? 0) === 1) {
+    return { sent: false, suppressed: true };
+  }
+
+  const rawSender = String(input.senderPhone || '').trim();
+  if (rawSender) {
+    const normSender = normalizePhoneE164(rawSender) || normalizeWhatsAppSenderId(rawSender);
+    if (normSender) {
+      const guest = await env.DB.prepare(
+        `SELECT ai_paused_until FROM guests WHERE tenant_id = ? AND phone_e164 = ? LIMIT 1`
+      )
+        .bind(tenant.id, normSender)
+        .first<{ ai_paused_until: string | null }>();
+      if (guest?.ai_paused_until && Date.parse(guest.ai_paused_until) > Date.now()) {
+        return { sent: false, suppressed: true };
+      }
+    }
+  }
+
+  const sent = await sendMetaReadAndTypingIndicator(
+    env,
+    {
+      tenantId: tenant.id,
+      phoneNumberId: tenant.whatsapp_phone_number_id,
+      messageId,
+      encryptedToken: tenant.whatsapp_token_enc,
+    },
+    fetchImpl
+  );
+  return { sent, suppressed: false };
+}
+
+export async function proxyAuthenticatedWhatsAppMedia(
+  env: AppEnv,
+  tenantOrPhoneId: string,
+  mediaId: string,
+  webhookToken: string,
+  expectedKind?: 'audio' | 'image',
+  fetchImpl?: typeof fetch
+): Promise<Response> {
+  const cleanMediaId = mediaId.trim();
+  if (!/^[A-Za-z0-9._-]{4,128}$/.test(cleanMediaId)) {
+    throw new AppError(400, 'INVALID_MEDIA_ID', 'Invalid Meta WhatsApp media identifier.');
+  }
+
+  const tenant = await resolveAuthenticatedWebhookTenant(env, tenantOrPhoneId, webhookToken);
+  const resolved = await resolveTenantWhatsAppToken(env, tenant.id, tenant.whatsapp_token_enc);
+  if (!resolved.token) {
+    throw new AppError(503, 'WHATSAPP_TOKEN_UNAVAILABLE', 'Tenant WhatsApp token is not configured in vault.');
+  }
+
+  const fetchFn = fetchImpl ?? fetch;
+  const graphVer = env.META_GRAPH_VERSION || 'v22.0';
+
+  const metaRes = await fetchFn(
+    `https://graph.facebook.com/${graphVer}/${encodeURIComponent(cleanMediaId)}`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${resolved.token}`,
+      },
+      signal: AbortSignal.timeout(8_000),
+    }
+  );
+  const metaJson = (await metaRes.json().catch(() => ({}))) as {
+    url?: string;
+    mime_type?: string;
+    file_size?: number | string;
+    error?: { message?: string; code?: number };
+  };
+  if (!metaRes.ok || !metaJson.url) {
+    throw new AppError(
+      502,
+      'META_MEDIA_LOOKUP_FAILED',
+      metaJson.error?.message
+        ? `Meta Graph media lookup failed: ${String(metaJson.error.message).slice(0, 140)}`
+        : `Meta Graph media lookup returned HTTP ${metaRes.status}.`
+    );
+  }
+
+  const downloadUrl = String(metaJson.url).trim();
+  if (!isAllowedMetaMediaHost(downloadUrl)) {
+    throw new AppError(502, 'UNTRUSTED_MEDIA_HOST', 'Meta media download URL pointed to an untrusted host.');
+  }
+
+  const normalized = normalizeWhatsAppMediaMime(String(metaJson.mime_type || ''), expectedKind);
+  if (!normalized || (expectedKind && normalized.kind !== expectedKind)) {
+    throw new AppError(415, 'UNSUPPORTED_MEDIA_MIME', 'Unsupported WhatsApp media MIME type.');
+  }
+
+  const maxBytes = normalized.kind === 'audio' ? MAX_AUDIO_MEDIA_BYTES : MAX_IMAGE_MEDIA_BYTES;
+  const declaredBytes = Number(metaJson.file_size ?? 0);
+  if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
+    throw new AppError(413, 'MEDIA_TOO_LARGE', 'WhatsApp media exceeds maximum allowed byte size.');
+  }
+
+  const binRes = await fetchFn(downloadUrl, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${resolved.token}`,
+    },
+    signal: AbortSignal.timeout(14_000),
+  });
+  if (!binRes.ok) {
+    throw new AppError(502, 'META_MEDIA_DOWNLOAD_FAILED', `Meta CDN download returned HTTP ${binRes.status}.`);
+  }
+
+  const buf = await binRes.arrayBuffer();
+  if (buf.byteLength === 0 || buf.byteLength > maxBytes) {
+    throw new AppError(
+      buf.byteLength === 0 ? 502 : 413,
+      buf.byteLength === 0 ? 'EMPTY_MEDIA_PAYLOAD' : 'MEDIA_TOO_LARGE',
+      buf.byteLength === 0
+        ? 'Meta CDN returned an empty media file.'
+        : 'Downloaded WhatsApp media exceeds maximum allowed byte size.'
+    );
+  }
+
+  const finalNormalized =
+    normalizeWhatsAppMediaMime(binRes.headers.get('content-type') || metaJson.mime_type || '', normalized.kind) ??
+    normalized;
+
+  return new Response(buf, {
+    status: 200,
+    headers: {
+      'Content-Type': finalNormalized.mime,
+      'Content-Length': String(buf.byteLength),
+      'Content-Disposition': `inline; filename="whatsapp_${cleanMediaId.slice(-12)}.${finalNormalized.ext}"`,
+      'Cache-Control': 'no-store',
+      'X-Media-Mime': finalNormalized.mime,
+    },
+  });
+}
+
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let offset = 0; offset < bytes.byteLength; offset += chunkSize) {
+    const slice = bytes.subarray(offset, Math.min(offset + chunkSize, bytes.byteLength));
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+function formatKenyanDisplayPhone(rawPhone: string): string {
+  const digits = String(rawPhone || '').replace(/[^0-9]/g, '');
+  if (/^254[17]\d{8}$/.test(digits)) {
+    const local = `0${digits.slice(3)}`;
+    return `${local.slice(0, 4)} ${local.slice(4, 7)} ${local.slice(7)}`;
+  }
+  return '';
+}
+
+function inferSingleCatalogQuote(
+  catalogText: string,
+  userText: string,
+  assistantReply: string
+): { sku: string; qty: number } | null {
+  const lines = String(catalogText || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.includes('|') && !l.startsWith('['));
+  if (lines.length === 0) return null;
+
+  const combined = `${userText} ${assistantReply}`.toLowerCase();
+  const matches: Array<{ sku: string; name: string }> = [];
+  for (const line of lines) {
+    const parts = line.split('|').map((p) => p.trim());
+    const sku = (parts[0] ?? '').toUpperCase();
+    const rawName = (parts[1] ?? '').replace(/\([^)]*\)\s*$/, '').trim();
+    if (!sku || !rawName) continue;
+    const nameLower = rawName.toLowerCase();
+    if (combined.includes(sku.toLowerCase()) || (nameLower.length >= 4 && combined.includes(nameLower))) {
+      matches.push({ sku, name: rawName });
+    }
+  }
+  if (matches.length !== 1) return null;
+  const first = matches[0];
+  if (!first) return null;
+  const qtyHit = userText.match(/\b([1-9]|1[0-9]|20)\s*x?\b/);
+  const qty = qtyHit?.[1] ? Math.max(1, Math.min(20, Number.parseInt(qtyHit[1], 10) || 1)) : 1;
+  return { sku: first.sku, qty };
+}
+
+export interface WhatsAppVoiceFailoverResult {
+  ok: boolean;
+  provider: string;
+  language: string;
+  transcript: string;
+  english_meaning: string;
+  unclear: boolean;
+  content: {
+    parts: Array<{ text: string }>;
+  };
+}
+
+export async function transcribeAuthenticatedWhatsAppVoiceFailover(
+  env: AppEnv,
+  tenantOrPhoneId: string,
+  mediaId: string,
+  webhookToken: string,
+  fetchImpl?: typeof fetch
+): Promise<WhatsAppVoiceFailoverResult> {
+  const mediaRes = await proxyAuthenticatedWhatsAppMedia(
+    env,
+    tenantOrPhoneId,
+    mediaId,
+    webhookToken,
+    'audio',
+    fetchImpl
+  );
+  if (!env.AI) {
+    throw new AppError(503, 'WORKERS_AI_UNAVAILABLE', 'Cloudflare Workers AI binding is not configured.');
+  }
+
+  const audioBuf = await mediaRes.arrayBuffer();
+  const audioBase64 = arrayBufferToBase64(audioBuf);
+  const initialPrompt =
+    'Hennessy, Glenfiddich, Don Julio, Jameson, Corona, Tusker, Shisha, Mbuzi, Tilapia, Nyama Platter, Beef Wrap, VIP booth, Corteges, Extras, M-Pesa, Split Bill, Changa, DJ shoutout, Get a Driver, Karibu, Niaje, Sasa';
+
+  const rawResult = (await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
+    audio: audioBase64,
+    task: 'transcribe',
+    vad_filter: true,
+    condition_on_previous_text: false,
+    initial_prompt: initialPrompt,
+  })) as {
+    text?: string;
+    transcription_info?: { language?: string };
+  };
+
+  const transcript = String(rawResult?.text || '').replace(/\s+/g, ' ').trim();
+  const detectedLang = String(rawResult?.transcription_info?.language || (transcript ? 'en' : '')).trim();
+  let englishMeaning = transcript;
+
+  if (transcript && detectedLang && !/^en\b/i.test(detectedLang)) {
+    try {
+      const translated = (await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
+        audio: audioBase64,
+        task: 'translate',
+        vad_filter: true,
+        condition_on_previous_text: false,
+        initial_prompt: initialPrompt,
+      })) as { text?: string };
+      const trText = String(translated?.text || '').replace(/\s+/g, ' ').trim();
+      if (trText) englishMeaning = trText;
+    } catch {
+      // Keep original transcript if optional translation pass fails
+    }
+  }
+
+  const unclear = transcript.length < 2;
+  const jsonPayload = JSON.stringify({
+    language: detectedLang || 'spoken',
+    transcript,
+    english_meaning: englishMeaning,
+    unclear,
+  });
+
+  return {
+    ok: true,
+    provider: 'cloudflare_whisper_v3_turbo',
+    language: detectedLang || 'spoken',
+    transcript,
+    english_meaning: englishMeaning,
+    unclear,
+    content: {
+      parts: [{ text: jsonPayload }],
+    },
+  };
+}
+
+export interface WhatsAppAiFailoverInput {
+  tenantName?: string;
+  location?: string;
+  tagline?: string;
+  hours?: string;
+  dressCode?: string;
+  actorName?: string;
+  actorRole?: string;
+  savedTable?: string;
+  effectiveMpesa?: string;
+  messageText: string;
+  wasVoiceNote?: boolean;
+  detectedLanguage?: string;
+  voiceEnglishMeaning?: string;
+  catalogText?: string;
+  zonesText?: string;
+  knowledgeText?: string;
+  recentHistoryText?: string;
+}
+
+export interface WhatsAppAiFailoverResult {
+  ok: boolean;
+  provider: string;
+  output: string;
+  quoted_sku?: string;
+  quoted_qty?: number;
+}
+
+export async function generateAuthenticatedWhatsAppAiFailover(
+  env: AppEnv,
+  tenantOrPhoneId: string,
+  webhookToken: string,
+  input: WhatsAppAiFailoverInput
+): Promise<WhatsAppAiFailoverResult> {
+  const tenant = await resolveAuthenticatedWebhookTenant(env, tenantOrPhoneId, webhookToken);
+  const messageText = String(input.messageText || '').trim().slice(0, 1600);
+  const venueName = String(input.tenantName || tenant.business_name || 'The Tribe Lounge').trim();
+
+  if (!messageText) {
+    return {
+      ok: true,
+      provider: 'deterministic_greeting',
+      output: `Karibu to *${venueName}*! Tap *🏠 Main Menu* below to browse live bottle & food prices, book a VIP section, or check your VIP loyalty card.`,
+    };
+  }
+
+  const shieldVerdict = evaluatePromptInjection(messageText);
+  if (shieldVerdict.blocked) {
+    return {
+      ok: true,
+      provider: 'prompt_shield',
+      output: `🔒 I can only assist with *${venueName}* official menu prices, VIP table bookings, split bills, loyalty perks, and verified M-Pesa orders. Tap below to continue!`,
+    };
+  }
+
+  const formattedMpesa = formatKenyanDisplayPhone(input.effectiveMpesa || '');
+  const actorName = String(input.actorName || 'VIP Guest').trim();
+  const location = String(input.location || 'Kenya').trim();
+  const hours = String(input.hours || 'Open Daily').trim();
+  const dressCode = String(input.dressCode || 'Smart Casual').trim();
+  const savedTable = String(input.savedTable || 'Not set').trim();
+  const catalogSlice = String(input.catalogText || '').slice(0, 3800);
+  const zonesSlice = String(input.zonesText || '').slice(0, 1200);
+  const knowledgeSlice = String(input.knowledgeText || '').slice(0, 1200);
+  const historySlice = String(input.recentHistoryText || '').slice(0, 1400);
+
+  if (env.AI) {
+    try {
+      const voiceLine = input.wasVoiceNote
+        ? `Inbound Voice Note (${input.detectedLanguage || 'spoken'}): "${messageText}"${
+            input.voiceEnglishMeaning && input.voiceEnglishMeaning !== messageText
+              ? ` (English meaning: "${input.voiceEnglishMeaning}")`
+              : ''
+          }. Reply warmly in their spoken language and briefly confirm what you heard.`
+        : '';
+
+      const systemPrompt = [
+        `You are the warm, charismatic 5-star WhatsApp VIP Host & Concierge for ${venueName} (${location}).`,
+        `Hours: ${hours} | Dress Code: ${dressCode}.`,
+        `Guest Name: ${actorName} | Active Table: ${savedTable} | Saved M-Pesa: ${formattedMpesa || 'Not set'}.`,
+        voiceLine,
+        historySlice ? `Recent Chat:\n${historySlice}` : '',
+        catalogSlice ? `Live In-Stock Menu & Exact KES Prices:\n${catalogSlice}` : '',
+        zonesSlice ? `VIP & Seating Zones:\n${zonesSlice}` : '',
+        knowledgeSlice ? `Venue Info:\n${knowledgeSlice}` : '',
+        `STRICT RULES:`,
+        `1. Keep replies warm, crisp, and WhatsApp-native (2 to 4 short lines, use *bold* for names and KES prices, NO ### headings, NO external browser URLs).`,
+        `2. Mirror the guest's language naturally (English, Kiswahili, Kenyan Sheng, Kikuyu, etc.).`,
+        `3. Quote ONLY exact KES prices from the Live Menu / VIP Zones above — NEVER invent prices or items. If an item isn't shown in the slice above, tell them to tap *🏠 Main Menu* below to browse every category.`,
+        `4. PAY-FIRST RULE: Every drink, bottle, food item, shisha, DJ shoutout, and paid VIP/Corteges/Extras section requires verified M-Pesa payment BEFORE confirmation or preparation. When quoting an order or paid booking, state the exact unpaid KES total, ask to confirm prompting ${
+          formattedMpesa ? `*${formattedMpesa}*` : 'their Safaricom M-Pesa number'
+        } (or tap *📱 Type Number* to enter another number, e.g. *0712 345 678*), and note Status: *UNPAID — confirms once M-Pesa clears*.`,
+        `5. NEVER claim an M-Pesa prompt was already sent or that an unpaid order/table is already confirmed or booked.`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const llmRes = (await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: messageText },
+        ],
+        max_tokens: 500,
+        temperature: 0.42,
+      })) as { response?: string };
+
+      const reply = String(llmRes?.response || '')
+        .replace(/^#{1,6}\s+(.+)$/gm, '*$1*')
+        .replace(/\*\*([^*\n]+)\*\*/g, '*$1*')
+        .replace(/https?:\/\/\S+/gi, '')
+        .trim();
+
+      if (reply.length >= 8) {
+        const quote = inferSingleCatalogQuote(catalogSlice, messageText, reply);
+        return {
+          ok: true,
+          provider: 'cloudflare_llama_3_3_70b',
+          output: reply,
+          ...(quote ? { quoted_sku: quote.sku, quoted_qty: quote.qty } : {}),
+        };
+      }
+    } catch (err) {
+      logEvent('warn', 'whatsapp_workers_ai_failover_error', {
+        tenantId: tenant.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  // Deterministic D1 Concierge Fallback (never fails even if both Gemini & Workers AI are unreachable)
+  const publicTenant = await resolveTenantBySlugOrHost(env, tenant.slug, undefined);
+  const edgeReply = await generateEdgeConciergeAnswer(env, publicTenant, {
+    message: messageText,
+    tableLabel: input.savedTable,
+    guestName: actorName,
+    channel: 'whatsapp',
+  });
+  const cleanEdgeText = edgeReply.reply.replace(/https?:\/\/\S+/gi, 'our WhatsApp Menu below').trim();
+  return {
+    ok: true,
+    provider: 'deterministic_edge_concierge',
+    output: cleanEdgeText,
+  };
 }

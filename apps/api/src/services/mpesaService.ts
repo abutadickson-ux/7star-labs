@@ -237,7 +237,7 @@ export async function createPublicGuestOrder(
 
   const normalizedPhone = normalizePhoneE164(input.guestPhone);
   if (normalizedPhone.length < 9) {
-    throw new AppError(400, 'INVALID_PHONE', 'Enter a valid M-Pesa mobile number (e.g. 0712345678).');
+    throw new AppError(400, 'INVALID_PHONE', 'Enter a valid M-Pesa mobile number (e.g. 0712 345 678).');
   }
 
   const guest = await env.DB.prepare(`SELECT id FROM guests WHERE tenant_id = ? AND phone_e164 = ? LIMIT 1`)
@@ -378,7 +378,7 @@ export async function initiateMpesaStkPush(
   const tenantId = asTenantId(tenant.id);
   const phoneE164 = normalizePhoneE164(rawPhone);
   if (!/^254[17]\d{8}$/.test(phoneE164)) {
-    throw new AppError(400, 'INVALID_MPESA_PHONE', 'Provide a valid Kenyan M-Pesa mobile number (07XXXXXXXX or 2547XXXXXXXX).');
+    throw new AppError(400, 'INVALID_MPESA_PHONE', 'Provide a valid Kenyan M-Pesa mobile number (e.g. 0712 345 678).');
   }
 
   const order = await env.DB.prepare(`SELECT * FROM orders WHERE id = ? AND tenant_id = ? LIMIT 1`)
@@ -387,7 +387,9 @@ export async function initiateMpesaStkPush(
   if (!order) {
     throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found in this venue.');
   }
-  if (order.status !== 'pending_payment') {
+  const alreadyPaidKes = Math.max(0, Number(order.paid_kes ?? 0));
+  const remainingKes = Math.max(0, order.total_kes - alreadyPaidKes);
+  if (order.status !== 'pending_payment' || remainingKes <= 0) {
     throw new AppError(409, 'ORDER_ALREADY_SETTLED', `Order ${order.order_ref} is already '${order.status}'.`);
   }
 
@@ -438,7 +440,7 @@ export async function initiateMpesaStkPush(
       Password: password,
       Timestamp: timestamp,
       TransactionType: 'CustomerPayBillOnline',
-      Amount: order.total_kes,
+      Amount: remainingKes,
       PartyA: phoneE164,
       PartyB: shortCode,
       PhoneNumber: phoneE164,
@@ -513,7 +515,7 @@ export async function initiateMpesaStkPush(
       checkoutRequestId,
       merchantRequestId,
       phoneE164,
-      order.total_kes,
+      remainingKes,
       providerMessage,
       nowIso,
       nowIso
@@ -530,7 +532,7 @@ export async function initiateMpesaStkPush(
       metadata: {
         attemptId,
         checkoutRequestId,
-        amountKes: order.total_kes,
+        amountKes: remainingKes,
         mode,
         tokenCacheHit,
         tokenRetriedAfter401,
@@ -544,7 +546,7 @@ export async function initiateMpesaStkPush(
     orderRef: order.order_ref,
     checkoutRequestId,
     merchantRequestId,
-    expectedAmountKes: order.total_kes,
+    expectedAmountKes: remainingKes,
     mode,
     tokenCacheHit,
     tokenRetriedAfter401,
@@ -665,8 +667,11 @@ export async function handleDarajaStkCallback(
     throw new AppError(404, 'ORDER_NOT_FOUND', 'Order linked to payment attempt no longer exists.');
   }
 
+  const alreadyPaidOnOrder = Math.max(0, Number(order.paid_kes ?? 0));
+  const expectedAttemptKes = Math.max(1, Number(attempt.expected_amount_kes || (order.total_kes - alreadyPaidOnOrder)));
+
   // Server-side pay-first amount check — NEVER emit tickets for underpayments!
-  if (paidAmountKes < order.total_kes) {
+  if (paidAmountKes < expectedAttemptKes || alreadyPaidOnOrder + paidAmountKes < order.total_kes) {
     await env.DB.batch([
       env.DB.prepare(
         `UPDATE payment_attempts
@@ -675,7 +680,7 @@ export async function handleDarajaStkCallback(
       ).bind(
         paidAmountKes,
         mpesaReceipt,
-        `Underpayment rejected: received KES ${paidAmountKes}, expected KES ${order.total_kes}`,
+        `Underpayment rejected: received KES ${paidAmountKes}, expected KES ${expectedAttemptKes}`,
         rawJson,
         nowIso,
         attempt.id,
@@ -690,15 +695,15 @@ export async function handleDarajaStkCallback(
         resourceId: order.id,
         requestId: meta.requestId,
         ipHash: meta.ipHash,
-        metadata: { expectedAmountKes: order.total_kes, paidAmountKes, mpesaReceipt, checkoutRequestId: cb.CheckoutRequestID },
+        metadata: { expectedAmountKes: expectedAttemptKes, paidAmountKes, mpesaReceipt, checkoutRequestId: cb.CheckoutRequestID },
       }),
     ]);
 
     throw new AppError(
       422,
       'UNDERPAYMENT_REJECTED',
-      `Pay-first rule violated on Daraja callback: paid KES ${paidAmountKes} < expected KES ${order.total_kes}.`,
-      { expectedAmountKes: order.total_kes, paidAmountKes, mpesaReceipt }
+      `Pay-first rule violated on Daraja callback: paid KES ${paidAmountKes} < expected KES ${expectedAttemptKes}.`,
+      { expectedAmountKes: expectedAttemptKes, paidAmountKes, mpesaReceipt }
     );
   }
 
@@ -758,7 +763,7 @@ export async function handleDarajaStkCallback(
       ledgerId,
       tenantId,
       order.id,
-      order.total_kes,
+      expectedAttemptKes,
       paidAmountKes,
       mpesaReceipt,
       `mpesa_cb:${cb.CheckoutRequestID}`,
@@ -769,7 +774,7 @@ export async function handleDarajaStkCallback(
       `UPDATE orders
        SET status = 'paid', paid_kes = ?, mpesa_receipt = ?, paid_at = ?, updated_at = ?
        WHERE id = ? AND tenant_id = ?`
-    ).bind(paidAmountKes, mpesaReceipt, nowIso, nowIso, order.id, tenantId),
+    ).bind(alreadyPaidOnOrder + paidAmountKes, mpesaReceipt, nowIso, nowIso, order.id, tenantId),
   ];
 
   let seq = nextSeq;

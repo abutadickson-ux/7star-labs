@@ -72,8 +72,25 @@ export async function hmacSha256Hex(secret: string, message: string | Uint8Array
     false,
     ['sign']
   );
-  const payload = typeof message === 'string' ? enc.encode(message) : message;
-  const sig = await crypto.subtle.sign('HMAC', key, payload);
+  const src = typeof message === 'string' ? enc.encode(message) : message;
+  const buf = new ArrayBuffer(src.byteLength);
+  new Uint8Array(buf).set(src);
+  const sig = await crypto.subtle.sign('HMAC', key, buf);
+  return bytesToHex(new Uint8Array(sig));
+}
+
+export async function hmacSha512Hex(secret: string, message: string | Uint8Array): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-512' },
+    false,
+    ['sign']
+  );
+  const src = typeof message === 'string' ? enc.encode(message) : message;
+  const buf = new ArrayBuffer(src.byteLength);
+  new Uint8Array(buf).set(src);
+  const sig = await crypto.subtle.sign('HMAC', key, buf);
   return bytesToHex(new Uint8Array(sig));
 }
 

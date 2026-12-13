@@ -20,6 +20,8 @@ interface WatchdogTenantRow {
   slug: string;
   business_name: string;
   whatsapp_phone_number_id: string;
+  whatsapp_waba_id?: string;
+  whatsapp_verify_token?: string;
   whatsapp_upstream_url: string;
   whatsapp_token_enc?: string;
 }
@@ -152,13 +154,13 @@ export async function runHealthWatchdog(
 
   const tenantsQuery = options?.tenantId
     ? env.DB.prepare(
-        `SELECT id, slug, business_name, whatsapp_phone_number_id, whatsapp_upstream_url, whatsapp_token_enc
+        `SELECT id, slug, business_name, whatsapp_phone_number_id, whatsapp_waba_id, whatsapp_verify_token, whatsapp_upstream_url, whatsapp_token_enc
          FROM tenants
          WHERE id = ? AND status = 'active'
          LIMIT 10`
       ).bind(options.tenantId)
     : env.DB.prepare(
-        `SELECT id, slug, business_name, whatsapp_phone_number_id, whatsapp_upstream_url, whatsapp_token_enc
+        `SELECT id, slug, business_name, whatsapp_phone_number_id, whatsapp_waba_id, whatsapp_verify_token, whatsapp_upstream_url, whatsapp_token_enc
          FROM tenants
          WHERE status = 'active' AND (whatsapp_upstream_url != '' OR whatsapp_phone_number_id != '')
          LIMIT ${WATCHDOG_TENANT_LIMIT}`
@@ -252,7 +254,7 @@ export async function runHealthWatchdog(
         const metaIssues: string[] = [];
         try {
           const res = await fetchFn(
-            `https://graph.facebook.com/${graphVer}/${encodeURIComponent(phoneNumberId)}?fields=id,verified_name,quality_rating,status`,
+            `https://graph.facebook.com/${graphVer}/${encodeURIComponent(phoneNumberId)}?fields=id,verified_name,quality_rating,status,webhook_configuration`,
             {
               method: 'GET',
               headers: {
@@ -267,6 +269,11 @@ export async function runHealthWatchdog(
             verified_name?: string;
             quality_rating?: string;
             status?: string;
+            webhook_configuration?: {
+              application?: string | null;
+              whatsapp_business_account?: string | null;
+              phone_number?: string | null;
+            };
             error?: { message?: string; code?: number; error_subcode?: number };
           };
 
@@ -285,6 +292,114 @@ export async function runHealthWatchdog(
             }
             if (statusUpper === 'FLAGGED' || statusUpper === 'RESTRICTED' || statusUpper === 'BANNED') {
               metaIssues.push('meta_phone_restricted');
+            }
+            if (json.webhook_configuration !== undefined) {
+              const activeHook = String(
+                json.webhook_configuration?.phone_number ||
+                  json.webhook_configuration?.whatsapp_business_account ||
+                  json.webhook_configuration?.application ||
+                  ''
+              ).trim();
+              if (!activeHook) {
+                // Attempt automatic self-heal via Meta Cloud API override_callback_uri before raising an alert
+                const apiOrigin = (env.PLATFORM_API_ORIGIN || 'https://api.7starlabs.com').replace(/\/$/, '');
+                const expectedWebhook = `${apiOrigin}/v1/webhooks/meta/${tenant.slug}`;
+                const verifyTok = String(tenant.whatsapp_verify_token || '').trim();
+                const wabaId = String(tenant.whatsapp_waba_id || '').trim();
+                const metaAppSecret = (env.META_APP_SECRET ?? '').trim();
+                let selfHealed = false;
+                if (verifyTok) {
+                  if (wabaId && metaAppSecret) {
+                    const appsRes = await fetchFn(
+                      `https://graph.facebook.com/${graphVer}/${encodeURIComponent(wabaId)}/subscribed_apps`,
+                      {
+                        method: 'GET',
+                        headers: { Authorization: `Bearer ${tenantMetaToken}` },
+                        signal: AbortSignal.timeout(8_000),
+                      }
+                    ).catch(() => null);
+                    const appsJson = (await appsRes?.json().catch(() => null)) as {
+                      data?: Array<{ whatsapp_business_api_data?: { id?: string } }>;
+                    } | null;
+                    const appId = String(appsJson?.data?.[0]?.whatsapp_business_api_data?.id || '').trim();
+                    if (appId) {
+                      const form = new URLSearchParams({
+                        object: 'whatsapp_business_account',
+                        callback_url: expectedWebhook,
+                        verify_token: verifyTok,
+                        fields: 'messages',
+                        access_token: `${appId}|${metaAppSecret}`,
+                      });
+                      const subRes = await fetchFn(
+                        `https://graph.facebook.com/${graphVer}/${encodeURIComponent(appId)}/subscriptions`,
+                        {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                          body: form.toString(),
+                          signal: AbortSignal.timeout(12_000),
+                        }
+                      ).catch(() => null);
+                      if (subRes?.ok) {
+                        selfHealed = true;
+                        await fetchFn(
+                          `https://graph.facebook.com/${graphVer}/${encodeURIComponent(wabaId)}/subscribed_apps`,
+                          {
+                            method: 'POST',
+                            headers: { Authorization: `Bearer ${tenantMetaToken}` },
+                            signal: AbortSignal.timeout(8_000),
+                          }
+                        ).catch(() => null);
+                      }
+                    }
+                  }
+                  if (wabaId) {
+                    const wRes = await fetchFn(
+                      `https://graph.facebook.com/${graphVer}/${encodeURIComponent(wabaId)}/subscribed_apps`,
+                      {
+                        method: 'POST',
+                        headers: {
+                          Authorization: `Bearer ${tenantMetaToken}`,
+                          'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                          override_callback_uri: expectedWebhook,
+                          verify_token: verifyTok,
+                        }),
+                        signal: AbortSignal.timeout(10_000),
+                      }
+                    ).catch(() => null);
+                    if (wRes?.ok) selfHealed = true;
+                  }
+                  const pRes = await fetchFn(
+                    `https://graph.facebook.com/${graphVer}/${encodeURIComponent(phoneNumberId)}`,
+                    {
+                      method: 'POST',
+                      headers: {
+                        Authorization: `Bearer ${tenantMetaToken}`,
+                        'Content-Type': 'application/json',
+                      },
+                      body: JSON.stringify({
+                        webhook_configuration: {
+                          override_callback_uri: expectedWebhook,
+                          verify_token: verifyTok,
+                        },
+                      }),
+                      signal: AbortSignal.timeout(10_000),
+                    }
+                  ).catch(() => null);
+                  if (pRes?.ok) selfHealed = true;
+                }
+                if (!selfHealed) {
+                  metaIssues.push('meta_webhook_missing');
+                  meta.error = 'Meta inbound webhook callback URL is empty (null)';
+                } else {
+                  logEvent('info', 'health_watchdog_webhook_self_healed', {
+                    tenantId: tenant.id,
+                    tenantSlug: tenant.slug,
+                    expectedWebhook,
+                  });
+                }
+              }
             }
             meta.ok = metaIssues.length === 0;
           }

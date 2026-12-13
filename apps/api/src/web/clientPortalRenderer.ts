@@ -142,10 +142,50 @@ function baseShell(
       transition: transform .15s, border-color .15s;
     }
     .concierge-fab:hover { transform: translateY(-2px); border-color: var(--gold); }
+    @keyframes pulseOnline {
+      0%, 100% { box-shadow: 0 0 0 3px rgba(34,197,94,0.28); opacity: 1; }
+      50% { box-shadow: 0 0 0 7px rgba(34,197,94,0.08); opacity: 0.85; }
+    }
+    @keyframes pulseMic {
+      0%, 100% { box-shadow: 0 0 0 3px rgba(239,68,68,0.38); }
+      50% { box-shadow: 0 0 0 8px rgba(239,68,68,0.10); }
+    }
+    @keyframes typingBounce {
+      0%, 80%, 100% { transform: translateY(0); opacity: 0.45; }
+      40% { transform: translateY(-4px); opacity: 1; }
+    }
     .concierge-dot {
       width: 9px; height: 9px; border-radius: 50%; background: var(--green);
       box-shadow: 0 0 0 4px rgba(34,197,94,0.22);
+      animation: pulseOnline 2s infinite ease-in-out;
+      flex-shrink: 0;
     }
+    .concierge-online-pill {
+      display: inline-flex; align-items: center; gap: 6px; margin-top: 4px;
+      padding: 2px 9px; border-radius: 999px; font-size: 0.71rem; font-weight: 800;
+      color: #86EFAC; background: rgba(34,197,94,0.13); border: 1px solid rgba(34,197,94,0.38);
+    }
+    .concierge-head-actions { display: flex; align-items: center; gap: 6px; }
+    .concierge-icon-btn {
+      min-width: 36px; height: 36px; padding: 0 10px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--card2); color: var(--text);
+      font-size: 0.88rem; font-weight: 700; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      transition: border-color .15s, background .15s;
+    }
+    .concierge-icon-btn:hover { border-color: var(--gold); }
+    .concierge-icon-btn.active { border-color: rgba(229,192,123,0.65); background: rgba(229,192,123,0.16); color: #FDE68A; }
+    .concierge-icon-btn.listening {
+      border-color: #EF4444; background: rgba(239,68,68,0.20); color: #FECACA;
+      animation: pulseMic 1.2s infinite ease-in-out;
+    }
+    .c-typing { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; margin-right: 6px; }
+    .c-typing span {
+      width: 6px; height: 6px; border-radius: 50%; background: var(--gold); display: inline-block;
+      animation: typingBounce 1.2s infinite ease-in-out;
+    }
+    .c-typing span:nth-child(2) { animation-delay: 0.16s; }
+    .c-typing span:nth-child(3) { animation-delay: 0.32s; }
     .concierge-drawer {
       position: fixed; right: 18px; bottom: 76px; z-index: 65;
       width: min(390px, calc(100vw - 28px)); max-height: min(560px, calc(100vh - 110px));
@@ -215,20 +255,24 @@ function baseShell(
       ? `
   <button id="conciergeFab" class="concierge-fab" type="button" aria-label="Open Live AI Concierge">
     <span class="concierge-dot"></span>
-    <span>Ask AI Concierge</span>
+    <span>Ask AI Concierge &bull; Online</span>
   </button>
   <aside id="conciergeDrawer" class="concierge-drawer" aria-label="Live Venue AI Concierge">
     <div class="concierge-head">
       <div>
         <h4>${name} AI Concierge</h4>
-        <p>Live Menu &bull; VIP Booths &bull; Instant M-Pesa Help</p>
+        <div class="concierge-online-pill"><span class="concierge-dot"></span><span id="conciergePresenceText">Online &bull; Replies Instantly</span></div>
       </div>
-      <button id="conciergeClose" class="concierge-close" type="button" aria-label="Close Concierge">&times;</button>
+      <div class="concierge-head-actions">
+        <button id="conciergeTtsBtn" class="concierge-icon-btn" type="button" aria-label="Toggle Spoken Voice Replies" title="Toggle spoken voice replies">🔇</button>
+        <button id="conciergeClose" class="concierge-close" type="button" aria-label="Close Concierge">&times;</button>
+      </div>
     </div>
     <div id="conciergeLog" class="concierge-log"></div>
     <div id="conciergeChips" class="c-chips"></div>
     <form id="conciergeForm" class="concierge-form">
-      <input id="conciergeInput" type="text" maxlength="600" placeholder="Ask prices, bottles, VIP booths..." autocomplete="off" required />
+      <button id="conciergeMic" class="concierge-icon-btn" type="button" aria-label="Tap to Speak Voice Message" title="Tap to speak (Voice Chat)">🎙️</button>
+      <input id="conciergeInput" type="text" maxlength="600" placeholder="Type or tap 🎙️ to speak..." autocomplete="off" required />
       <button id="conciergeSend" class="btn btn-gold" type="submit">Send</button>
     </form>
   </aside>
@@ -237,6 +281,9 @@ function baseShell(
       const fab = document.getElementById('conciergeFab');
       const drawer = document.getElementById('conciergeDrawer');
       const closeBtn = document.getElementById('conciergeClose');
+      const ttsBtn = document.getElementById('conciergeTtsBtn');
+      const micBtn = document.getElementById('conciergeMic');
+      const presenceText = document.getElementById('conciergePresenceText');
       const log = document.getElementById('conciergeLog');
       const chips = document.getElementById('conciergeChips');
       const form = document.getElementById('conciergeForm');
@@ -247,11 +294,59 @@ function baseShell(
       const qsTable = new URLSearchParams(location.search).get('table') || '';
       let initialized = false;
       let busy = false;
+      let voiceRepliesEnabled = false;
+      let userExplicitlyMuted = false;
+      let recognition = null;
+      let isListening = false;
+
+      function setPresence(label) {
+        if (presenceText) presenceText.textContent = label;
+      }
+
+      function updateTtsUi() {
+        if (!ttsBtn) return;
+        ttsBtn.textContent = voiceRepliesEnabled ? '🔊' : '🔇';
+        ttsBtn.classList.toggle('active', voiceRepliesEnabled);
+        ttsBtn.title = voiceRepliesEnabled ? 'Voice replies ON (tap to mute)' : 'Voice replies OFF (tap to enable)';
+      }
+
+      function speakReply(rawText) {
+        if (!voiceRepliesEnabled || typeof window.speechSynthesis === 'undefined') return;
+        try {
+          window.speechSynthesis.cancel();
+          const cleanSpeech = String(rawText || '')
+            .replace(/https?:\/\/\S+/g, '')
+            .replace(/[*_~\x60#>•]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 420);
+          if (!cleanSpeech) return;
+          const utter = new SpeechSynthesisUtterance(cleanSpeech);
+          utter.lang = 'en-KE';
+          utter.rate = 1.03;
+          window.speechSynthesis.speak(utter);
+        } catch (_e) {}
+      }
 
       function appendBubble(text, role, blocked) {
         const div = document.createElement('div');
         div.className = 'c-bubble ' + role + (blocked ? ' blocked' : '');
         div.textContent = text;
+        log.appendChild(div);
+        log.scrollTop = log.scrollHeight;
+        return div;
+      }
+
+      function appendTypingBubble() {
+        const div = document.createElement('div');
+        div.className = 'c-bubble bot';
+        const dots = document.createElement('span');
+        dots.className = 'c-typing';
+        dots.innerHTML = '<span></span><span></span><span></span>';
+        const txt = document.createElement('span');
+        txt.textContent = 'Concierge is typing...';
+        div.appendChild(dots);
+        div.appendChild(txt);
         log.appendChild(div);
         log.scrollTop = log.scrollHeight;
         return div;
@@ -275,19 +370,20 @@ function baseShell(
             b.type = 'button';
             b.className = 'c-chip';
             b.textContent = act.label;
-            b.addEventListener('click', function() { sendPrompt(act.message); });
+            b.addEventListener('click', function() { sendPrompt(act.message, false, false); });
             chips.appendChild(b);
           }
         });
       }
 
-      async function sendPrompt(messageText, silentUser) {
+      async function sendPrompt(messageText, silentUser, fromVoice) {
         const clean = String(messageText || '').trim();
         if (!clean || busy) return;
         busy = true;
         sendBtn.disabled = true;
-        if (!silentUser) appendBubble(clean, 'user', false);
-        const pending = appendBubble('Checking live venue menu...', 'bot', false);
+        setPresence('Online • Typing...');
+        if (!silentUser) appendBubble((fromVoice ? '🎙️ ' : '') + clean, 'user', false);
+        const pending = appendTypingBubble();
         try {
           const res = await fetch('/v1/public/agent/chat', {
             method: 'POST',
@@ -304,12 +400,98 @@ function baseShell(
           pending.textContent = json.data.reply;
           if (json.data.blocked) pending.classList.add('blocked');
           renderChips(json.data.quickActions || []);
+          if (!silentUser && !json.data.blocked) {
+            speakReply(json.data.reply);
+          }
         } catch (err) {
           pending.textContent = (err && err.message) || 'Unable to reach concierge right now. Please try again.';
         } finally {
           busy = false;
           sendBtn.disabled = false;
+          setPresence('Online • Replies Instantly');
           log.scrollTop = log.scrollHeight;
+        }
+      }
+
+      if (ttsBtn) {
+        ttsBtn.addEventListener('click', function() {
+          voiceRepliesEnabled = !voiceRepliesEnabled;
+          userExplicitlyMuted = !voiceRepliesEnabled;
+          if (!voiceRepliesEnabled && typeof window.speechSynthesis !== 'undefined') {
+            try { window.speechSynthesis.cancel(); } catch (_e) {}
+          }
+          updateTtsUi();
+        });
+      }
+
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (micBtn) {
+        if (!SpeechRec) {
+          micBtn.addEventListener('click', function() {
+            appendBubble('🎙️ Browser voice microphone is supported on Chrome, Edge, and Safari. You can also send voice notes directly on WhatsApp!', 'bot', false);
+          });
+        } else {
+          recognition = new SpeechRec();
+          recognition.lang = 'en-KE';
+          recognition.interimResults = true;
+          recognition.continuous = false;
+          let finalTranscript = '';
+
+          recognition.onstart = function() {
+            isListening = true;
+            finalTranscript = '';
+            micBtn.classList.add('listening');
+            input.placeholder = 'Listening... speak your order or question';
+            setPresence('Online • Listening to voice...');
+          };
+
+          recognition.onresult = function(ev) {
+            let interim = '';
+            finalTranscript = '';
+            for (let i = 0; i < ev.results.length; i++) {
+              const seg = ev.results[i][0].transcript;
+              if (ev.results[i].isFinal) finalTranscript += seg + ' ';
+              else interim += seg;
+            }
+            input.value = (finalTranscript + interim).trim();
+          };
+
+          recognition.onerror = function(ev) {
+            isListening = false;
+            micBtn.classList.remove('listening');
+            input.placeholder = 'Type or tap 🎙️ to speak...';
+            setPresence('Online • Replies Instantly');
+            if (ev && ev.error === 'not-allowed') {
+              appendBubble('🎙️ Microphone permission is blocked in your browser settings. Allow microphone access or type your message below.', 'bot', false);
+            }
+          };
+
+          recognition.onend = function() {
+            isListening = false;
+            micBtn.classList.remove('listening');
+            input.placeholder = 'Type or tap 🎙️ to speak...';
+            setPresence('Online • Replies Instantly');
+            const spoken = input.value.trim();
+            if (spoken && !busy) {
+              if (!userExplicitlyMuted) {
+                voiceRepliesEnabled = true;
+                updateTtsUi();
+              }
+              input.value = '';
+              sendPrompt(spoken, false, true);
+            }
+          };
+
+          micBtn.addEventListener('click', function() {
+            if (busy) return;
+            if (isListening) {
+              try { recognition.stop(); } catch (_e) {}
+              return;
+            }
+            try {
+              recognition.start();
+            } catch (_e) {}
+          });
         }
       }
 
@@ -319,9 +501,11 @@ function baseShell(
         if (shouldOpen) {
           if (!initialized) {
             initialized = true;
-            sendPrompt('Hi', true);
+            sendPrompt('Hi', true, false);
           }
           input.focus();
+        } else if (isListening && recognition) {
+          try { recognition.stop(); } catch (_e) {}
         }
       }
 
@@ -332,7 +516,7 @@ function baseShell(
         const val = input.value.trim();
         if (!val) return;
         input.value = '';
-        sendPrompt(val, false);
+        sendPrompt(val, false, false);
       });
     })();
   </script>`
@@ -354,14 +538,14 @@ export function renderClientHubHtml(tenant: PublicTenantRow): string {
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
         <div>
           <h2>Welcome to ${esc(tenant.business_name)}</h2>
-          <p class="muted">Order directly from your table with instant M-Pesa Pay-First routing, or claim your digital VIP loyalty pass.</p>
+          <p class="muted">Tap your drinks &amp; dishes below, pay on your phone via M-Pesa or Visa/Mastercard, and relax while we bring everything to your table.</p>
         </div>
         ${kitchenBadge}
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
-        <a class="btn btn-gold" href="/join">Join VIP &amp; Save Pass</a>
-        <a class="btn btn-ghost" href="#order-section">Order to Table</a>
-        <form id="lookupForm" style="display:flex;gap:8px;flex:1;min-width:230px;max-width:340px;">
+        <a class="btn btn-gold" href="#order-section">🍹 Order to Table</a>
+        <a class="btn btn-ghost" href="/join">⭐ Get Free VIP Card</a>
+        <form id="lookupForm" style="display:flex;gap:8px;flex:1;min-width:220px;max-width:340px;">
           <input id="lookupCode" placeholder="Open VIP Card (e.g. VIP-84F2A1)" style="padding:9px 12px;" />
           <button class="btn btn-ghost" type="submit">Open</button>
         </form>
@@ -369,33 +553,36 @@ export function renderClientHubHtml(tenant: PublicTenantRow): string {
     </section>
 
     <section class="card" id="order-section">
-      <h2>Table Order &amp; Pay-First Checkout</h2>
-      <p class="muted">All totals are calculated live by the venue server. Orders route atomically to Kitchen &amp; Bar the second M-Pesa confirms payment.</p>
-      <div class="grid grid-2" style="margin-top:14px;">
+      <h2>Order Straight to Your Table</h2>
+      <p class="muted">Choose your table, tap <strong>+</strong> on what you want, and confirm payment. Kitchen &amp; Bar start preparing immediately.</p>
+      <div class="grid grid-3" style="margin-top:14px;">
         <div>
-          <label for="tableSelect">Your Table / Section</label>
+          <label for="tableSelect">1. Your Table</label>
           <select id="tableSelect"><option value="VIP-1">VIP-1</option></select>
         </div>
         <div>
-          <label for="guestName">Your Name</label>
-          <input id="guestName" placeholder="e.g. Wanjiku Kamau" />
+          <label for="guestName">2. Your First Name</label>
+          <input id="guestName" placeholder="e.g. Alex" />
         </div>
         <div>
-          <label for="guestPhone">M-Pesa Mobile Number</label>
+          <label for="guestPhone">3. Phone Number (M-Pesa / Updates)</label>
           <input id="guestPhone" placeholder="0712 345 678" inputmode="tel" />
         </div>
       </div>
 
-      <div id="menuList" class="grid grid-2" style="margin-top:16px;">
-        <p class="muted">Loading live venue menu...</p>
+      <input id="guestMenuSearch" placeholder="Search drinks, bottles, platters..." style="margin-top:14px;" />
+      <div id="guestCatPills" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;"></div>
+
+      <div id="menuList" class="grid grid-2" style="margin-top:14px;">
+        <p class="muted">Loading menu...</p>
       </div>
 
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px;padding-top:14px;border-top:1px solid var(--border);">
         <div>
-          <div class="muted">Server-Verified Cart Total</div>
-          <div id="cartTotal" style="font-size:1.35rem;font-weight:800;color:var(--gold);">KES 0</div>
+          <div class="muted">Your Order Total</div>
+          <div id="cartTotal" style="font-size:1.4rem;font-weight:900;color:var(--gold);">KES 0</div>
         </div>
-        <button id="placeOrderBtn" class="btn" type="button">Create Pay-First Order &rarr;</button>
+        <button id="placeOrderBtn" class="btn btn-gold" type="button" style="padding:13px 22px;font-size:0.98rem;">Continue to Payment &rarr;</button>
       </div>
       <div id="hubMsg" class="msg"></div>
     </section>
@@ -405,6 +592,8 @@ export function renderClientHubHtml(tenant: PublicTenantRow): string {
     const SLUG = ${JSON.stringify(tenant.slug)};
     const cart = new Map();
     let menuItems = [];
+    let guestActiveCat = 'ALL';
+    let guestSearchQ = '';
 
     const qs = new URLSearchParams(location.search);
     const urlTable = qs.get('table');
@@ -429,14 +618,48 @@ export function renderClientHubHtml(tenant: PublicTenantRow): string {
       document.getElementById('cartTotal').textContent = 'KES ' + total.toLocaleString();
     }
 
+    function renderGuestCategoryPills() {
+      const box = document.getElementById('guestCatPills');
+      if (!box) return;
+      const cats = ['ALL'].concat(Array.from(new Set(menuItems.map(i => i.category))));
+      box.innerHTML = cats.map(c =>
+        '<button type="button" class="nav-btn' + (c === guestActiveCat ? ' active' : '') + '" data-gcat="' + c.replace(/"/g, '&quot;') + '" style="padding:6px 12px;border-radius:999px;cursor:pointer;">' +
+        (c === 'ALL' ? 'All Items' : c.replace(/</g, '&lt;')) + '</button>'
+      ).join('');
+      box.querySelectorAll('[data-gcat]').forEach(b => {
+        b.addEventListener('click', () => {
+          guestActiveCat = b.getAttribute('data-gcat');
+          renderGuestCategoryPills();
+          renderMenu();
+        });
+      });
+    }
+
+    const searchInp = document.getElementById('guestMenuSearch');
+    if (searchInp) {
+      searchInp.addEventListener('input', (e) => {
+        guestSearchQ = e.target.value.trim().toLowerCase();
+        renderMenu();
+      });
+    }
+
     function renderMenu() {
       const container = document.getElementById('menuList');
       if (!menuItems.length) {
         container.innerHTML = '<p class="muted">No menu items currently available.</p>';
         return;
       }
+      const filtered = menuItems.filter(item => {
+        if (guestActiveCat !== 'ALL' && item.category !== guestActiveCat) return false;
+        if (guestSearchQ && (item.name + ' ' + item.category).toLowerCase().indexOf(guestSearchQ) === -1) return false;
+        return true;
+      });
       container.innerHTML = '';
-      for (const item of menuItems) {
+      if (!filtered.length) {
+        container.innerHTML = '<p class="muted">No items match your search.</p>';
+        return;
+      }
+      for (const item of filtered) {
         const qty = cart.get(item.id) || 0;
         const maxQty = item.stock_qty !== null && item.stock_qty !== undefined ? Math.min(20, Number(item.stock_qty)) : 20;
         const lowBadge = item.stock_qty !== null && item.stock_qty !== undefined && item.stock_qty <= (item.low_stock_threshold ?? 3)
@@ -496,6 +719,7 @@ export function renderClientHubHtml(tenant: PublicTenantRow): string {
             sel.prepend(custom);
           }
         }
+        renderGuestCategoryPills();
         renderMenu();
         updateCartTotal();
       } catch (err) {
@@ -510,7 +734,7 @@ export function renderClientHubHtml(tenant: PublicTenantRow): string {
       const tableLabel = document.getElementById('tableSelect').value;
       if (!items.length) return showMsg('Add at least one drink or dish before placing an order.', false);
       if (guestName.length < 2) return showMsg('Enter your name so servers can deliver to your table.', false);
-      if (guestPhone.length < 9) return showMsg('Enter your M-Pesa phone number (e.g. 0712345678).', false);
+      if (guestPhone.length < 9) return showMsg('Enter your M-Pesa phone number (e.g. 0712 345 678).', false);
 
       const btn = document.getElementById('placeOrderBtn');
       btn.disabled = true;
@@ -552,7 +776,7 @@ export function renderClientJoinHtml(tenant: PublicTenantRow): string {
       <p class="muted">Register in 15 seconds to earn instant loyalty points, birthday VIP bottle perks, and your anti-fraud rotating pass with Google Wallet lockscreen notifications.</p>
       <form id="joinForm" style="margin-top:14px;">
         <label for="fullName">Full Name</label>
-        <input id="fullName" required placeholder="e.g. Brian Ochieng" />
+        <input id="fullName" required placeholder="e.g. Alex Kamau" />
 
         <label for="phone">Mobile Number (WhatsApp / M-Pesa)</label>
         <input id="phone" required inputmode="tel" placeholder="0712 345 678" />
@@ -561,7 +785,7 @@ export function renderClientJoinHtml(tenant: PublicTenantRow): string {
         <input id="birthDate" type="date" />
 
         <label for="tableLabel">Current Table (optional)</label>
-        <input id="tableLabel" placeholder="e.g. VIP-1 or Gate" />
+        <input id="tableLabel" placeholder="e.g. VIP-1" />
 
         <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
           <button id="joinBtn" class="btn btn-gold" type="submit">Activate My VIP Pass &amp; Wallet Card</button>
@@ -659,6 +883,7 @@ export function renderClientCardHtml(tenant: PublicTenantRow, cardCode: string):
           <img id="qrImg" alt="Live Rotating VIP QR" width="210" height="210" style="display:block;border-radius:8px;" />
           <div id="qrCodeLabel" style="color:#0B0D12;font-weight:800;font-size:0.85rem;margin-top:6px;">${cleanCode}</div>
         </div>
+        <div style="font-size:0.8rem;font-weight:800;color:#86EFAC;margin-bottom:4px;" id="eatClock">Live Pass &bull; Checking EAT clock...</div>
         <div class="muted" id="timerText">Live Anti-Fraud Rotating QR &bull; Refreshes every 120s (screenshots blocked)</div>
         <div class="progress-track"><div id="timerBar" class="progress-bar" style="width:100%;"></div></div>
       </div>
@@ -687,13 +912,25 @@ export function renderClientCardHtml(tenant: PublicTenantRow, cardCode: string):
         document.getElementById('guestTitle').textContent = d.guest.fullName;
         document.getElementById('pointsVal').textContent = Number(d.guest.loyaltyPoints).toLocaleString();
         document.getElementById('qrCodeLabel').textContent = d.guest.cardCode + ' • SIG ' + d.rotatingQr.sig.slice(0, 8).toUpperCase();
-        document.getElementById('qrImg').src =
-          'https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=6&data=' +
-          encodeURIComponent(d.rotatingQr.verifyUrl);
+        document.getElementById('qrImg').src = d.rotatingQr.qrDataUri;
+        const updateEatClock = () => {
+          const clockEl = document.getElementById('eatClock');
+          if (!clockEl) return;
+          const eatNow = new Intl.DateTimeFormat('en-GB', {
+            timeZone: 'Africa/Nairobi',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+          }).format(new Date());
+          clockEl.textContent = '● Live Pass • ' + eatNow + ' EAT';
+        };
+        updateEatClock();
         remaining = Math.max(5, Number(d.rotatingQr.expiresInSeconds || 120));
         if (tickTimer) clearInterval(tickTimer);
         tickTimer = setInterval(() => {
           remaining = Math.max(0, remaining - 1);
+          updateEatClock();
           document.getElementById('timerText').textContent =
             'Anti-Fraud Rotating QR valid for ' + remaining + 's — screenshots expire automatically';
           document.getElementById('timerBar').style.width = Math.round((remaining / 120) * 100) + '%';
@@ -742,19 +979,42 @@ export function renderClientCardHtml(tenant: PublicTenantRow, cardCode: string):
 export function renderClientPayHtml(tenant: PublicTenantRow): string {
   const body = `
     <section class="card">
-      <h2>Pay-First M-Pesa Checkout</h2>
-      <p class="muted">Station tickets route automatically to Kitchen &amp; Bar the instant M-Pesa confirms full payment.</p>
+      <h2>Pay-First Checkout — M-Pesa &amp; Visa / Mastercard</h2>
+      <p class="muted">Station tickets route automatically to Kitchen &amp; Bar the instant M-Pesa or Visa/Mastercard confirms full KES payment.</p>
 
       <div id="orderBox" style="margin-top:14px;">
         <p class="muted">Enter an Order ID or place an order from the <a href="/" style="color:var(--gold);text-decoration:underline;">Table Menu</a>.</p>
       </div>
 
       <form id="stkForm" style="margin-top:14px;display:none;">
-        <label for="mpesaPhone">M-Pesa Phone Number</label>
-        <input id="mpesaPhone" required inputmode="tel" placeholder="0712 345 678" />
-        <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;">
-          <button id="stkBtn" class="btn btn-gold" type="submit">Send M-Pesa STK Prompt</button>
-          <button id="refreshBtn" class="btn btn-ghost" type="button">Check Payment Status</button>
+        <div class="grid grid-2">
+          <div class="card" style="background:var(--bg2);margin-bottom:0;">
+            <h3>📲 Option 1: M-Pesa STK Push</h3>
+            <label for="mpesaPhone">M-Pesa Number to Prompt</label>
+            <input id="mpesaPhone" inputmode="tel" placeholder="0712 345 678" />
+            <div id="stkStep1" style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;">
+              <button id="reviewPayBtn" class="btn btn-gold" type="button">Pay via M-Pesa STK</button>
+              <button id="refreshBtn" class="btn btn-ghost" type="button">Check Status</button>
+            </div>
+            <div id="stkConfirmBox" class="card" style="margin-top:12px;display:none;background:var(--card);border-color:rgba(229,192,123,0.45);margin-bottom:0;">
+              <div style="font-weight:800;margin-bottom:6px;">Confirm M-Pesa Payment</div>
+              <div id="stkConfirmSummary" class="muted" style="margin-bottom:12px;"></div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <button id="stkBtn" class="btn btn-gold" type="submit">Confirm &amp; Prompt This Number</button>
+                <button id="changePhoneBtn" class="btn btn-ghost" type="button">Type Different Number</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="background:var(--bg2);margin-bottom:0;">
+            <h3>💳 Option 2: Visa / Mastercard / Apple Pay</h3>
+            <p class="muted">Visiting from abroad or paying on corporate card? Settle securely in KES with instant table dispatch.</p>
+            <label for="cardEmail">Receipt Email (Optional)</label>
+            <input id="cardEmail" type="email" placeholder="guest@example.com" />
+            <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;">
+              <button id="cardCheckoutBtn" class="btn" type="button" style="width:100%;">💳 Pay by Visa / Mastercard / Apple Pay</button>
+            </div>
+          </div>
         </div>
       </form>
 
@@ -771,14 +1031,20 @@ export function renderClientPayHtml(tenant: PublicTenantRow): string {
     const qs = new URLSearchParams(location.search);
     const orderId = qs.get('order') || '';
     const presetPhone = qs.get('phone') || '';
+    const callbackCardRef = qs.get('card_ref') || qs.get('reference') || qs.get('trxref') || '';
+    const callbackTrackingId = qs.get('OrderTrackingId') || '';
+    const autoCard = qs.get('autocard') === '1';
     if (presetPhone) document.getElementById('mpesaPhone').value = presetPhone;
     let pollHandle = null;
+    let autoCardTriggered = false;
 
     function showPayMsg(text, ok) {
       const el = document.getElementById('payMsg');
       el.textContent = text;
       el.className = 'msg show ' + (ok ? 'ok' : 'err');
     }
+
+    let currentRemainingKes = 0;
 
     async function refreshOrder() {
       if (!orderId) return;
@@ -788,19 +1054,33 @@ export function renderClientPayHtml(tenant: PublicTenantRow): string {
         if (!res.ok || !json.ok) throw new Error(json.error?.message || 'Order not found');
         const { order, items, tickets } = json.data;
         const badgeCls = order.status === 'paid' || order.status === 'dispatched' ? 'ok' : 'warn';
+        const totalKes = Math.max(0, Number(order.total_kes || 0));
+        const paidKes = Math.max(0, Number(order.paid_kes || 0));
+        const remainingKes = Math.max(0, totalKes - paidKes);
+        currentRemainingKes = remainingKes;
         const lines = (items || []).map(i =>
           '<div class="menu-row"><span>' + i.quantity + 'x ' + i.item_name.replace(/</g, '&lt;') + '</span><strong>KES ' + Number(i.line_total_kes).toLocaleString() + '</strong></div>'
         ).join('');
+        const amountSummary = remainingKes > 0 && paidKes > 0
+          ? 'Remaining to Pay: KES ' + remainingKes.toLocaleString() + ' <span class="muted">(Paid KES ' + paidKes.toLocaleString() + ' of KES ' + totalKes.toLocaleString() + ')</span>'
+          : remainingKes > 0
+            ? 'Remaining to Pay: KES ' + remainingKes.toLocaleString()
+            : 'Settled in Full: KES ' + totalKes.toLocaleString();
         document.getElementById('orderBox').innerHTML =
           '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">' +
             '<div><strong>' + order.order_ref + '</strong> &bull; Table ' + order.table_label.replace(/</g, '&lt;') + ' &bull; ' + order.guest_name.replace(/</g, '&lt;') + '</div>' +
             '<span class="badge ' + badgeCls + '">' + String(order.status).toUpperCase() + '</span>' +
           '</div>' +
           '<div class="grid">' + lines + '</div>' +
-          '<div style="margin-top:12px;font-size:1.25rem;font-weight:900;color:var(--gold);">Total Due: KES ' + Number(order.total_kes).toLocaleString() +
+          '<div style="margin-top:12px;font-size:1.25rem;font-weight:900;color:var(--gold);">' + amountSummary +
           (order.mpesa_receipt ? ' &bull; Receipt: ' + order.mpesa_receipt : '') + '</div>';
 
-        document.getElementById('stkForm').style.display = order.status === 'pending_payment' ? 'block' : 'none';
+        const showPayForm = order.status === 'pending_payment' && remainingKes > 0;
+        document.getElementById('stkForm').style.display = showPayForm ? 'block' : 'none';
+        if (!showPayForm) {
+          document.getElementById('stkConfirmBox').style.display = 'none';
+          document.getElementById('stkStep1').style.display = 'flex';
+        }
 
         if (tickets && tickets.length) {
           document.getElementById('ticketsBox').style.display = 'block';
@@ -815,8 +1095,40 @@ export function renderClientPayHtml(tenant: PublicTenantRow): string {
       }
     }
 
+    document.getElementById('reviewPayBtn').addEventListener('click', () => {
+      const phoneInput = document.getElementById('mpesaPhone');
+      const phoneVal = phoneInput.value.trim();
+      if (phoneVal.replace(/\\D/g, '').length < 9) {
+        phoneInput.focus();
+        return showPayMsg('Enter the M-Pesa number to prompt (e.g. 0712 345 678).', false);
+      }
+      document.getElementById('stkConfirmSummary').innerHTML =
+        'Send M-Pesa STK prompt for <strong>KES ' + Number(currentRemainingKes).toLocaleString() + '</strong> (remaining balance) to <strong>' + phoneVal.replace(/</g, '&lt;') + '</strong>?';
+      document.getElementById('stkStep1').style.display = 'none';
+      document.getElementById('stkConfirmBox').style.display = 'block';
+    });
+
+    document.getElementById('changePhoneBtn').addEventListener('click', () => {
+      document.getElementById('stkConfirmBox').style.display = 'none';
+      document.getElementById('stkStep1').style.display = 'flex';
+      const phoneInput = document.getElementById('mpesaPhone');
+      phoneInput.focus();
+      phoneInput.select();
+    });
+
+    document.getElementById('mpesaPhone').addEventListener('input', () => {
+      if (document.getElementById('stkConfirmBox').style.display === 'block') {
+        document.getElementById('stkConfirmBox').style.display = 'none';
+        document.getElementById('stkStep1').style.display = 'flex';
+      }
+    });
+
     document.getElementById('stkForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (document.getElementById('stkConfirmBox').style.display !== 'block') {
+        document.getElementById('reviewPayBtn').click();
+        return;
+      }
       const btn = document.getElementById('stkBtn');
       btn.disabled = true;
       try {
@@ -836,8 +1148,60 @@ export function renderClientPayHtml(tenant: PublicTenantRow): string {
       }
     });
 
+    document.getElementById('cardCheckoutBtn').addEventListener('click', async () => {
+      if (!orderId) return showPayMsg('Place an order from the Table Menu first.', false);
+      const btn = document.getElementById('cardCheckoutBtn');
+      btn.disabled = true;
+      try {
+        const emailVal = document.getElementById('cardEmail').value.trim();
+        const res = await fetch('/v1/public/orders/' + encodeURIComponent(orderId) + '/card-checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ customerEmail: emailVal || undefined }),
+        });
+        const json = await res.json();
+        if (!res.ok || !json.ok) throw new Error(json.error?.message || 'Card checkout unavailable');
+        if (json.data.mode === 'card_live' && json.data.checkoutUrl) {
+          showPayMsg('Redirecting securely to Visa / Mastercard gateway...', true);
+          location.href = json.data.checkoutUrl;
+          return;
+        }
+        showPayMsg(json.data.message || 'Use M-Pesa STK on the left while card gateway credentials are being activated.', false);
+      } catch (err) {
+        showPayMsg(err.message || 'Unable to start card checkout', false);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    async function verifyReturnedCardIfPresent() {
+      if (!orderId || (!callbackCardRef && !callbackTrackingId)) return;
+      try {
+        showPayMsg('Verifying your Visa / Mastercard payment with venue ledger...', true);
+        const res = await fetch('/v1/public/orders/' + encodeURIComponent(orderId) + '/card-verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            reference: callbackCardRef || callbackTrackingId,
+            orderTrackingId: callbackTrackingId || undefined,
+          }),
+        });
+        const json = await res.json();
+        if (res.ok && json.ok && json.data.settled) {
+          showPayMsg('Card payment verified (' + json.data.providerReceipt + ')! Firing Kitchen & Bar tickets...', true);
+        }
+      } catch {}
+    }
+
     document.getElementById('refreshBtn').addEventListener('click', refreshOrder);
-    refreshOrder();
+    verifyReturnedCardIfPresent().finally(() => {
+      refreshOrder().then(() => {
+        if (autoCard && !autoCardTriggered && currentRemainingKes > 0) {
+          autoCardTriggered = true;
+          document.getElementById('cardEmail').focus();
+        }
+      });
+    });
   </script>`;
 
   return baseShell(tenant, 'Pay-First Checkout', body, script, 'pay');
@@ -852,7 +1216,10 @@ export function renderClientOpsHtml(tenant: PublicTenantRow): string {
           <h2>${esc(tenant.business_name)} — Staff Operations Console</h2>
           <p class="muted">Tenant-isolated staff portal bound exclusively to <code>${esc(tenant.slug)}</code> on <code>${esc(origin.replace(/^https:\/\//, ''))}</code>.</p>
         </div>
-        <span class="badge ok" id="opsAuthBadge">Not Signed In</span>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <a href="/pos" class="btn btn-gold" style="padding:8px 13px;font-size:0.84rem;">⚡ Open Tap-POS &amp; Blind Stock PWA</a>
+          <span class="badge ok" id="opsAuthBadge">Not Signed In</span>
+        </div>
       </div>
 
       <form id="opsLoginForm" class="grid grid-3" style="margin-top:14px;">
@@ -942,7 +1309,7 @@ export function renderClientOpsHtml(tenant: PublicTenantRow): string {
       document.getElementById('qrStudioGrid').innerHTML = links.map(l =>
         '<div class="menu-row" style="align-items:center;">' +
           '<div><strong>' + l.label + '</strong><div class="muted" style="word-break:break-all;font-size:0.78rem;">' + l.url + '</div></div>' +
-          '<img width="74" height="74" style="background:#fff;padding:4px;border-radius:8px;" src="https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=' + encodeURIComponent(l.url) + '" alt="' + l.label + '" />' +
+          '<img width="74" height="74" style="background:#fff;padding:4px;border-radius:8px;" src="/v1/public/qr.svg?data=' + encodeURIComponent(l.url) + '" alt="' + l.label + '" />' +
         '</div>'
       ).join('');
     }
@@ -1074,7 +1441,7 @@ export function renderClientReserveHtml(tenant: PublicTenantRow): string {
         <div class="grid grid-2">
           <div>
             <label for="rName">Full Name *</label>
-            <input id="rName" required placeholder="e.g. Brian Ochieng" />
+            <input id="rName" required placeholder="e.g. Alex Kamau" />
           </div>
           <div>
             <label for="rPhone">Mobile Number (WhatsApp / M-Pesa) *</label>

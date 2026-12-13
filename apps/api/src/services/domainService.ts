@@ -1,3 +1,4 @@
+import { renderSVG } from 'uqr';
 import {
   asTenantId,
   buildDefaultClientHostname,
@@ -147,6 +148,7 @@ export async function getPublicVenueBundle(env: AppEnv, tenant: PublicTenantRow)
         reserveBooth: `${clientOrigin}/reserve`,
         payPortal: `${clientOrigin}/pay`,
         staffOps: `${clientOrigin}/ops`,
+        staffPos: `${clientOrigin}/pos`,
       },
     },
     zones: zonesRes.results,
@@ -186,6 +188,15 @@ export async function getPublicVipCardView(env: AppEnv, tenant: PublicTenantRow,
   const sig = await signRotatingDoorToken(tenant.door_qr_secret, guest.card_code, slot);
   const expiresInSeconds = Math.ceil(((slot + 1) * ROTATION_WINDOW_MS - nowMs) / 1000);
   const clientOrigin = getTenantClientOrigin(tenant, env.PLATFORM_BASE_DOMAIN ?? '7starlabs.com');
+  const verifyUrl = `${clientOrigin}/door?code=${encodeURIComponent(guest.card_code)}&t=${slot}&sig=${sig}`;
+  const qrSvg = renderSVG(verifyUrl, {
+    ecc: 'M',
+    border: 2,
+    pixelSize: 8,
+    blackColor: '#0B0D12',
+    whiteColor: '#FFFFFF',
+  });
+  const qrDataUri = `data:image/svg+xml;utf8,${encodeURIComponent(qrSvg)}`;
 
   return {
     venue: {
@@ -212,7 +223,8 @@ export async function getPublicVipCardView(env: AppEnv, tenant: PublicTenantRow,
       sig,
       expiresInSeconds,
       rotationWindowSeconds: 120,
-      verifyUrl: `${clientOrigin}/door?code=${encodeURIComponent(guest.card_code)}&t=${slot}&sig=${sig}`,
+      verifyUrl,
+      qrDataUri,
     },
     wallet: {
       supported: true,

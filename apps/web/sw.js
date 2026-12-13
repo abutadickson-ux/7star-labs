@@ -1,4 +1,4 @@
-const CACHE = '7star-pwa-v2';
+const CACHE = '7star-pwa-v3-harbor';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

@@ -52,6 +52,7 @@ export const PERMISSIONS = [
   'reports:read',
   'reports:close',
   'inventory:write',
+  'stock:blind_count',
   'reservations:read',
   'reservations:write',
   'inbox:read',
@@ -91,6 +92,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<StaffRole, readonly Permission[]>
     'reports:read',
     'reports:close',
     'inventory:write',
+    'stock:blind_count',
     'reservations:read',
     'reservations:write',
     'inbox:read',
@@ -121,6 +123,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<StaffRole, readonly Permission[]>
     'reports:read',
     'reports:close',
     'inventory:write',
+    'stock:blind_count',
     'reservations:read',
     'reservations:write',
     'inbox:read',
@@ -139,12 +142,13 @@ export const ROLE_PERMISSIONS: Readonly<Record<StaffRole, readonly Permission[]>
     'guests:read',
     'reports:read',
     'reports:close',
+    'stock:blind_count',
     'reservations:read',
     'inbox:read',
     'inbox:write',
   ],
-  kitchen: ['stations:read', 'stations:dispatch', 'menu:read'],
-  bar: ['stations:read', 'stations:dispatch', 'menu:read'],
+  kitchen: ['stations:read', 'stations:dispatch', 'menu:read', 'stock:blind_count'],
+  bar: ['stations:read', 'stations:dispatch', 'menu:read', 'stock:blind_count', 'orders:read', 'orders:create'],
   dj: ['stations:read', 'stations:dispatch', 'menu:read'],
   bouncer: ['door:verify', 'door:audit:read', 'guests:read', 'reservations:read'],
 };
@@ -314,6 +318,8 @@ export const CreateMenuItemSchema = z.object({
   sku: z.string().trim().min(2).max(48).regex(/^[A-Z0-9_-]+$/i),
   category: z.string().trim().min(2).max(64),
   name: z.string().trim().min(2).max(120),
+  description: z.string().trim().max(400).optional(),
+  imageUrl: z.string().trim().url().max(512).optional().or(z.literal('')),
   priceKes: z.number().int().min(50).max(5_000_000),
   station: StationEnum,
   available: z.boolean().default(true),
@@ -327,6 +333,8 @@ export const UpdateMenuItemSchema = z.object({
   station: StationEnum.optional(),
   name: z.string().trim().min(2).max(120).optional(),
   category: z.string().trim().min(2).max(64).optional(),
+  description: z.string().trim().max(400).optional(),
+  imageUrl: z.string().trim().url().max(512).optional().or(z.literal('')),
   stockQty: z.number().int().min(0).max(100_000).nullable().optional(),
   lowStockThreshold: z.number().int().min(0).max(1000).optional(),
 });
@@ -892,6 +900,374 @@ export const ClusterHeartbeatSchema = z.object({
   containers: z.array(ClusterContainerHealthSchema).max(40),
   latestBackupStamp: z.string().trim().max(40).optional(),
   latestBackupAgeHours: z.number().min(0).max(10_000).optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 8: Retina Visual Engine, WhatsApp Business Profile & Meta Catalog Sync
+// ---------------------------------------------------------------------------
+export const SyncWhatsAppBusinessProfileSchema = z.object({
+  avatarBase64: z.string().trim().max(7_500_000).optional(),
+  avatarMimeType: z.enum(['image/jpeg', 'image/png']).default('image/jpeg'),
+  about: z.string().trim().min(2).max(139).optional(),
+  description: z.string().trim().max(512).optional(),
+  address: z.string().trim().max(256).optional(),
+  email: z.string().trim().email().max(128).optional().or(z.literal('')),
+  websites: z.array(z.string().trim().url().max(256)).max(2).optional(),
+  vertical: z
+    .enum(['RESTAURANT', 'HOTEL', 'ENTERTAIN', 'RETAIL', 'EVENT_PLAN', 'OTHER'])
+    .default('RESTAURANT'),
+  displayPhone: z.string().trim().max(24).optional(),
+  whatsappSavedName: z.string().trim().min(2).max(80).optional(),
+  onlyUpdateSavedName: z.boolean().default(false),
+  syncConversationalAutomation: z.boolean().default(true),
+});
+
+export const BatchSyncCatalogItemSchema = z.object({
+  sku: z.string().trim().min(2).max(64).regex(/^[A-Z0-9._-]+$/i),
+  category: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(140),
+  description: z.string().trim().max(400).default(''),
+  priceKes: z.number().int().min(50).max(5_000_000),
+  station: z.string().trim().max(32).default('bar'),
+  available: z.boolean().default(true),
+  imageUrl: z.string().trim().url().max(512).optional().or(z.literal('')),
+});
+
+export const BatchSyncCatalogSchema = z.object({
+  items: z.array(BatchSyncCatalogItemSchema).min(1).max(600),
+});
+
+export const SyncMetaCommerceCatalogSchema = z.object({
+  catalogId: z.string().trim().max(64).optional(),
+  enableCart: z.boolean().default(true),
+  enableCatalogVisible: z.boolean().default(true),
+  pushItemsToMetaCatalog: z.boolean().default(true),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 10: Zero-Hardware Staff Tap-POS, Bottle-to-Tot Recipe BOM & Blind Count
+// ---------------------------------------------------------------------------
+export const StockBaseUnitEnum = z.enum(['ml', 'g', 'unit']);
+export type StockBaseUnit = z.infer<typeof StockBaseUnitEnum>;
+
+export const UpsertStockItemSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .min(2)
+    .max(48)
+    .regex(/^[A-Z0-9._-]+$/, 'Stock code may only contain letters, digits, dots, underscores, and hyphens.'),
+  name: z.string().trim().min(2).max(120),
+  barcode: z
+    .string()
+    .trim()
+    .max(64)
+    .regex(/^[A-Za-z0-9._-]*$/, 'Barcode may only contain alphanumeric characters, dots, underscores, and hyphens.')
+    .default(''),
+  station: StationEnum.default('bar'),
+  baseUnit: StockBaseUnitEnum.default('ml'),
+  packSize: z.number().int().min(1).max(1_000_000).default(750),
+  packCostKes: z.number().int().min(0).max(5_000_000).default(0),
+  retailValuePerPackKes: z.number().int().min(0).max(10_000_000).default(0),
+  initialQty: z.number().int().min(0).max(100_000_000).optional(),
+  parLevelQty: z.number().int().min(0).max(100_000_000).default(0),
+});
+
+export const RecordStockMovementSchema = z.object({
+  movementType: z.enum(['restock', 'wastage', 'adjustment']),
+  deltaQty: z.number().int().min(-100_000_000).max(100_000_000).optional(),
+  packCount: z.number().int().min(1).max(100_000).optional(),
+  setAbsoluteQty: z.number().int().min(0).max(100_000_000).optional(),
+  packCostKes: z.number().int().min(0).max(5_000_000).optional(),
+  note: z.string().trim().min(2).max(240),
+});
+
+export const RecipeBomLineInputSchema = z.object({
+  stockItemId: z.string().trim().min(3).max(64),
+  qtyPerSale: z.number().int().min(1).max(1_000_000),
+});
+
+export const SetMenuRecipeBomSchema = z.object({
+  lines: z.array(RecipeBomLineInputSchema).max(25),
+});
+
+export const BlindStockCountLineInputSchema = z.object({
+  stockItemId: z.string().trim().min(3).max(64),
+  fullPacks: z.number().int().min(0).max(100_000).optional(),
+  looseUnits: z.number().int().min(0).max(1_000_000).optional(),
+  countedQty: z.number().int().min(0).max(100_000_000).optional(),
+});
+
+export const SubmitBlindStockCountSchema = z.object({
+  idempotencyKey: z.string().trim().min(8).max(128),
+  station: z.enum(['bar', 'kitchen', 'dj', 'all']).default('bar'),
+  shiftLabel: z.string().trim().min(2).max(80).default('Closing Blind Shift Count'),
+  reconcileStock: z.boolean().default(true),
+  notes: z.string().trim().max(300).default(''),
+  lines: z.array(BlindStockCountLineInputSchema).min(1).max(300),
+});
+
+export const StaffPosOrderStkSchema = z.object({
+  phone: z.string().trim().min(9).max(24),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 11: Supplier PO, Barcode Goods Received Notes (GRN) & KRA eTIMS OSCU
+// ---------------------------------------------------------------------------
+export const KRA_PIN_REGEX = /^[AP]\d{9}[A-Z]$/;
+
+export const OptionalKraPinSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .refine((v) => v === '' || KRA_PIN_REGEX.test(v), {
+    message: 'Enter a valid 11-character Kenyan KRA PIN (e.g. P051234567X) or leave empty.',
+  });
+
+export const RequiredKraPinSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(KRA_PIN_REGEX, 'Enter a valid 11-character Kenyan KRA PIN (e.g. P051234567X).');
+
+export const UpsertSupplierSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  kraPin: OptionalKraPinSchema.default(''),
+  contactName: z.string().trim().max(100).default(''),
+  phone: z.string().trim().max(32).default(''),
+  email: z.string().trim().email().max(140).optional().or(z.literal('')).default(''),
+  paymentTermsDays: z.number().int().min(0).max(180).default(0),
+});
+
+export const PurchaseOrderLineInputSchema = z.object({
+  stockItemId: z.string().trim().min(3).max(64),
+  orderedPacks: z.number().int().min(1).max(100_000),
+  agreedPackCostKes: z.number().int().min(0).max(5_000_000),
+});
+
+export const CreatePurchaseOrderSchema = z.object({
+  supplierId: z.string().trim().min(3).max(64),
+  notes: z.string().trim().max(300).default(''),
+  lines: z.array(PurchaseOrderLineInputSchema).min(1).max(150),
+});
+
+export const GrnLineInputSchema = z
+  .object({
+    stockItemId: z.string().trim().max(64).optional(),
+    barcode: z.string().trim().max(64).optional(),
+    stockCode: z.string().trim().toUpperCase().max(48).optional(),
+    receivedPacks: z.number().int().min(0).max(100_000).default(0),
+    looseUnits: z.number().int().min(0).max(1_000_000).default(0),
+    receivedPackCostKes: z.number().int().min(0).max(5_000_000),
+  })
+  .refine(
+    (v) => Boolean((v.stockItemId && v.stockItemId.length >= 3) || (v.barcode && v.barcode.length >= 2) || (v.stockCode && v.stockCode.length >= 2)),
+    { message: 'Each GRN line requires stockItemId, scanned barcode, or stockCode.' }
+  )
+  .refine((v) => v.receivedPacks > 0 || v.looseUnits > 0, {
+    message: 'Each GRN line must receive at least 1 pack or 1 loose unit.',
+  });
+
+export const ReceiveGoodsGrnSchema = z.object({
+  idempotencyKey: z.string().trim().min(8).max(128),
+  supplierId: z.string().trim().min(3).max(64),
+  poId: z.string().trim().max(64).optional().or(z.literal('')),
+  supplierInvoiceRef: z.string().trim().max(80).default(''),
+  supplierEtimsCuNo: z.string().trim().max(80).default(''),
+  paidAmountKes: z.number().int().min(0).max(500_000_000).default(0),
+  notes: z.string().trim().max(300).default(''),
+  lines: z.array(GrnLineInputSchema).min(1).max(150),
+});
+
+export const RecordSupplierPaymentSchema = z.object({
+  amountKes: z.number().int().min(1).max(500_000_000),
+  paymentRef: z.string().trim().min(2).max(80),
+  note: z.string().trim().max(240).default(''),
+});
+
+export const EtimsTaxTypeEnum = z.enum(['A', 'B', 'C', 'D', 'E']);
+export type EtimsTaxType = z.infer<typeof EtimsTaxTypeEnum>;
+
+export const UpsertEtimsConfigSchema = z.object({
+  kraPin: RequiredKraPinSchema,
+  bhfId: z.string().trim().regex(/^\d{2}$/, 'KRA Branch ID (bhfId) must be a 2-digit code such as 00 or 01.').default('00'),
+  deviceSerial: z.string().trim().max(80).default(''),
+  cmcKey: z.string().trim().max(256).optional(),
+  environment: z.enum(['sandbox', 'production']).default('sandbox'),
+  oscuBaseUrl: z.string().trim().url().max(260).optional().or(z.literal('')).default(''),
+  defaultTaxType: EtimsTaxTypeEnum.default('B'),
+  autoFiscalizePaidOrders: z.boolean().default(true),
+});
+
+export const IssueEtimsInvoiceSchema = z.object({
+  buyerKraPin: OptionalKraPinSchema.default(''),
+  buyerName: z.string().trim().max(120).optional(),
+});
+
+export const IssueEtimsCreditNoteSchema = z.object({
+  reason: z.string().trim().min(4).max(240).default('Customer approved refund credit note'),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 12 (ERP Phase 3): Geofenced Attendance, Kenyan Statutory Payroll & OPEX/P&L
+// ---------------------------------------------------------------------------
+export const StaffClockInSchema = z.object({
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+  strictGeofence: z.boolean().default(false),
+  deviceLabel: z.string().trim().max(100).default('Staff-POS-PWA'),
+  notes: z.string().trim().max(240).default(''),
+});
+
+export const StaffClockOutSchema = z.object({
+  notes: z.string().trim().max(240).default(''),
+});
+
+export const UpsertStaffCompProfileSchema = z.object({
+  staffId: z.string().trim().min(3).max(64),
+  employmentType: z.enum(['monthly_salaried', 'casual_daily']).default('monthly_salaried'),
+  baseRateKes: z.number().int().min(0).max(50_000_000),
+  commissionBps: z.number().int().min(0).max(5000).default(0),
+  mpesaPayoutPhone: z.string().trim().max(24).default(''),
+  kraPin: OptionalKraPinSchema.default(''),
+});
+
+export const PayrollAdjustmentItemSchema = z.object({
+  staffId: z.string().trim().min(3).max(64),
+  bonusKes: z.number().int().min(0).max(10_000_000).default(0),
+  advanceDeductionKes: z.number().int().min(0).max(10_000_000).default(0),
+  overrideDaysWorked: z.number().int().min(0).max(62).optional(),
+});
+
+export const GeneratePayrollRunSchema = z.object({
+  idempotencyKey: z.string().trim().min(8).max(128),
+  periodLabel: z.string().trim().min(3).max(80),
+  periodStart: z.string().datetime(),
+  periodEnd: z.string().datetime(),
+  adjustments: z.array(PayrollAdjustmentItemSchema).max(300).default([]),
+});
+
+export const MarkPayrollPaidSchema = z.object({
+  paymentRef: z.string().trim().min(3).max(100),
+});
+
+export const OpexCategoryEnum = z.enum([
+  'rent',
+  'utilities_power',
+  'entertainment_dj',
+  'security',
+  'licenses_permits',
+  'marketing',
+  'repairs_maintenance',
+  'cleaning_supplies',
+  'transport_logistics',
+  'other',
+]);
+export type OpexCategory = z.infer<typeof OpexCategoryEnum>;
+
+export const RecordOperatingExpenseSchema = z.object({
+  idempotencyKey: z.string().trim().min(8).max(128),
+  category: OpexCategoryEnum,
+  vendorName: z.string().trim().min(2).max(120),
+  vendorKraPin: OptionalKraPinSchema.default(''),
+  vendorEtimsCuNo: z.string().trim().max(80).default(''),
+  description: z.string().trim().max(260).default(''),
+  amountKes: z.number().int().min(1).max(500_000_000),
+  paidAmountKes: z.number().int().min(0).max(500_000_000).optional(),
+  paymentMethod: PaymentMethodEnum.default('mpesa_stk'),
+  paymentRef: z.string().trim().max(80).default(''),
+  incurredAt: z.string().datetime().optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 13: Autonomous Zero-POS Autopilot & Owner AI CFO Co-Pilot Contracts
+// ---------------------------------------------------------------------------
+export const AutopilotBootstrapSchema = z.object({
+  defaultOpeningPacks: z.number().int().min(0).max(500).default(6),
+  defaultParPacks: z.number().int().min(1).max(200).default(2),
+});
+
+export const OwnerAiCopilotQuerySchema = z.object({
+  prompt: z.string().trim().min(2, 'Enter or speak a question, command, or M-Pesa SMS.').max(2000),
+});
+
+export const AiActionTypeEnum = z.enum([
+  'record_opex',
+  'autopilot_bootstrap_stock',
+  'auto_draft_restock_pos',
+  'flush_queued_etims',
+  'update_menu_item',
+  'quick_restock_packs',
+]);
+export type AiActionType = z.infer<typeof AiActionTypeEnum>;
+
+export const ExecuteOwnerAiActionSchema = z.object({
+  idempotencyKey: z.string().trim().min(8).max(128),
+  actionType: AiActionTypeEnum,
+  params: z
+    .object({
+      // record_opex
+      category: OpexCategoryEnum.optional(),
+      vendorName: z.string().trim().max(120).optional(),
+      vendorKraPin: OptionalKraPinSchema.optional(),
+      vendorEtimsCuNo: z.string().trim().max(80).optional(),
+      description: z.string().trim().max(260).optional(),
+      amountKes: z.number().int().min(1).max(500_000_000).optional(),
+      paymentMethod: PaymentMethodEnum.optional(),
+      paymentRef: z.string().trim().max(80).optional(),
+      // autopilot_bootstrap_stock
+      defaultOpeningPacks: z.number().int().min(0).max(500).optional(),
+      defaultParPacks: z.number().int().min(1).max(200).optional(),
+      // update_menu_item
+      menuItemId: z.string().trim().max(64).optional(),
+      priceKes: z.number().int().min(50).max(5_000_000).optional(),
+      available: z.boolean().optional(),
+      // quick_restock_packs
+      stockItemId: z.string().trim().max(64).optional(),
+      packCount: z.number().int().min(1).max(10_000).optional(),
+    })
+    .default({}),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 14: Multi-Rail Card Pay@Table, Competitor POS Migration & Thermal Hub
+// ---------------------------------------------------------------------------
+export const CardGatewayProviderEnum = z.enum(['paystack', 'pesapal']);
+export type CardGatewayProvider = z.infer<typeof CardGatewayProviderEnum>;
+
+export const UpsertCardGatewayConfigSchema = z.object({
+  activeProvider: CardGatewayProviderEnum.default('paystack'),
+  environment: z.enum(['sandbox', 'production']).default('production'),
+  cardEnabled: z.boolean().default(true),
+  paystackPublicKey: z.string().trim().max(180).default(''),
+  paystackSecretKey: z.string().trim().max(240).optional(),
+  pesapalConsumerKey: z.string().trim().max(180).default(''),
+  pesapalConsumerSecret: z.string().trim().max(240).optional(),
+  pesapalIpnId: z.string().trim().max(120).default(''),
+});
+
+export const InitiateCardCheckoutSchema = z.object({
+  tenantSlug: z.string().trim().toLowerCase().min(2).max(48).optional(),
+  customerEmail: z.string().trim().email().max(140).optional().or(z.literal('')),
+  provider: CardGatewayProviderEnum.optional(),
+});
+
+export const VerifyCardCheckoutSchema = z.object({
+  tenantSlug: z.string().trim().toLowerCase().min(2).max(48).optional(),
+  reference: z.string().trim().min(3).max(140),
+  orderTrackingId: z.string().trim().max(140).optional(),
+});
+
+export const CompetitorSourceEnum = z.enum(['auto', 'simbapos', 'uzapoint', 'loyverse', 'micros', 'csv']);
+export type CompetitorSource = z.infer<typeof CompetitorSourceEnum>;
+
+export const CompetitorCatalogImportSchema = z.object({
+  rawText: z.string().trim().min(4, 'Paste CSV or menu rows from SimbaPOS, Uzapoint, Excel, or Loyverse.').max(250_000),
+  sourceSystem: CompetitorSourceEnum.default('auto'),
+  autoBuildBom: z.boolean().default(true),
+  defaultOpeningPacks: z.number().int().min(0).max(500).default(6),
+  defaultParPacks: z.number().int().min(1).max(200).default(2),
 });
 
 // ---------------------------------------------------------------------------

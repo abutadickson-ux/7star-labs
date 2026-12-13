@@ -28,6 +28,13 @@ export interface ShiftCloseRow {
   door_admissions: number;
   door_rejections: number;
   avg_dispatch_seconds: number;
+  recipe_cogs_kes: number;
+  stock_shortage_cost_kes: number;
+  stock_shortage_retail_kes: number;
+  blind_counts_submitted: number;
+  output_vat_kes: number;
+  input_vat_claimable_kes: number;
+  grn_deliveries_kes: number;
   notes: string;
   prev_close_hash: string;
   close_hash: string;
@@ -102,7 +109,7 @@ export async function computeShiftCloseHash(payload: {
 }
 
 async function aggregateShiftWindow(env: AppEnv, tenantId: TenantId, periodStart: string, periodEnd: string) {
-  const [ledgerAgg, orderAgg, doorAgg, ticketSla, topItems, newGuests] = await Promise.all([
+  const [ledgerAgg, orderAgg, doorAgg, ticketSla, topItems, newGuests, cogsAgg, blindAgg, etimsAgg, grnAgg] = await Promise.all([
     env.DB.prepare(
       `SELECT
          COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount_kes ELSE 0 END), 0) AS gross_settled_kes,
@@ -171,7 +178,54 @@ async function aggregateShiftWindow(env: AppEnv, tenantId: TenantId, periodStart
     )
       .bind(tenantId, periodStart, periodEnd)
       .first<{ new_vip_count: number }>(),
+    env.DB.prepare(
+      `SELECT COALESCE(SUM(unit_cost_impact_kes), 0) AS recipe_cogs_kes
+       FROM stock_movements
+       WHERE tenant_id = ? AND movement_type = 'sale_depletion'
+         AND created_at > ? AND created_at <= ?`
+    )
+      .bind(tenantId, periodStart, periodEnd)
+      .first<{ recipe_cogs_kes: number }>(),
+    env.DB.prepare(
+      `SELECT
+         COUNT(*) AS blind_counts_submitted,
+         COALESCE(SUM(total_shortage_cost_kes), 0) AS stock_shortage_cost_kes,
+         COALESCE(SUM(total_shortage_retail_kes), 0) AS stock_shortage_retail_kes
+       FROM blind_stock_counts
+       WHERE tenant_id = ? AND created_at > ? AND created_at <= ?`
+    )
+      .bind(tenantId, periodStart, periodEnd)
+      .first<{
+        blind_counts_submitted: number;
+        stock_shortage_cost_kes: number;
+        stock_shortage_retail_kes: number;
+      }>(),
+    env.DB.prepare(
+      `SELECT COALESCE(SUM(CASE WHEN doc_type = 'sale' THEN vat_amount_kes ELSE -vat_amount_kes END), 0) AS output_vat_kes
+       FROM etims_fiscal_invoices
+       WHERE tenant_id = ? AND created_at > ? AND created_at <= ?`
+    )
+      .bind(tenantId, periodStart, periodEnd)
+      .first<{ output_vat_kes: number }>(),
+    env.DB.prepare(
+      `SELECT
+         COALESCE(SUM(total_cost_kes), 0) AS grn_deliveries_kes,
+         COALESCE(SUM(input_vat_kes), 0) AS input_vat_claimable_kes
+       FROM goods_received_notes
+       WHERE tenant_id = ? AND created_at > ? AND created_at <= ?`
+    )
+      .bind(tenantId, periodStart, periodEnd)
+      .first<{ grn_deliveries_kes: number; input_vat_claimable_kes: number }>(),
   ]);
+
+  const grossSettledKes = Number(ledgerAgg?.gross_settled_kes ?? 0);
+  const recipeCogsKes = Number(cogsAgg?.recipe_cogs_kes ?? 0);
+  const stockShortageCostKes = Number(blindAgg?.stock_shortage_cost_kes ?? 0);
+  const stockShortageRetailKes = Number(blindAgg?.stock_shortage_retail_kes ?? 0);
+  const blindCountsSubmitted = Number(blindAgg?.blind_counts_submitted ?? 0);
+  const outputVatKes = Number(etimsAgg?.output_vat_kes ?? 0);
+  const inputVatClaimableKes = Number(grnAgg?.input_vat_claimable_kes ?? 0);
+  const grnDeliveriesKes = Number(grnAgg?.grn_deliveries_kes ?? 0);
 
   return {
     periodStart,
@@ -180,11 +234,20 @@ async function aggregateShiftWindow(env: AppEnv, tenantId: TenantId, periodStart
     ordersPaid: Number(orderAgg?.orders_paid ?? 0),
     ordersUnpaid: Number(orderAgg?.orders_unpaid ?? 0),
     refundFlagsCount: Number(ledgerAgg?.refund_flags_count ?? 0),
-    grossSettledKes: Number(ledgerAgg?.gross_settled_kes ?? 0),
+    grossSettledKes,
     mpesaVerifiedKes: Number(ledgerAgg?.mpesa_verified_kes ?? 0),
     manualTillKes: Number(ledgerAgg?.manual_till_kes ?? 0),
     expectedCashKes: Number(ledgerAgg?.expected_cash_kes ?? 0),
     expectedPdqKes: Number(ledgerAgg?.expected_pdq_kes ?? 0),
+    recipeCogsKes,
+    stockShortageCostKes,
+    stockShortageRetailKes,
+    blindCountsSubmitted,
+    outputVatKes,
+    inputVatClaimableKes,
+    grnDeliveriesKes,
+    netVatPayableKes: Math.max(0, outputVatKes - inputVatClaimableKes),
+    grossProfitAfterCogsKes: Math.max(0, grossSettledKes - recipeCogsKes - stockShortageCostKes),
     doorAdmissions: Number(doorAgg?.admissions ?? 0),
     doorRejections: Number(doorAgg?.rejections ?? 0),
     ticketsDispatched: Number(ticketSla?.dispatched_count ?? 0),
@@ -273,8 +336,10 @@ export async function closeShiftZReport(
         expected_cash_kes, declared_cash_kes, cash_variance_kes,
         expected_pdq_kes, declared_pdq_kes, pdq_variance_kes,
         door_admissions, door_rejections, avg_dispatch_seconds,
+        recipe_cogs_kes, stock_shortage_cost_kes, stock_shortage_retail_kes, blind_counts_submitted,
+        output_vat_kes, input_vat_claimable_kes, grn_deliveries_kes,
         notes, prev_close_hash, close_hash, closed_by_staff_id, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(
       id,
       principal.tenantId,
@@ -298,6 +363,13 @@ export async function closeShiftZReport(
       preview.doorAdmissions,
       preview.doorRejections,
       preview.avgDispatchSeconds,
+      preview.recipeCogsKes,
+      preview.stockShortageCostKes,
+      preview.stockShortageRetailKes,
+      preview.blindCountsSubmitted,
+      preview.outputVatKes,
+      preview.inputVatClaimableKes,
+      preview.grnDeliveriesKes,
       input.notes,
       preview.prevCloseHash,
       closeHash,
@@ -316,6 +388,9 @@ export async function closeShiftZReport(
       metadata: {
         shiftSeq: preview.nextShiftSeq,
         grossSettledKes: preview.grossSettledKes,
+        recipeCogsKes: preview.recipeCogsKes,
+        stockShortageCostKes: preview.stockShortageCostKes,
+        stockShortageRetailKes: preview.stockShortageRetailKes,
         cashVarianceKes,
         pdqVarianceKes,
         closeHash,
@@ -330,6 +405,11 @@ export async function closeShiftZReport(
         shiftSeq: preview.nextShiftSeq,
         shiftLabel: input.shiftLabel,
         grossSettledKes: preview.grossSettledKes,
+        recipeCogsKes: preview.recipeCogsKes,
+        grossProfitAfterCogsKes: preview.grossProfitAfterCogsKes,
+        stockShortageCostKes: preview.stockShortageCostKes,
+        stockShortageRetailKes: preview.stockShortageRetailKes,
+        blindCountsSubmitted: preview.blindCountsSubmitted,
         mpesaVerifiedKes: preview.mpesaVerifiedKes,
         expectedCashKes: preview.expectedCashKes,
         declaredCashKes: input.declaredCashKes,
@@ -348,7 +428,7 @@ export async function closeShiftZReport(
 
   return {
     report: created,
-    varianceAlert: cashVarianceKes !== 0 || pdqVarianceKes !== 0,
+    varianceAlert: cashVarianceKes !== 0 || pdqVarianceKes !== 0 || preview.stockShortageCostKes > 0,
     topItems: preview.topItems,
   };
 }

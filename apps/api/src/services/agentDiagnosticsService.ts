@@ -1,7 +1,9 @@
 import type { TenantId } from '../../../../packages/contracts/src/index.ts';
 import type { AppEnv } from '../env.ts';
 import { AppError } from '../lib/errors.ts';
+import { logEvent } from '../lib/logger.ts';
 import { getTenantClientOrigin } from './domainService.ts';
+import { resolveTenantWhatsAppToken } from './tenantTokenService.ts';
 
 export interface AgentDiagnosticBlocker {
   severity: 'critical' | 'warning';
@@ -20,6 +22,7 @@ interface TenantDiagnosticRow {
   whatsapp_waba_id: string;
   whatsapp_verify_token: string;
   whatsapp_upstream_url: string;
+  whatsapp_token_enc?: string;
   status: string;
 }
 
@@ -106,7 +109,7 @@ export async function runAgentAccessibilityDiagnostics(
 ) {
   const tenant = await env.DB.prepare(
     `SELECT id, slug, business_name, custom_hostname, whatsapp_phone_number_id,
-            whatsapp_waba_id, whatsapp_verify_token, whatsapp_upstream_url, status
+            whatsapp_waba_id, whatsapp_verify_token, whatsapp_upstream_url, whatsapp_token_enc, status
      FROM tenants WHERE id = ? LIMIT 1`
   )
     .bind(tenantId)
@@ -118,7 +121,8 @@ export async function runAgentAccessibilityDiagnostics(
 
   const fetchFn = options?.fetchImpl ?? fetch;
   const graphVer = (env.META_GRAPH_VERSION || 'v22.0').trim();
-  const metaToken = (env.META_WHATSAPP_TOKEN ?? '').trim();
+  const resolvedToken = await resolveTenantWhatsAppToken(env, tenant.id, tenant.whatsapp_token_enc);
+  const metaToken = resolvedToken.token.trim();
   const metaAppSecretBound = Boolean((env.META_APP_SECRET ?? '').trim());
   const apiOrigin = (env.PLATFORM_API_ORIGIN || 'https://api.7starlabs.com').replace(/\/$/, '');
   const expectedEdgeWebhook = `${apiOrigin}/v1/webhooks/meta/${tenant.slug}`;
@@ -288,7 +292,16 @@ export async function runAgentAccessibilityDiagnostics(
         metaPhone.webhookConfiguration.whatsappBusinessAccount ||
         metaPhone.webhookConfiguration.application ||
         '';
-      if (activeWebhook && activeWebhook.replace(/\/$/, '') !== expectedEdgeWebhook.replace(/\/$/, '')) {
+      if (!activeWebhook) {
+        blockers.push({
+          severity: 'critical',
+          code: 'META_WEBHOOK_UNCONFIGURED',
+          title: 'Meta Inbound Webhook Callback URL Is Empty (Agent Offline)',
+          detail:
+            'Meta currently has NO active WhatsApp Callback URL (application, WABA, and phone overrides are all null), so inbound guest messages are never delivered to Cloudflare Edge.',
+          action: `Run POST /v1/ops/agent/repair-webhook or set Meta App -> WhatsApp -> Configuration -> Callback URL to ${expectedEdgeWebhook} and subscribe the "messages" field.`,
+        });
+      } else if (activeWebhook.replace(/\/$/, '') !== expectedEdgeWebhook.replace(/\/$/, '')) {
         blockers.push({
           severity: 'critical',
           code: 'META_WEBHOOK_URL_MISMATCH',
@@ -583,5 +596,295 @@ export async function runAgentAccessibilityDiagnostics(
       recentOutboundFailures: failedList,
     },
     blockers,
+  };
+}
+
+export interface MetaWebhookRepairResult {
+  repairedAt: string;
+  tenantId: string;
+  tenantSlug: string;
+  expectedEdgeWebhook: string;
+  appSubscription: {
+    attempted: boolean;
+    appId: string | null;
+    ok: boolean;
+    httpStatus: number;
+    error: string | null;
+  };
+  wabaOverride: {
+    attempted: boolean;
+    ok: boolean;
+    httpStatus: number;
+    error: string | null;
+  };
+  phoneOverride: {
+    attempted: boolean;
+    ok: boolean;
+    httpStatus: number;
+    error: string | null;
+  };
+  verifiedWebhookConfiguration: {
+    application: string | null;
+    whatsappBusinessAccount: string | null;
+    phoneNumber: string | null;
+  };
+  activeEffectiveWebhook: string | null;
+  verifiedMatch: boolean;
+}
+
+export async function repairTenantMetaWebhook(
+  env: AppEnv,
+  tenantId: TenantId,
+  options?: { fetchImpl?: typeof fetch }
+): Promise<MetaWebhookRepairResult> {
+  const tenant = await env.DB.prepare(
+    `SELECT id, slug, business_name, custom_hostname, whatsapp_phone_number_id,
+            whatsapp_waba_id, whatsapp_verify_token, whatsapp_upstream_url, whatsapp_token_enc, status
+     FROM tenants WHERE id = ? LIMIT 1`
+  )
+    .bind(tenantId)
+    .first<TenantDiagnosticRow>();
+
+  if (!tenant) {
+    throw new AppError(404, 'TENANT_NOT_FOUND', 'Tenant was not found.');
+  }
+
+  const resolvedToken = await resolveTenantWhatsAppToken(env, tenant.id, tenant.whatsapp_token_enc);
+  const metaToken = resolvedToken.token.trim();
+  const verifyToken = (tenant.whatsapp_verify_token || '').trim();
+  const phoneNumberId = (tenant.whatsapp_phone_number_id || '').trim();
+  const wabaId = (tenant.whatsapp_waba_id || '').trim();
+
+  if (!metaToken) {
+    throw new AppError(503, 'META_TOKEN_MISSING', 'Meta Cloud API access token is not configured for this venue.');
+  }
+  if (!verifyToken) {
+    throw new AppError(422, 'META_VERIFY_TOKEN_MISSING', 'Tenant whatsapp_verify_token is not configured.');
+  }
+  if (!phoneNumberId && !wabaId) {
+    throw new AppError(422, 'META_IDS_MISSING', 'Neither whatsapp_phone_number_id nor whatsapp_waba_id is configured.');
+  }
+
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const graphVer = (env.META_GRAPH_VERSION || 'v22.0').trim();
+  const apiOrigin = (env.PLATFORM_API_ORIGIN || 'https://api.7starlabs.com').replace(/\/$/, '');
+  const expectedEdgeWebhook = `${apiOrigin}/v1/webhooks/meta/${tenant.slug}`;
+  const metaAppSecret = (env.META_APP_SECRET ?? '').trim();
+
+  const appSubscription = {
+    attempted: false,
+    appId: null as string | null,
+    ok: false,
+    httpStatus: 0,
+    error: null as string | null,
+  };
+
+  // Step 1: Discover subscribed Meta App ID and register App-level whatsapp_business_account "messages" webhook
+  // (Required by Meta Graph API before WABA/Phone override_callback_uri is accepted — fixes Meta Error #100)
+  if (wabaId && metaAppSecret) {
+    const appsProbe = await probeMetaJson<MetaSubscribedAppsResponse>(
+      `https://graph.facebook.com/${graphVer}/${encodeURIComponent(wabaId)}/subscribed_apps`,
+      metaToken,
+      fetchFn
+    );
+    let targetAppId = String(appsProbe.json?.data?.[0]?.whatsapp_business_api_data?.id || '').trim();
+    if (!targetAppId) {
+      const dbgProbe = await probeMetaJson<{ data?: { app_id?: string } }>(
+        `https://graph.facebook.com/${graphVer}/debug_token?input_token=${encodeURIComponent(metaToken)}`,
+        metaToken,
+        fetchFn
+      );
+      targetAppId = String(dbgProbe.json?.data?.app_id || '').trim();
+    }
+
+    if (targetAppId) {
+      appSubscription.attempted = true;
+      appSubscription.appId = targetAppId;
+      try {
+        const form = new URLSearchParams({
+          object: 'whatsapp_business_account',
+          callback_url: expectedEdgeWebhook,
+          verify_token: verifyToken,
+          fields: 'messages',
+          access_token: `${targetAppId}|${metaAppSecret}`,
+        });
+        const subRes = await fetchFn(
+          `https://graph.facebook.com/${graphVer}/${encodeURIComponent(targetAppId)}/subscriptions`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              Accept: 'application/json',
+            },
+            body: form.toString(),
+            signal: AbortSignal.timeout(15_000),
+          }
+        );
+        appSubscription.httpStatus = subRes.status;
+        const subJson = (await subRes.json().catch(() => null)) as {
+          success?: boolean;
+          error?: { message?: string; code?: number };
+        } | null;
+        appSubscription.ok = subRes.ok && Boolean(subJson?.success ?? subRes.ok) && !subJson?.error;
+        if (!appSubscription.ok) {
+          appSubscription.error = subJson?.error?.message || `Meta App subscriptions HTTP ${subRes.status}`;
+        } else {
+          // Ensure WABA is subscribed to the App after App-level messages webhook is active
+          await fetchFn(
+            `https://graph.facebook.com/${graphVer}/${encodeURIComponent(wabaId)}/subscribed_apps`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${metaToken}`,
+                Accept: 'application/json',
+              },
+              signal: AbortSignal.timeout(10_000),
+            }
+          ).catch(() => null);
+        }
+      } catch (err) {
+        appSubscription.error = err instanceof Error ? err.message.slice(0, 180) : 'Meta App subscription request failed';
+      }
+    }
+  }
+
+  const wabaOverride = {
+    attempted: false,
+    ok: false,
+    httpStatus: 0,
+    error: null as string | null,
+  };
+
+  if (wabaId) {
+    wabaOverride.attempted = true;
+    try {
+      const res = await fetchFn(
+        `https://graph.facebook.com/${graphVer}/${encodeURIComponent(wabaId)}/subscribed_apps`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${metaToken}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            override_callback_uri: expectedEdgeWebhook,
+            verify_token: verifyToken,
+          }),
+          signal: AbortSignal.timeout(12_000),
+        }
+      );
+      wabaOverride.httpStatus = res.status;
+      const json = (await res.json().catch(() => null)) as {
+        success?: boolean;
+        error?: { message?: string; code?: number; error_subcode?: number };
+      } | null;
+      wabaOverride.ok = res.ok && Boolean(json?.success ?? res.ok) && !json?.error;
+      if (!wabaOverride.ok) {
+        wabaOverride.error = json?.error?.message || `Meta WABA subscribed_apps HTTP ${res.status}`;
+      }
+    } catch (err) {
+      wabaOverride.error = err instanceof Error ? err.message.slice(0, 180) : 'WABA webhook override request failed';
+    }
+  }
+
+  const phoneOverride = {
+    attempted: false,
+    ok: false,
+    httpStatus: 0,
+    error: null as string | null,
+  };
+
+  if (phoneNumberId) {
+    phoneOverride.attempted = true;
+    try {
+      const res = await fetchFn(
+        `https://graph.facebook.com/${graphVer}/${encodeURIComponent(phoneNumberId)}`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${metaToken}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            webhook_configuration: {
+              override_callback_uri: expectedEdgeWebhook,
+              verify_token: verifyToken,
+            },
+          }),
+          signal: AbortSignal.timeout(12_000),
+        }
+      );
+      phoneOverride.httpStatus = res.status;
+      const json = (await res.json().catch(() => null)) as {
+        success?: boolean;
+        error?: { message?: string; code?: number; error_subcode?: number };
+      } | null;
+      phoneOverride.ok = res.ok && Boolean(json?.success ?? res.ok) && !json?.error;
+      if (!phoneOverride.ok) {
+        phoneOverride.error = json?.error?.message || `Meta Phone webhook_configuration HTTP ${res.status}`;
+      }
+    } catch (err) {
+      phoneOverride.error = err instanceof Error ? err.message.slice(0, 180) : 'Phone webhook override request failed';
+    }
+  }
+
+  let verifiedWebhookConfiguration = {
+    application: null as string | null,
+    whatsappBusinessAccount: null as string | null,
+    phoneNumber: null as string | null,
+  };
+
+  if (phoneNumberId) {
+    const verifyProbe = await probeMetaJson<MetaPhoneProbeResponse>(
+      `https://graph.facebook.com/${graphVer}/${encodeURIComponent(phoneNumberId)}?fields=id,webhook_configuration`,
+      metaToken,
+      fetchFn
+    );
+    if (verifyProbe.ok && verifyProbe.json?.webhook_configuration) {
+      verifiedWebhookConfiguration = {
+        application: verifyProbe.json.webhook_configuration.application ?? null,
+        whatsappBusinessAccount: verifyProbe.json.webhook_configuration.whatsapp_business_account ?? null,
+        phoneNumber: verifyProbe.json.webhook_configuration.phone_number ?? null,
+      };
+    }
+  }
+
+  const activeEffectiveWebhook =
+    verifiedWebhookConfiguration.phoneNumber ||
+    verifiedWebhookConfiguration.whatsappBusinessAccount ||
+    verifiedWebhookConfiguration.application ||
+    null;
+
+  const verifiedMatch =
+    Boolean(activeEffectiveWebhook) &&
+    activeEffectiveWebhook!.replace(/\/$/, '') === expectedEdgeWebhook.replace(/\/$/, '');
+
+  logEvent(verifiedMatch ? 'info' : 'warn', 'meta_webhook_repair_executed', {
+    tenantId: tenant.id,
+    tenantSlug: tenant.slug,
+    expectedEdgeWebhook,
+    appSubOk: appSubscription.ok,
+    appSubError: appSubscription.error,
+    wabaOk: wabaOverride.ok,
+    wabaError: wabaOverride.error,
+    phoneOk: phoneOverride.ok,
+    phoneError: phoneOverride.error,
+    activeEffectiveWebhook,
+    verifiedMatch,
+  });
+
+  return {
+    repairedAt: new Date().toISOString(),
+    tenantId: tenant.id,
+    tenantSlug: tenant.slug,
+    expectedEdgeWebhook,
+    appSubscription,
+    wabaOverride,
+    phoneOverride,
+    verifiedWebhookConfiguration,
+    activeEffectiveWebhook,
+    verifiedMatch,
   };
 }

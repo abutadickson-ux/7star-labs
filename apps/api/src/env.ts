@@ -1,7 +1,12 @@
+export interface WorkersAiBinding {
+  run(model: string, inputs: Record<string, unknown>): Promise<unknown>;
+}
+
 export interface AppEnv {
   DB: D1Database;
   RATE_LIMIT_KV: KVNamespace;
   DR_BACKUP_KV?: KVNamespace;
+  AI?: WorkersAiBinding;
   ENVIRONMENT: string;
   ALLOWED_ORIGINS: string;
   ACCESS_TOKEN_TTL_SECONDS: string;
@@ -44,4 +49,11 @@ export interface AppEnv {
   AGENCY_MPESA_TRANSACTION_TYPE?: 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline';
   AGENCY_MPESA_WEBHOOK_SECRET?: string;
   AGENCY_NOTIFY_WEBHOOK_URL?: string;
+  // Phase 14: Multi-Rail Visa / Mastercard / Apple Pay Checkout Fallbacks (Paystack KES & Pesapal v3)
+  PAYSTACK_PUBLIC_KEY?: string;
+  PAYSTACK_SECRET_KEY?: string;
+  PESAPAL_ENV?: 'sandbox' | 'production';
+  PESAPAL_CONSUMER_KEY?: string;
+  PESAPAL_CONSUMER_SECRET?: string;
+  PESAPAL_IPN_ID?: string;
 }

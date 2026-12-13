@@ -3,6 +3,7 @@ import type { AppEnv } from '../env.ts';
 import { AppError } from '../lib/errors.ts';
 import { buildAuditStatement, buildOutboxStatement } from './audit.ts';
 import type { RequestMeta } from './authService.ts';
+import { buildRecipeBomDeductionStatements } from './stockErpService.ts';
 
 interface StockMenuItemRow {
   id: string;
@@ -151,6 +152,18 @@ export async function buildInventoryDeductionStatements(
       );
     }
   }
+
+  // Phase 10: Atomically deplete raw liquid/kitchen/packaged stock_items via Recipe BOMs & record exact KES COGS
+  const bomDeduction = await buildRecipeBomDeductionStatements(
+    db,
+    tenantId,
+    items,
+    orderId,
+    orderRef,
+    actorStaffId,
+    nowIso
+  );
+  statements.push(...bomDeduction.statements);
 
   return { statements, auto86Items, lowStockItems };
 }

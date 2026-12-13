@@ -207,7 +207,14 @@ export function createTestEnv(): { env: AppEnv; db: SqliteD1Adapter; kv: MemoryK
   const schema8 = readFileSync(resolve('migrations/0008_security_2fa_and_prompt_shield.sql'), 'utf8');
   const schema9 = readFileSync(resolve('migrations/0009_password_reset_and_recovery_contact.sql'), 'utf8');
   const schema10 = readFileSync(resolve('migrations/0010_stage3_plan_quotas_and_wa_vault.sql'), 'utf8');
-  const db = new SqliteD1Adapter(`${schema1}\n${schema3}\n${schema4}\n${schema5}\n${schema6}\n${schema7}\n${schema8}\n${schema9}\n${schema10}`);
+  const schema11 = readFileSync(resolve('migrations/0011_phase8_visuals_catalog_profile.sql'), 'utf8');
+  const schema12 = readFileSync(resolve('migrations/0012_phase10_pos_bom_blind_stock.sql'), 'utf8');
+  const schema13 = readFileSync(resolve('migrations/0013_phase11_procurement_grn_etims.sql'), 'utf8');
+  const schema14 = readFileSync(resolve('migrations/0014_phase12_hr_payroll_opex_pnl.sql'), 'utf8');
+  const schema15 = readFileSync(resolve('migrations/0015_phase14_card_gateways_and_onboarding.sql'), 'utf8');
+  const db = new SqliteD1Adapter(
+    `${schema1}\n${schema3}\n${schema4}\n${schema5}\n${schema6}\n${schema7}\n${schema8}\n${schema9}\n${schema10}\n${schema11}\n${schema12}\n${schema13}\n${schema14}\n${schema15}`
+  );
   const kv = new MemoryKvAdapter();
   const drKv = new MemoryKvAdapter();
 

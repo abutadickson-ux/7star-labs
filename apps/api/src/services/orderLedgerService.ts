@@ -747,6 +747,41 @@ export async function flagOrderRefund(
   };
 }
 
+export async function getOrderById(env: AppEnv, tenantId: TenantId, orderId: string) {
+  const order = await env.DB.prepare(`SELECT * FROM orders WHERE id = ? AND tenant_id = ? LIMIT 1`)
+    .bind(orderId, tenantId)
+    .first<OrderRow>();
+  if (!order) {
+    throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found in this venue.');
+  }
+
+  const [itemsRes, ticketsRes, latestAttempt] = await Promise.all([
+    env.DB.prepare(`SELECT * FROM order_items WHERE order_id = ? AND tenant_id = ?`)
+      .bind(orderId, tenantId)
+      .all<OrderItemRow>(),
+    env.DB.prepare(`SELECT * FROM station_tickets WHERE order_id = ? AND tenant_id = ? ORDER BY fifo_seq ASC`)
+      .bind(orderId, tenantId)
+      .all<StationTicketRow>(),
+    env.DB.prepare(
+      `SELECT id, checkout_request_id, phone_e164, expected_amount_kes, paid_amount_kes, mpesa_receipt,
+              status, result_code, result_desc, created_at, updated_at
+       FROM payment_attempts
+       WHERE order_id = ? AND tenant_id = ?
+       ORDER BY created_at DESC
+       LIMIT 1`
+    )
+      .bind(orderId, tenantId)
+      .first<Record<string, unknown>>(),
+  ]);
+
+  return {
+    order,
+    items: itemsRes.results,
+    tickets: ticketsRes.results,
+    latestPaymentAttempt: latestAttempt ?? null,
+  };
+}
+
 export async function listOrders(env: AppEnv, tenantId: TenantId, statusFilter?: string, limit = 50) {
   const safeLimit = Math.min(Math.max(limit, 1), 100);
   if (statusFilter) {
