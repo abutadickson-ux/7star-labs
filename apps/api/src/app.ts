@@ -113,6 +113,11 @@ import {
   UpdateCrmDealSchema,
   CreateAgencyAdCampaignSchema,
   UpdateAgencyAdCampaignSchema,
+  LaunchFlashBoostSchema,
+  OwnerQuickCommandSchema,
+  ResolvePrivateReviewSchema,
+  SubmitPublicReviewSchema,
+  UpdateVisibilitySettingsSchema,
 } from '../../../packages/contracts/src/index.ts';
 import { sha256Hex } from './lib/crypto.ts';
 import { AppError, toErrorResponse } from './lib/errors.ts';
@@ -264,6 +269,15 @@ import {
   triggerFounderTenantAutomations,
   updateAgencyAdCampaign,
 } from './services/founderCommandService.ts';
+import {
+  dispatchOwnerWhatsAppMoneyBrief,
+  executeOwnerQuickCommand,
+  getExtraRevenueAndVisibilityScoreboard,
+  launchSlowDayFlashBooster,
+  resolveOwnerPrivateReview,
+  submitPublicCustomerReview,
+  updateTenantVisibilitySettings,
+} from './services/revenueVisibilityService.ts';
 import { handlePublicWebAgentChat } from './services/publicAgentService.ts';
 import {
   createPublicGuestOrder,
@@ -403,6 +417,7 @@ import {
   renderClientOpsHtml,
   renderClientPayHtml,
   renderClientReserveHtml,
+  renderClientReviewHtml,
 } from './web/clientPortalRenderer.ts';
 import {
   renderPosManifestJson,
@@ -557,6 +572,14 @@ export function createApp(): Hono<AppContextEnv> {
     return c.html(renderClientPayHtml(hostTenant));
   });
 
+  app.get('/review', async (c) => {
+    const hostTenant = await resolveTenantByHost(c.env, c.req.header('host'));
+    if (!hostTenant) {
+      throw new AppError(404, 'TENANT_SUBDOMAIN_REQUIRED', 'Access customer reviews via your business subdomain.');
+    }
+    return c.html(renderClientReviewHtml(hostTenant));
+  });
+
   app.get('/ops', async (c) => {
     const hostTenant = await resolveTenantByHost(c.env, c.req.header('host'));
     if (!hostTenant) {
@@ -703,6 +726,14 @@ export function createApp(): Hono<AppContextEnv> {
     const tenant = await resolveTenantBySlugOrHost(c.env, body.tenantSlug, c.req.header('host'));
     const data = await createPublicGuestOrder(c.env, tenant, body, getMeta(c));
     return c.json({ ok: true, data }, data.idempotentReplay ? 200 : 201);
+  });
+
+  app.post('/v1/public/reviews', async (c) => {
+    const body = await parseJsonBody(c, SubmitPublicReviewSchema);
+    const tenant = await resolveTenantBySlugOrHost(c.env, c.req.query('tenant'), c.req.header('host'));
+    const data = await submitPublicCustomerReview(c.env, tenant, body, getMeta(c));
+    flushTenantOutboxIfWorker(c, asTenantId(tenant.id));
+    return c.json({ ok: true, data }, 201);
   });
 
   app.get('/v1/public/orders/:id', async (c) => {
@@ -3023,6 +3054,53 @@ export function createApp(): Hono<AppContextEnv> {
 
   app.post('/v1/admin/tenants/:id/run-automations', requireAuth, requirePermission('platform:tenants:manage'), async (c) => {
     const data = await triggerFounderTenantAutomations(c.env, c.req.param('id'));
+    return c.json({ ok: true, data });
+  });
+
+  // -------------------------------------------------------------------------
+  // Phase 18: 4 Revenue & Visibility Superpowers (Extra Revenue Scoreboard,
+  // Ad-to-M-Pesa Attribution, Daily Owner Brief, Google 5★ Funnel & Flash Boost)
+  // -------------------------------------------------------------------------
+  app.get('/v1/erp/growth/scoreboard', requireAuth, requirePermission('reports:read'), async (c) => {
+    const principal = getPrincipal(c);
+    const data = await getExtraRevenueAndVisibilityScoreboard(c.env, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.put('/v1/erp/growth/settings', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, UpdateVisibilitySettingsSchema);
+    const principal = getPrincipal(c);
+    const data = await updateTenantVisibilitySettings(c.env, principal, body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/growth/flash-boost', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, LaunchFlashBoostSchema);
+    const principal = getPrincipal(c);
+    const data = await launchSlowDayFlashBooster(c.env, principal, body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/growth/owner-brief', requireAuth, requirePermission('reports:read'), async (c) => {
+    const principal = getPrincipal(c);
+    const data = await dispatchOwnerWhatsAppMoneyBrief(c.env, principal.tenantId, { manualPulse: true });
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/growth/quick-command', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, OwnerQuickCommandSchema);
+    const principal = getPrincipal(c);
+    const data = await executeOwnerQuickCommand(c.env, principal, body.commandText, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.patch('/v1/erp/growth/reviews/:id', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, ResolvePrivateReviewSchema);
+    const principal = getPrincipal(c);
+    const data = await resolveOwnerPrivateReview(c.env, principal, c.req.param('id'), body.resolved, getMeta(c));
     return c.json({ ok: true, data });
   });
 

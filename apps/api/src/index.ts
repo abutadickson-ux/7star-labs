@@ -3,6 +3,7 @@ import type { AppEnv } from './env.ts';
 import { processDueBroadcastDispatches, runDueBroadcastAutomations } from './services/broadcastService.ts';
 import { runHealthWatchdog } from './services/healthWatchdogService.ts';
 import { processDueOutboxEvents } from './services/outboxWorker.ts';
+import { runScheduledDailyOwnerMoneyPulses } from './services/revenueVisibilityService.ts';
 import { processDueWhatsAppIngressQueue } from './services/whatsappEdgeIngressService.ts';
 
 const app = createApp();
@@ -20,6 +21,7 @@ export default {
         processDueBroadcastDispatches(env, { limit: 40 }),
         runDueBroadcastAutomations(env),
         runHealthWatchdog(env),
+        runScheduledDailyOwnerMoneyPulses(env),
       ])
     );
   },

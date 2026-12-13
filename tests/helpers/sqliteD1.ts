@@ -197,27 +197,36 @@ export class MemoryKvAdapter {
   }
 }
 
+let CACHED_COMBINED_SCHEMA_SQL: string | null = null;
+
+function loadCombinedSchemaSql(): string {
+  if (CACHED_COMBINED_SCHEMA_SQL !== null) return CACHED_COMBINED_SCHEMA_SQL;
+  const files = [
+    'migrations/0001_initial_enterprise_schema.sql',
+    'migrations/0003_phase3_domains_webhooks_outbox.sql',
+    'migrations/0004_phase4_zreports_inventory_reservations_wallet.sql',
+    'migrations/0005_phase5_edge_ingress_inbox_broadcasts.sql',
+    'migrations/0006_phase6_web_push_alerts.sql',
+    'migrations/0007_phase7_agency_revenue_funnel.sql',
+    'migrations/0008_security_2fa_and_prompt_shield.sql',
+    'migrations/0009_password_reset_and_recovery_contact.sql',
+    'migrations/0010_stage3_plan_quotas_and_wa_vault.sql',
+    'migrations/0011_phase8_visuals_catalog_profile.sql',
+    'migrations/0012_phase10_pos_bom_blind_stock.sql',
+    'migrations/0013_phase11_procurement_grn_etims.sql',
+    'migrations/0014_phase12_hr_payroll_opex_pnl.sql',
+    'migrations/0015_phase14_card_gateways_and_onboarding.sql',
+    'migrations/0016_phase15_multi_industry_business_os.sql',
+    'migrations/0017_phase16_odoo_killer_master_suite.sql',
+    'migrations/0018_phase17_central_agency_ads_and_command.sql',
+    'migrations/0019_phase18_revenue_and_visibility_superpowers.sql',
+  ];
+  CACHED_COMBINED_SCHEMA_SQL = files.map((f) => readFileSync(resolve(f), 'utf8')).join('\n');
+  return CACHED_COMBINED_SCHEMA_SQL;
+}
+
 export function createTestEnv(): { env: AppEnv; db: SqliteD1Adapter; kv: MemoryKvAdapter; drKv: MemoryKvAdapter } {
-  const schema1 = readFileSync(resolve('migrations/0001_initial_enterprise_schema.sql'), 'utf8');
-  const schema3 = readFileSync(resolve('migrations/0003_phase3_domains_webhooks_outbox.sql'), 'utf8');
-  const schema4 = readFileSync(resolve('migrations/0004_phase4_zreports_inventory_reservations_wallet.sql'), 'utf8');
-  const schema5 = readFileSync(resolve('migrations/0005_phase5_edge_ingress_inbox_broadcasts.sql'), 'utf8');
-  const schema6 = readFileSync(resolve('migrations/0006_phase6_web_push_alerts.sql'), 'utf8');
-  const schema7 = readFileSync(resolve('migrations/0007_phase7_agency_revenue_funnel.sql'), 'utf8');
-  const schema8 = readFileSync(resolve('migrations/0008_security_2fa_and_prompt_shield.sql'), 'utf8');
-  const schema9 = readFileSync(resolve('migrations/0009_password_reset_and_recovery_contact.sql'), 'utf8');
-  const schema10 = readFileSync(resolve('migrations/0010_stage3_plan_quotas_and_wa_vault.sql'), 'utf8');
-  const schema11 = readFileSync(resolve('migrations/0011_phase8_visuals_catalog_profile.sql'), 'utf8');
-  const schema12 = readFileSync(resolve('migrations/0012_phase10_pos_bom_blind_stock.sql'), 'utf8');
-  const schema13 = readFileSync(resolve('migrations/0013_phase11_procurement_grn_etims.sql'), 'utf8');
-  const schema14 = readFileSync(resolve('migrations/0014_phase12_hr_payroll_opex_pnl.sql'), 'utf8');
-  const schema15 = readFileSync(resolve('migrations/0015_phase14_card_gateways_and_onboarding.sql'), 'utf8');
-  const schema16 = readFileSync(resolve('migrations/0016_phase15_multi_industry_business_os.sql'), 'utf8');
-  const schema17 = readFileSync(resolve('migrations/0017_phase16_odoo_killer_master_suite.sql'), 'utf8');
-  const schema18 = readFileSync(resolve('migrations/0018_phase17_central_agency_ads_and_command.sql'), 'utf8');
-  const db = new SqliteD1Adapter(
-    `${schema1}\n${schema3}\n${schema4}\n${schema5}\n${schema6}\n${schema7}\n${schema8}\n${schema9}\n${schema10}\n${schema11}\n${schema12}\n${schema13}\n${schema14}\n${schema15}\n${schema16}\n${schema17}\n${schema18}`
-  );
+  const db = new SqliteD1Adapter(loadCombinedSchemaSql());
   const kv = new MemoryKvAdapter();
   const drKv = new MemoryKvAdapter();
 

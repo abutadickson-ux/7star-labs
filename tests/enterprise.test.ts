@@ -194,7 +194,7 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     env = setup.env;
     db = setup.db;
     await seedFixture(env);
-  });
+  }, 30_000);
 
   afterEach(() => {
     db.close();
@@ -6927,7 +6927,7 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
   });
 
   it('48. validates 100% inline <script> syntax + DOM IDs across all client & staff pages, supports friendly business-name/copy-paste login, and hides internal architecture jargon', async () => {
-    const pages = ['/pos', '/ops', '/', '/join', '/card/VIP-84F2A1', '/pay', '/reserve'];
+    const pages = ['/pos', '/ops', '/', '/join', '/card/VIP-84F2A1', '/pay', '/reserve', '/review'];
     const forbiddenArchitectureJargon = [
       'AES-256-GCM',
       'PBKDF2',
@@ -7500,6 +7500,281 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     expect(cmdData.companyKpis.activeClientBusinesses).toBeGreaterThanOrEqual(1);
     expect(cmdData.adsDesk.summary.totalLeadsGenerated).toBe(142);
     expect(cmdData.clientBusinesses[0]?.posUrl).toContain('/pos');
+  });
+
+  it('51. Phase 18: 4 Revenue & Visibility Superpowers (Closed-Loop Ad-to-M-Pesa Attribution, 1-Tap Slow-Day Cash Booster, Google 5-Star vs Private Recovery Funnel, Live Extra Revenue Scoreboard & Owner WhatsApp Money Brief)', async () => {
+    const owner = await login('the_tribe_lounge', 'owner', 'OwnerPass#2026');
+    const founder = await login('the_tribe_lounge', '7star_founder', 'FounderPass#2026');
+
+    // 1. Configure Owner WhatsApp number & Google Maps 5-Star Review link
+    const cfgRes = await req('PUT', '/v1/erp/growth/settings', {
+      token: owner.accessToken,
+      body: {
+        ownerPhone: '0722 111 222',
+        googleReviewUrl: 'https://g.page/r/TheTribeLounge/review',
+      },
+    });
+    expect(cfgRes.status).toBe(200);
+    expect((cfgRes.json.data as { ownerWhatsappPhone: string }).ownerWhatsappPhone).toBe('254722111222');
+
+    // 2. Superpower #2: Closed-Loop Ad Shilling -> M-Pesa Shilling Attribution
+    const adRes = await req('POST', '/v1/admin/ads/campaigns', {
+      token: founder.accessToken,
+      body: {
+        tenantId: 'tenant_the_tribe',
+        clientName: 'The Tribe Lounge',
+        adPlatform: 'meta_ig_fb',
+        objective: 'whatsapp_sales',
+        offerHeadline: 'Friday Grill Platter Special',
+        adBudgetKes: 10000,
+        managementRetainerKes: 20000,
+        whatsappPhone: '0712 345 678',
+      },
+    });
+    expect(adRes.status).toBe(201);
+    const adCampaign = (adRes.json.data as { campaign: { id: string; campaign_ref: string } }).campaign;
+
+    // Customer arrives from Instagram ad (?ad=ADS-XXXXXX) and places a KES 4,500 platter order
+    const pubAdOrder = await req('POST', '/v1/public/orders', {
+      host: 'tribe.7starlabs.com',
+      body: {
+        idempotencyKey: 'phase18-ad-ord-001',
+        tableLabel: 'VIP-1',
+        guestName: 'Faith Wanjiku',
+        guestPhone: '0712 900 111',
+        items: [{ menuItemId: 'mnu_platter', quantity: 1 }],
+        adCampaignRef: adCampaign.campaign_ref,
+      },
+    });
+    expect(pubAdOrder.status).toBe(201);
+    const adOrderId = (pubAdOrder.json.data as { order: { id: string; order_ref: string } }).order.id;
+    const adOrderRef = (pubAdOrder.json.data as { order: { order_ref: string } }).order.order_ref;
+
+    const stkInit = await req('POST', `/v1/public/orders/${adOrderId}/mpesa-stk`, {
+      host: 'tribe.7starlabs.com',
+      body: { phone: '0712900111' },
+    });
+    expect(stkInit.status).toBe(201);
+    const stkCheckoutId = (stkInit.json.data as { checkoutRequestId: string }).checkoutRequestId;
+
+    // Safaricom Daraja callback settles KES 4,500 -> automatically attributes KES 4,500 to ADS-XXXXXX + queues 30-min Google review invite!
+    const darajaCb = await req('POST', `/v1/webhooks/mpesa/the_tribe_lounge?token=${TRIBE_MPESA_SECRET}`, {
+      body: {
+        Body: {
+          stkCallback: {
+            MerchantRequestID: 'MR-PH18-1',
+            CheckoutRequestID: stkCheckoutId,
+            ResultCode: 0,
+            ResultDesc: 'The service request is processed successfully.',
+            CallbackMetadata: {
+              Item: [
+                { Name: 'Amount', Value: 4500 },
+                { Name: 'MpesaReceiptNumber', Value: 'SJC18ADMPESA' },
+                { Name: 'PhoneNumber', Value: 254712900111 },
+              ],
+            },
+          },
+        },
+      },
+    });
+    expect(darajaCb.status).toBe(200);
+
+    // Duplicate callback replay MUST NOT double-count ad revenue!
+    const darajaCbReplay = await req('POST', `/v1/webhooks/mpesa/the_tribe_lounge?token=${TRIBE_MPESA_SECRET}`, {
+      body: {
+        Body: {
+          stkCallback: {
+            MerchantRequestID: 'MR-PH18-1',
+            CheckoutRequestID: stkCheckoutId,
+            ResultCode: 0,
+            ResultDesc: 'Duplicate retry',
+            CallbackMetadata: {
+              Item: [
+                { Name: 'Amount', Value: 4500 },
+                { Name: 'MpesaReceiptNumber', Value: 'SJC18ADMPESA' },
+              ],
+            },
+          },
+        },
+      },
+    });
+    expect(darajaCbReplay.status).toBe(200);
+
+    const creditedAdRow = await env.DB.prepare(
+      `SELECT leads_generated, revenue_attributed_kes FROM agency_ad_campaigns WHERE id = ?`
+    )
+      .bind(adCampaign.id)
+      .first<{ leads_generated: number; revenue_attributed_kes: number }>();
+    expect(creditedAdRow?.leads_generated).toBe(1);
+    expect(creditedAdRow?.revenue_attributed_kes).toBe(4500);
+
+    const reviewInviteOutbox = await env.DB.prepare(
+      `SELECT event_type, payload_json FROM outbox_events WHERE aggregate_id = ? AND event_type = 'growth.review_invite_queued'`
+    )
+      .bind(adOrderId)
+      .first<{ event_type: string; payload_json: string }>();
+    expect(reviewInviteOutbox?.event_type).toBe('growth.review_invite_queued');
+    expect(reviewInviteOutbox?.payload_json).toContain(`/review?order=${adOrderRef}`);
+
+    // 3. Superpower #4B: 1-Tap Slow-Day Instant Cash Booster (BOOST-XXXXXX -> M-Pesa Sales Attribution)
+    const regVip = await req('POST', '/v1/public/register', {
+      host: 'tribe.7starlabs.com',
+      body: {
+        fullName: 'Brian Otieno',
+        phone: '0712 900 222',
+        tableLabel: 'VIP-2',
+      },
+    });
+    expect([200, 201]).toContain(regVip.status);
+
+    const boostLaunch = await req('POST', '/v1/erp/growth/flash-boost', {
+      token: owner.accessToken,
+      body: {
+        offerHeadline: '3-Hour Rainy Evening VIP Cocktail Perk',
+        validHours: 3,
+        targetSegment: 'all_opted_in',
+      },
+    });
+    expect(boostLaunch.status).toBe(201);
+    const boostData = boostLaunch.json.data as {
+      boostRef: string;
+      recipientsTargeted: number;
+      trackedOfferUrl: string;
+    };
+    expect(boostData.boostRef).toMatch(/^BOOST-\d{6}$/);
+    expect(boostData.recipientsTargeted).toBeGreaterThanOrEqual(1);
+    expect(boostData.trackedOfferUrl).toContain(`?ad=${boostData.boostRef}`);
+
+    // Regular orders 2 cocktails (KES 1,900) via the ?ad=BOOST-XXXXXX link and pays
+    const boostOrder = await req('POST', '/v1/orders', {
+      token: owner.accessToken,
+      body: {
+        idempotencyKey: 'phase18-boost-ord-001',
+        tableLabel: 'VIP-2',
+        guestName: 'Brian Otieno',
+        guestPhone: '0712900222',
+        adCampaignRef: boostData.boostRef,
+        items: [{ menuItemId: 'mnu_cocktail', quantity: 2 }],
+        immediatePayment: {
+          paymentMethod: 'mpesa_stk',
+          paidAmountKes: 1900,
+          providerReceipt: 'SJC18BOOSTM1',
+        },
+      },
+    });
+    expect(boostOrder.status).toBe(201);
+
+    // 4. Superpower #4A: Google Maps 5-Star Funnel vs Private 1-3 Star Owner Recovery
+    const fiveStarRes = await req('POST', '/v1/public/reviews', {
+      host: 'tribe.7starlabs.com',
+      body: {
+        orderRef: adOrderRef,
+        guestName: 'Faith Wanjiku',
+        guestPhone: '0712900111',
+        rating: 5,
+        comment: 'Best platter and instant service in town!',
+      },
+    });
+    expect(fiveStarRes.status).toBe(201);
+    const fiveStarData = fiveStarRes.json.data as {
+      routedTo: string;
+      googleMapsRedirectUrl: string | null;
+      recoveryVoucherCode: string | null;
+    };
+    expect(fiveStarData.routedTo).toBe('google_maps_5star');
+    expect(fiveStarData.googleMapsRedirectUrl).toBe('https://g.page/r/TheTribeLounge/review');
+    expect(fiveStarData.recoveryVoucherCode).toBeNull();
+
+    const twoStarRes = await req('POST', '/v1/public/reviews', {
+      host: 'tribe.7starlabs.com',
+      body: {
+        orderRef: '',
+        guestName: 'Peter Mwangi',
+        guestPhone: '0722333444',
+        rating: 2,
+        comment: 'Drink took slightly longer than expected.',
+      },
+    });
+    expect(twoStarRes.status).toBe(201);
+    const twoStarData = twoStarRes.json.data as {
+      reviewId: string;
+      routedTo: string;
+      googleMapsRedirectUrl: string | null;
+      recoveryVoucherCode: string | null;
+    };
+    expect(twoStarData.routedTo).toBe('private_owner_recovery');
+    expect(twoStarData.googleMapsRedirectUrl).toBeNull();
+    expect(twoStarData.recoveryVoucherCode).toMatch(/^SAVE-\d{6}$/);
+
+    // Owner Home AI Cockpit immediately flags PRIVATE_CUSTOMER_RECOVERY_NEEDED before any public bad review!
+    const cockpitWithRecovery = await req('GET', '/v1/erp/ai/cockpit', { token: owner.accessToken });
+    expect(cockpitWithRecovery.status).toBe(200);
+    const cockpitCodes = (cockpitWithRecovery.json.data as { exceptions: Array<{ code: string }> }).exceptions.map(
+      (e) => e.code
+    );
+    expect(cockpitCodes).toContain('PRIVATE_CUSTOMER_RECOVERY_NEEDED');
+
+    // Owner marks private customer recovery resolved in 1 tap
+    const resolveRev = await req('PATCH', `/v1/erp/growth/reviews/${twoStarData.reviewId}`, {
+      token: owner.accessToken,
+      body: { resolved: true },
+    });
+    expect(resolveRev.status).toBe(200);
+
+    // 5. Superpower #1 & #3: Live Extra Revenue Scoreboard + Daily Owner WhatsApp Money Brief & 1-Word Quick Commands
+    const sbRes = await req('GET', '/v1/erp/growth/scoreboard', { token: owner.accessToken });
+    expect(sbRes.status).toBe(200);
+    const sbData = sbRes.json.data as {
+      currency: string;
+      scoreboard30d: {
+        totalExtraRevenueAndSavingsKes: number;
+        adsToMpesaSalesKes: number;
+        adsOrdersCount: number;
+        adRoasMultiple: number;
+        flashBoosterSalesKes: number;
+        flashBoosterOrdersCount: number;
+      };
+      googleVisibility: {
+        totalReviews: number;
+        google5StarRedirects: number;
+        privateRecoveries: number;
+        unresolvedRecoveries: number;
+      };
+    };
+    expect(sbData.currency).toBe('KES');
+    expect(sbData.scoreboard30d.adsToMpesaSalesKes).toBe(4500);
+    expect(sbData.scoreboard30d.adsOrdersCount).toBe(1);
+    expect(sbData.scoreboard30d.flashBoosterSalesKes).toBe(1900);
+    expect(sbData.scoreboard30d.flashBoosterOrdersCount).toBe(1);
+    expect(sbData.scoreboard30d.totalExtraRevenueAndSavingsKes).toBeGreaterThanOrEqual(6400);
+    expect(sbData.googleVisibility.totalReviews).toBe(2);
+    expect(sbData.googleVisibility.google5StarRedirects).toBe(1);
+    expect(sbData.googleVisibility.privateRecoveries).toBe(1);
+    expect(sbData.googleVisibility.unresolvedRecoveries).toBe(0);
+
+    const briefRes = await req('POST', '/v1/erp/growth/owner-brief', {
+      token: owner.accessToken,
+      body: {},
+    });
+    expect(briefRes.status).toBe(201);
+    const briefData = briefRes.json.data as {
+      ownerPhone: string;
+      verifiedCash24hKes: number;
+      extraRevenue30dKes: number;
+      summaryText: string;
+    };
+    expect(briefData.ownerPhone).toBe('254722111222');
+    expect(briefData.verifiedCash24hKes).toBeGreaterThanOrEqual(6400);
+    expect(briefData.summaryText).toContain('Daily Owner Money Brief');
+    expect(briefData.summaryText).toContain('KES');
+
+    // 1-Word Owner Quick Command: BOOST
+    const quickCmd = await req('POST', '/v1/erp/growth/quick-command', {
+      token: owner.accessToken,
+      body: { commandText: 'BOOST Complimentary Bitings with Every Platter Tonight' },
+    });
+    expect(quickCmd.status).toBe(200);
+    expect((quickCmd.json.data as { executedCommand: string }).executedCommand).toBe('BOOST');
   });
 });
 

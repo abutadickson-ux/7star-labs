@@ -76,7 +76,7 @@ export function renderPosManifestJson(tenant: PublicTenantRow): string {
 
 export function renderPosServiceWorkerJs(): string {
   return `// 7Star Business App Service Worker (Network-First, Always Fresh)
-const SHELL_CACHE = '7star-pos-shell-v5';
+const SHELL_CACHE = '7star-pos-shell-v6';
 const SHELL_URLS = ['/pos', '/pos-manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -455,6 +455,65 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
             </div>
             <span id="autonomyStatusBadge" class="badge ok">ALL SYSTEMS RUNNING</span>
           </div>
+        </div>
+
+        <div class="card" style="background:linear-gradient(135deg, rgba(34,197,94,0.13), rgba(229,192,123,0.10), rgba(16,19,28,0.96));border-color:rgba(34,197,94,0.45);">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:0.78rem;font-weight:900;text-transform:uppercase;letter-spacing:0.06em;color:#86EFAC;">🚀 Extra Revenue &amp; Value Made by 7Star (30 Days)</span>
+                <span id="growthRoiMultipleBadge" class="badge ok">Live KES Tracking</span>
+              </div>
+              <div id="growthHeroTotalKes" style="font-size:1.85rem;font-weight:900;color:var(--gold);margin-top:4px;">KES 0</div>
+              <p id="growthHeroSub" class="muted" style="margin-top:2px;">Tracking Ads &rarr; M-Pesa sales, 24/7 digital self-orders, repeat VIP sales, and Google 5-Star visibility.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="btnLaunchFlashBoost" type="button" class="btn btn-gold btn-sm">⚡ Boost Today's Sales</button>
+              <button id="btnSendOwnerBrief" type="button" class="btn btn-green btn-sm">📲 Send Money Brief to My WhatsApp</button>
+              <button id="btnToggleVisibilitySetup" type="button" class="btn btn-ghost btn-sm">⭐ Google Maps &amp; Owner Phone</button>
+            </div>
+          </div>
+
+          <div id="growthBreakdownGrid" class="grid grid-4" style="margin-top:14px;"></div>
+
+          <div id="growthBoostBox" class="card" style="display:none;margin-top:12px;margin-bottom:0;background:var(--bg2);border-color:rgba(229,192,123,0.45);">
+            <h4 style="font-size:0.95rem;">⚡ 1-Tap Slow-Day Instant Cash Booster (3-Hour Tracked VIP Offer)</h4>
+            <p class="muted" style="margin-top:2px;">Sends a tracked offer link to your past buyers. Every resulting M-Pesa order is credited live in KES.</p>
+            <div class="grid grid-2" style="margin-top:8px;">
+              <div>
+                <label for="growthBoostOfferInput">VIP Offer Headline</label>
+                <input id="growthBoostOfferInput" value="VIP 3-Hour Flash Treat — Order Now for Priority Bonus" maxlength="160" />
+              </div>
+              <div>
+                <label for="growthBoostSegmentSelect">Who Receives This Offer</label>
+                <select id="growthBoostSegmentSelect">
+                  <option value="top_regulars">Past Paying Customers &amp; Regulars</option>
+                  <option value="vip_gold_diamond">Gold &amp; Diamond VIP Members Only</option>
+                  <option value="all_opted_in">All Opted-In Club Members</option>
+                </select>
+              </div>
+            </div>
+            <button id="growthBoostConfirmBtn" type="button" class="btn btn-gold" style="margin-top:10px;width:100%;">🚀 Launch 3-Hour Cash Booster Now</button>
+          </div>
+
+          <div id="growthSetupBox" class="card" style="display:none;margin-top:12px;margin-bottom:0;background:var(--bg2);">
+            <h4 style="font-size:0.95rem;">⭐ Daily 8:00 AM WhatsApp Money Brief &amp; Google Maps 5-Star Link</h4>
+            <p class="muted" style="margin-top:2px;">4&ndash;5 star ratings go straight to your Google Maps listing; 1&ndash;3 star feedback comes privately to you with a customer recovery code. Public rating page: <code id="growthReviewLinkDisplay">/review</code></p>
+            <div class="grid grid-2" style="margin-top:8px;">
+              <div>
+                <label for="growthOwnerPhoneInput">Owner WhatsApp Number (for 8:00 AM Daily Brief)</label>
+                <input id="growthOwnerPhoneInput" inputmode="tel" placeholder="0712 345 678" />
+              </div>
+              <div>
+                <label for="growthGoogleUrlInput">Your Google Maps Review Link</label>
+                <input id="growthGoogleUrlInput" placeholder="https://g.page/r/.../review" />
+              </div>
+            </div>
+            <button id="growthSaveSettingsBtn" type="button" class="btn btn-green" style="margin-top:10px;width:100%;">✅ Save Owner WhatsApp &amp; Google Maps Link</button>
+          </div>
+
+          <div id="growthPrivateReviewsBox" class="grid" style="display:none;margin-top:12px;"></div>
+          <div id="growthActionMsg" class="msg"></div>
         </div>
 
         <div class="grid grid-4" id="copilotKpis"></div>
@@ -4182,8 +4241,87 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
     });
 
     // TAB 0: SOVEREIGN AI OWNER CO-PILOT & AUTONOMOUS COCKPIT
+    async function loadGrowthScoreboard() {
+      if (!hasPerm('reports:read')) return;
+      try {
+        const g = await api('/v1/erp/growth/scoreboard');
+        const sb = g.scoreboard30d || {};
+        const pace = g.dailyPace || {};
+        const gv = g.googleVisibility || {};
+
+        document.getElementById('growthHeroTotalKes').textContent = fmtKes(sb.totalExtraRevenueAndSavingsKes || 0);
+        const mult = Number(sb.returnMultiple || 0);
+        const multBadge = document.getElementById('growthRoiMultipleBadge');
+        multBadge.textContent = mult > 0 ? (mult + 'x Plan Return') : 'Live KES Attribution';
+        multBadge.className = 'badge ok';
+
+        document.getElementById('growthHeroSub').textContent =
+          'Today: ' + fmtKes(pace.todaySalesKes || 0) +
+          ' (7-Day Avg: ' + fmtKes(pace.dailyAverage7dKes || 0) + '/day) • Google Rating: ' +
+          (gv.totalReviews > 0 ? (gv.averageRating + '★ (' + gv.google5StarRedirects + ' sent to Google Maps)') : '5★ Funnel Active');
+
+        const roasNote = sb.adSpendKes > 0
+          ? (sb.adRoasMultiple + 'x return on ' + fmtKes(sb.adSpendKes) + ' ads')
+          : (Number(sb.adsOrdersCount || 0) + ' verified ad orders');
+        const repeatAndBoostKes = Number(sb.repeatLoyaltySalesKes || 0) + Number(sb.flashBoosterSalesKes || 0);
+        const repeatCnt = Number(sb.repeatLoyaltyOrdersCount || 0) + Number(sb.flashBoosterOrdersCount || 0);
+
+        document.getElementById('growthBreakdownGrid').innerHTML =
+          '<div class="card" style="margin-bottom:0;background:var(--bg2);padding:12px;">' +
+            '<div class="muted" style="font-size:0.76rem;">📣 Ads &rarr; M-Pesa Sales</div>' +
+            '<div style="font-size:1.18rem;font-weight:900;color:var(--gold);margin-top:2px;">' + fmtKes(sb.adsToMpesaSalesKes || 0) + '</div>' +
+            '<div class="muted" style="font-size:0.74rem;margin-top:2px;">' + escHtml(roasNote) + '</div>' +
+          '</div>' +
+          '<div class="card" style="margin-bottom:0;background:var(--bg2);padding:12px;">' +
+            '<div class="muted" style="font-size:0.76rem;">🤖 24/7 AI &amp; Self-Serve Sales</div>' +
+            '<div style="font-size:1.18rem;font-weight:900;color:var(--green);margin-top:2px;">' + fmtKes(sb.aiAndSelfServeSalesKes || 0) + '</div>' +
+            '<div class="muted" style="font-size:0.74rem;margin-top:2px;">' + Number(sb.aiAndSelfServeOrdersCount || 0) + ' paid orders • Zero staff typing</div>' +
+          '</div>' +
+          '<div class="card" style="margin-bottom:0;background:var(--bg2);padding:12px;">' +
+            '<div class="muted" style="font-size:0.76rem;">🔁 Repeat VIP &amp; Flash Boosts</div>' +
+            '<div style="font-size:1.18rem;font-weight:900;color:var(--gold);margin-top:2px;">' + fmtKes(repeatAndBoostKes) + '</div>' +
+            '<div class="muted" style="font-size:0.74rem;margin-top:2px;">' + repeatCnt + ' repeat / flash booster sales</div>' +
+          '</div>' +
+          '<div class="card" style="margin-bottom:0;background:var(--bg2);padding:12px;">' +
+            '<div class="muted" style="font-size:0.76rem;">⭐ Google 5★ &amp; Tax Saved</div>' +
+            '<div style="font-size:1.18rem;font-weight:900;color:var(--green);margin-top:2px;">' + Number(gv.google5StarRedirects || 0) + ' &times; 5★ &bull; ' + fmtKes(sb.claimedInputVatKes || 0) + '</div>' +
+            '<div class="muted" style="font-size:0.74rem;margin-top:2px;">' + Number(gv.privateRecoveries || 0) + ' private recoveries • 16% VAT saved</div>' +
+          '</div>';
+
+        document.getElementById('growthReviewLinkDisplay').textContent = gv.publicReviewPageUrl || (CLIENT_ORIGIN + '/review');
+        if (gv.ownerWhatsappPhone && !document.getElementById('growthOwnerPhoneInput').value) {
+          document.getElementById('growthOwnerPhoneInput').value = gv.ownerWhatsappPhone;
+        }
+        if (gv.configuredGoogleReviewUrl && !document.getElementById('growthGoogleUrlInput').value) {
+          document.getElementById('growthGoogleUrlInput').value = gv.configuredGoogleReviewUrl;
+        }
+
+        const unresolved = (g.recentReviews || []).filter((r) => r.routed_to === 'private_owner_recovery' && Number(r.owner_resolved) === 0);
+        const privBox = document.getElementById('growthPrivateReviewsBox');
+        if (unresolved.length > 0) {
+          privBox.style.display = 'grid';
+          privBox.innerHTML = unresolved
+            .map(
+              (r) =>
+                '<div class="card" style="margin-bottom:0;background:var(--bg2);border-color:rgba(245,158,11,0.5);padding:12px;">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                    '<strong>🛡️ Private ' + Number(r.rating) + '★ Feedback Caught Before Google Maps (' + escHtml(r.guest_name || 'Customer') + ')</strong>' +
+                    '<button type="button" class="btn btn-green btn-sm" data-resolve-rev="' + escHtml(r.id) + '">✅ Mark Resolved</button>' +
+                  '</div>' +
+                  '<p class="muted" style="margin-top:4px;">"' + escHtml(r.comment || 'No written note') + '" &bull; Phone: ' + escHtml(r.guest_phone || 'N/A') + ' &bull; VIP Recovery Code: <code>' + escHtml(r.recovery_voucher_code || '') + '</code></p>' +
+                '</div>'
+            )
+            .join('');
+        } else {
+          privBox.style.display = 'none';
+          privBox.innerHTML = '';
+        }
+      } catch (_e) {}
+    }
+
     async function loadCopilotCockpit() {
       if (!hasPerm('inventory:write')) return;
+      loadGrowthScoreboard().catch(() => {});
       try {
         const snap = await api('/v1/erp/ai/cockpit');
         const a = snap.autonomy || {};
@@ -4278,6 +4416,103 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
     });
 
     document.getElementById('refreshCockpitBtn').addEventListener('click', loadCopilotCockpit);
+
+    document.getElementById('btnLaunchFlashBoost').addEventListener('click', () => {
+      const box = document.getElementById('growthBoostBox');
+      box.style.display = box.style.display === 'none' ? 'block' : 'none';
+    });
+
+    document.getElementById('btnToggleVisibilitySetup').addEventListener('click', () => {
+      const box = document.getElementById('growthSetupBox');
+      box.style.display = box.style.display === 'none' ? 'block' : 'none';
+    });
+
+    document.getElementById('growthBoostConfirmBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('growthBoostConfirmBtn');
+      const offerHeadline = document.getElementById('growthBoostOfferInput').value.trim();
+      const targetSegment = document.getElementById('growthBoostSegmentSelect').value;
+      if (offerHeadline.length < 4) {
+        return showMsg('growthActionMsg', 'Enter a short VIP offer headline first.', 'warn');
+      }
+      btn.disabled = true;
+      hideMsg('growthActionMsg');
+      try {
+        const out = await api('/v1/erp/growth/flash-boost', {
+          method: 'POST',
+          body: { offerHeadline, validHours: 3, targetSegment },
+        });
+        document.getElementById('growthBoostBox').style.display = 'none';
+        showMsg(
+          'growthActionMsg',
+          '🚀 Sent 3-Hour Cash Booster (' + out.boostRef + ') to ' + out.recipientsTargeted + ' opted-in customer(s)! Tracked link: ' + out.trackedOfferUrl,
+          'ok'
+        );
+        await loadGrowthScoreboard();
+      } catch (err) {
+        showMsg('growthActionMsg', err.message || 'Could not launch Flash Booster.', 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('btnSendOwnerBrief').addEventListener('click', async () => {
+      const btn = document.getElementById('btnSendOwnerBrief');
+      btn.disabled = true;
+      hideMsg('growthActionMsg');
+      try {
+        const out = await api('/v1/erp/growth/owner-brief', { method: 'POST', body: {} });
+        showMsg(
+          'growthActionMsg',
+          '📲 Owner Money Brief ' + (out.deliveryMode === 'whatsapp_live' ? 'delivered to your WhatsApp!' : 'queued! ') +
+            ' (24h Verified Cash: ' + fmtKes(out.verifiedCash24hKes || 0) + ' • 30d Extra Revenue: ' + fmtKes(out.extraRevenue30dKes || 0) + ')',
+          'ok'
+        );
+      } catch (err) {
+        showMsg('growthActionMsg', err.message || 'Could not send Owner Money Brief.', 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('growthSaveSettingsBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('growthSaveSettingsBtn');
+      btn.disabled = true;
+      hideMsg('growthActionMsg');
+      try {
+        await api('/v1/erp/growth/settings', {
+          method: 'PUT',
+          body: {
+            ownerPhone: document.getElementById('growthOwnerPhoneInput').value.trim(),
+            googleReviewUrl: document.getElementById('growthGoogleUrlInput').value.trim(),
+          },
+        });
+        document.getElementById('growthSetupBox').style.display = 'none';
+        showMsg('growthActionMsg', '✅ Saved Owner WhatsApp number & Google Maps 5-Star review link!', 'ok');
+        await loadGrowthScoreboard();
+      } catch (err) {
+        showMsg('growthActionMsg', err.message || 'Could not save visibility settings.', 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('growthPrivateReviewsBox').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-resolve-rev]');
+      if (!btn) return;
+      const revId = btn.getAttribute('data-resolve-rev');
+      btn.disabled = true;
+      try {
+        await api('/v1/erp/growth/reviews/' + encodeURIComponent(revId), {
+          method: 'PATCH',
+          body: { resolved: true },
+        });
+        showMsg('growthActionMsg', '✅ Customer recovery marked resolved.', 'ok');
+        await Promise.all([loadGrowthScoreboard(), loadCopilotCockpit()]);
+      } catch (err) {
+        showMsg('growthActionMsg', err.message || 'Could not update review status.', 'err');
+        btn.disabled = false;
+      }
+    });
 
     document.getElementById('copilotForm').addEventListener('submit', async (e) => {
       e.preventDefault();

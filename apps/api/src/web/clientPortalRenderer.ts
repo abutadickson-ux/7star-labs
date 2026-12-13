@@ -19,7 +19,7 @@ function baseShell(
   title: string,
   bodyHtml: string,
   extraScript = '',
-  activeNav: 'hub' | 'join' | 'reserve' | 'card' | 'pay' | 'ops' = 'hub'
+  activeNav: 'hub' | 'join' | 'reserve' | 'card' | 'pay' | 'ops' | 'review' = 'hub'
 ): string {
   const accent = safeAccent(tenant.brand_accent);
   const origin = getTenantClientOrigin(tenant);
@@ -301,6 +301,11 @@ function baseShell(
       if (!fab || !drawer) return;
 
       const qsTable = new URLSearchParams(location.search).get('table') || '';
+      try {
+        const _adQs = new URLSearchParams(location.search);
+        const _adVal = (_adQs.get('ad') || _adQs.get('utm_campaign') || '').trim().toUpperCase().slice(0, 64);
+        if (_adVal) sessionStorage.setItem('7star_ad_ref', _adVal);
+      } catch (_e) {}
       let initialized = false;
       let busy = false;
       let voiceRepliesEnabled = false;
@@ -654,6 +659,14 @@ export function renderClientHubHtml(tenant: PublicTenantRow): string {
 
     const qs = new URLSearchParams(location.search);
     const urlTable = qs.get('table');
+    let activeAdCampaignRef = (qs.get('ad') || qs.get('utm_campaign') || '').trim().toUpperCase().slice(0, 64);
+    try {
+      if (activeAdCampaignRef) {
+        sessionStorage.setItem('7star_ad_ref', activeAdCampaignRef);
+      } else {
+        activeAdCampaignRef = (sessionStorage.getItem('7star_ad_ref') || '').trim().toUpperCase().slice(0, 64);
+      }
+    } catch (_e) {}
 
     document.getElementById('lookupForm').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -796,17 +809,21 @@ export function renderClientHubHtml(tenant: PublicTenantRow): string {
       const btn = document.getElementById('placeOrderBtn');
       btn.disabled = true;
       try {
+        const orderPayload = {
+          tenantSlug: SLUG,
+          idempotencyKey: 'pub_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10),
+          tableLabel,
+          guestName,
+          guestPhone,
+          items
+        };
+        if (activeAdCampaignRef) {
+          orderPayload.adCampaignRef = activeAdCampaignRef;
+        }
         const res = await fetch('/v1/public/orders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            tenantSlug: SLUG,
-            idempotencyKey: 'pub_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10),
-            tableLabel,
-            guestName,
-            guestPhone,
-            items
-          })
+          body: JSON.stringify(orderPayload)
         });
         const json = await res.json();
         if (!res.ok || !json.ok) throw new Error(json.error?.message || 'Could not create order');
@@ -1686,4 +1703,164 @@ export function renderClientReserveHtml(tenant: PublicTenantRow): string {
   </script>`;
 
   return baseShell(tenant, 'Reserve VIP Booth', body, script, 'reserve');
+}
+
+export function renderClientReviewHtml(tenant: PublicTenantRow): string {
+  const bName = esc(tenant.business_name);
+  const body = `
+    <section class="card" style="max-width:620px;margin:0 auto;">
+      <div id="revOrderBanner" style="margin-bottom:10px;display:none;">
+        <span class="badge ok" id="revOrderBadge">Verified Customer Visit</span>
+      </div>
+      <h2>How Was Your Experience at ${bName}?</h2>
+      <p class="muted">Tap a star below in 5 seconds. Your feedback helps us serve you even better.</p>
+
+      <div style="margin:18px 0 8px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap;" id="revStarsRow">
+        <button type="button" class="btn btn-ghost rev-star-btn" data-stars="1" style="font-size:1.5rem;padding:10px 14px;">&#9733;</button>
+        <button type="button" class="btn btn-ghost rev-star-btn" data-stars="2" style="font-size:1.5rem;padding:10px 14px;">&#9733;</button>
+        <button type="button" class="btn btn-ghost rev-star-btn" data-stars="3" style="font-size:1.5rem;padding:10px 14px;">&#9733;</button>
+        <button type="button" class="btn btn-ghost rev-star-btn" data-stars="4" style="font-size:1.5rem;padding:10px 14px;">&#9733;</button>
+        <button type="button" class="btn btn-ghost rev-star-btn" data-stars="5" style="font-size:1.5rem;padding:10px 14px;">&#9733;</button>
+      </div>
+      <div id="revRatingLabel" style="text-align:center;font-weight:800;color:var(--gold);margin-bottom:14px;">
+        5 Stars &mdash; Loved It!
+      </div>
+
+      <form id="revForm">
+        <label for="revName">Your Name</label>
+        <input id="revName" maxlength="80" placeholder="e.g. Faith Wanjiku" />
+
+        <label for="revPhone">WhatsApp / Mobile Number (optional — for VIP thank-you perks)</label>
+        <input id="revPhone" maxlength="24" inputmode="tel" placeholder="0712 345 678" />
+
+        <label for="revComment">What stood out today? (optional)</label>
+        <textarea id="revComment" rows="3" maxlength="800" placeholder="Tell us what you loved or how we can make your next visit 10/10..."></textarea>
+
+        <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
+          <button id="revSubmitBtn" class="btn btn-gold" type="submit" style="flex:1;">Submit My Rating &rarr;</button>
+          <a class="btn btn-ghost" href="/">Back to Menu</a>
+        </div>
+      </form>
+
+      <div id="revMsg" class="msg"></div>
+
+      <div id="revOutcomeCard" class="vip-pass" style="margin-top:16px;display:none;">
+        <span id="revOutcomeBadge" class="badge ok">Thank You!</span>
+        <h3 id="revOutcomeTitle" style="margin-top:10px;font-size:1.2rem;"></h3>
+        <p id="revOutcomeText" class="muted" style="margin-top:6px;"></p>
+
+        <div id="revVoucherBox" style="display:none;margin-top:14px;padding:14px;border-radius:14px;background:rgba(229,192,123,0.12);border:1px solid rgba(229,192,123,0.45);">
+          <div style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;font-weight:700;">Your Personal VIP Recovery Code</div>
+          <div id="revVoucherCode" style="font-size:1.35rem;font-weight:900;color:var(--gold);letter-spacing:0.06em;margin-top:4px;"></div>
+          <div class="muted" style="font-size:0.8rem;margin-top:4px;">Show this code on your next visit &mdash; our Owner has been notified personally.</div>
+        </div>
+
+        <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
+          <a id="revGoogleLink" class="btn btn-gold" href="#" target="_blank" rel="noopener" style="display:none;">&#11088; Post My 5-Star Review on Google Maps &rarr;</a>
+          <a class="btn btn-ghost" href="/">Order Again</a>
+        </div>
+      </div>
+    </section>
+  `;
+
+  const script = `<script>
+    (function() {
+      const qs = new URLSearchParams(location.search);
+      const orderRef = (qs.get('order') || '').trim().toUpperCase();
+      const preName = (qs.get('name') || '').trim();
+      const prePhone = (qs.get('phone') || '').trim();
+      if (orderRef) {
+        document.getElementById('revOrderBanner').style.display = 'block';
+        document.getElementById('revOrderBadge').textContent = 'Order ' + orderRef;
+      }
+      if (preName) document.getElementById('revName').value = preName;
+      if (prePhone) document.getElementById('revPhone').value = prePhone;
+
+      let selectedStars = 5;
+      const labels = {
+        1: '1 Star — We Let You Down (Direct to Owner)',
+        2: '2 Stars — Needs Improvement (Direct to Owner)',
+        3: '3 Stars — Could Be Better (Direct to Owner)',
+        4: '4 Stars — Great Experience!',
+        5: '5 Stars — Loved It!'
+      };
+
+      function paintStars() {
+        document.querySelectorAll('.rev-star-btn').forEach(function(btn) {
+          const val = Number(btn.getAttribute('data-stars') || 5);
+          if (val <= selectedStars) {
+            btn.style.background = 'linear-gradient(135deg, #E5C07B, #C69847)';
+            btn.style.color = '#0B0D12';
+            btn.style.borderColor = 'transparent';
+          } else {
+            btn.style.background = 'var(--card2)';
+            btn.style.color = 'var(--muted)';
+            btn.style.borderColor = 'var(--border)';
+          }
+        });
+        document.getElementById('revRatingLabel').textContent = labels[selectedStars] || labels[5];
+      }
+
+      document.querySelectorAll('.rev-star-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          selectedStars = Number(btn.getAttribute('data-stars') || 5);
+          paintStars();
+        });
+      });
+      paintStars();
+
+      document.getElementById('revForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        const btn = document.getElementById('revSubmitBtn');
+        const msg = document.getElementById('revMsg');
+        msg.className = 'msg';
+        btn.disabled = true;
+        try {
+          const guestName = document.getElementById('revName').value.trim() || 'Valued Customer';
+          const guestPhone = document.getElementById('revPhone').value.trim();
+          const comment = document.getElementById('revComment').value.trim();
+          const res = await fetch('/v1/public/reviews', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              orderRef: orderRef,
+              guestName: guestName,
+              guestPhone: guestPhone,
+              rating: selectedStars,
+              comment: comment
+            })
+          });
+          const json = await res.json();
+          if (!res.ok || !json.ok) {
+            throw new Error((json.error && json.error.message) || 'Could not save your rating right now.');
+          }
+          const d = json.data;
+          document.getElementById('revForm').style.display = 'none';
+          document.getElementById('revOutcomeCard').style.display = 'block';
+          if (d.routedTo === 'google_maps_5star' && d.googleMapsRedirectUrl) {
+            document.getElementById('revOutcomeBadge').textContent = selectedStars + '-Star Rating Received';
+            document.getElementById('revOutcomeTitle').textContent = 'Thank You! Help Others Discover Us on Google';
+            document.getElementById('revOutcomeText').textContent = d.thankYouMessage;
+            const gLink = document.getElementById('revGoogleLink');
+            gLink.href = d.googleMapsRedirectUrl;
+            gLink.style.display = 'inline-flex';
+          } else {
+            document.getElementById('revOutcomeBadge').textContent = 'Sent Privately to Owner';
+            document.getElementById('revOutcomeTitle').textContent = 'Thank You for Telling Us Directly';
+            document.getElementById('revOutcomeText').textContent = d.thankYouMessage;
+            if (d.recoveryVoucherCode) {
+              document.getElementById('revVoucherCode').textContent = d.recoveryVoucherCode;
+              document.getElementById('revVoucherBox').style.display = 'block';
+            }
+          }
+        } catch (err) {
+          msg.textContent = err.message || 'Unable to submit rating right now.';
+          msg.className = 'msg show err';
+          btn.disabled = false;
+        }
+      });
+    })();
+  </script>`;
+
+  return baseShell(tenant, 'Rate Your Experience', body, script, 'review');
 }

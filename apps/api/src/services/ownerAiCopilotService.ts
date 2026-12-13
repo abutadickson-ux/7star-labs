@@ -19,6 +19,7 @@ import { computeQtyCostKes, recordStockItemMovement } from './stockErpService.ts
 import { updateMenuItem } from './tenantService.ts';
 import { getIndustryProfile, quarantineStockLotBatch } from './verticalErpService.ts';
 import { sendOverdueB2bReminders } from './odooKillerErpService.ts';
+import { dispatchOwnerWhatsAppMoneyBrief, launchSlowDayFlashBooster } from './revenueVisibilityService.ts';
 
 export interface ProposedOwnerAiAction {
   actionType: AiActionType;
@@ -41,7 +42,9 @@ export interface AutonomousExceptionCard {
     | 'LOT_BATCH_EXPIRY_ALERT'
     | 'ASSET_MAINTENANCE_ALERT'
     | 'OVERDUE_B2B_RECEIVABLES'
-    | 'CRM_FOLLOWUPS_DUE';
+    | 'CRM_FOLLOWUPS_DUE'
+    | 'PRIVATE_CUSTOMER_RECOVERY_NEEDED'
+    | 'SLOW_DAY_CASH_BOOSTER_READY';
   severity: 'critical' | 'warning' | 'info';
   title: string;
   detail: string;
@@ -432,6 +435,8 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
     assetMaintRes,
     overdueB2bAgg,
     dueCrmAgg,
+    unresolvedRevRes,
+    paceSalesAgg,
   ] = await Promise.all([
     getExecutivePnlStatement(env, principal.tenantId, since30d, now.toISOString()),
     getEtimsConfig(env, principal.tenantId),
@@ -584,6 +589,30 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
     )
       .bind(principal.tenantId, todayYmd)
       .first<{ cnt: number; pipeline_kes: number }>(),
+    env.DB.prepare(
+      `SELECT id, guest_name, guest_phone, rating, comment, recovery_voucher_code
+       FROM customer_feedback_reviews
+       WHERE tenant_id = ? AND routed_to = 'private_owner_recovery' AND owner_resolved = 0
+       ORDER BY created_at DESC LIMIT 3`
+    )
+      .bind(principal.tenantId)
+      .all<{
+        id: string;
+        guest_name: string;
+        guest_phone: string;
+        rating: number;
+        comment: string;
+        recovery_voucher_code: string;
+      }>(),
+    env.DB.prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN created_at >= ? AND direction = 'credit' THEN amount_kes ELSE 0 END), 0) AS today_kes,
+         COALESCE(SUM(CASE WHEN created_at >= ? AND direction = 'credit' THEN amount_kes ELSE 0 END), 0) AS last_7d_kes
+       FROM payment_ledger
+       WHERE tenant_id = ?`
+    )
+      .bind(`${todayYmd}T00:00:00.000Z`, new Date(now.getTime() - 7 * 86_400_000).toISOString(), principal.tenantId)
+      .first<{ today_kes: number; last_7d_kes: number }>(),
   ]);
 
   const paidOrdersTotal = Number(orderAutoAgg?.paid_orders_total ?? 0);
@@ -685,6 +714,43 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
       title: `${dueCrmCnt} Client Deal Follow-Up(s) Due Today (KES ${dueCrmKes.toLocaleString()})`,
       detail: `Open Quotes, Invoices & Deals to send a quote or follow up so you close KES ${dueCrmKes.toLocaleString()} in pending inquiries.`,
       impactKes: dueCrmKes,
+    });
+  }
+
+  // 1f. Private 1-3 Star Customer Feedback Intercepted Before Reaching Social Media / Google
+  for (const rev of unresolvedRevRes.results) {
+    exceptions.push({
+      id: `exc_private_rev_${rev.id}`,
+      code: 'PRIVATE_CUSTOMER_RECOVERY_NEEDED',
+      severity: 'warning',
+      title: `Private ${rev.rating}-Star Customer Feedback Intercepted (${rev.guest_name})`,
+      detail: `Caught privately before reaching Google Maps: "${rev.comment || 'No comment'}". Phone: ${rev.guest_phone || 'N/A'} • Recovery Code: ${rev.recovery_voucher_code}. Call or message the customer to win them back.`,
+      impactKes: 0,
+    });
+  }
+
+  // 1g. Slow-Day Instant Cash Booster Recommendation
+  const todayPaceKes = Number(paceSalesAgg?.today_kes ?? 0);
+  const dailyAvg7dKes = Math.round(Number(paceSalesAgg?.last_7d_kes ?? 0) / 7);
+  if (dailyAvg7dKes >= 2000 && todayPaceKes < Math.round(dailyAvg7dKes * 0.75)) {
+    const gapKes = Math.max(1000, dailyAvg7dKes - todayPaceKes);
+    exceptions.push({
+      id: 'exc_slow_day_cash_booster',
+      code: 'SLOW_DAY_CASH_BOOSTER_READY',
+      severity: 'info',
+      title: `Today's Sales Pace Trails 7-Day Average by KES ${gapKes.toLocaleString()}`,
+      detail: `Today: KES ${todayPaceKes.toLocaleString()} vs 7-day daily average KES ${dailyAvg7dKes.toLocaleString()}. Tap once to text your top opted-in regulars a 3-hour VIP Flash Offer with live M-Pesa revenue tracking.`,
+      impactKes: gapKes,
+      proposedAction: {
+        actionType: 'launch_slow_day_flash_booster',
+        title: 'Launch 3-Hour VIP Slow-Day Cash Booster',
+        summary: `Send a 3-hour tracked VIP offer to your top regulars to close today's KES ${gapKes.toLocaleString()} sales gap.`,
+        buttonLabel: '⚡ 1-Tap Boost Today\'s Sales',
+        params: {
+          offerHeadline: 'VIP 3-Hour Flash Treat — Order Now for Priority Bonus',
+          validHours: 3,
+        },
+      },
     });
   }
 
@@ -1163,6 +1229,8 @@ export async function executeOwnerAiAction(
       packCount?: number;
       batchId?: string;
       reason?: string;
+      offerHeadline?: string;
+      validHours?: number;
     };
   },
   meta: RequestMeta
@@ -1254,6 +1322,21 @@ export async function executeOwnerAiAction(
     }
     case 'send_overdue_invoice_reminders': {
       return sendOverdueB2bReminders(env, principal, meta);
+    }
+    case 'launch_slow_day_flash_booster': {
+      return launchSlowDayFlashBooster(
+        env,
+        principal,
+        {
+          offerHeadline: input.params.offerHeadline?.trim() || 'VIP 3-Hour Flash Treat — Order Now for Priority Bonus',
+          validHours: input.params.validHours ?? 3,
+          targetSegment: 'top_regulars',
+        },
+        meta
+      );
+    }
+    case 'send_owner_whatsapp_brief': {
+      return dispatchOwnerWhatsAppMoneyBrief(env, principal.tenantId, { manualPulse: true });
     }
   }
 }

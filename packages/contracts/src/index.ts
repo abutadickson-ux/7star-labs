@@ -352,12 +352,24 @@ export const OrderItemInputSchema = z.object({
   notes: z.string().trim().max(140).optional(),
 });
 
+export const OrderAttributionChannelEnum = z.enum([
+  'paid_ads',
+  'flash_booster',
+  'whatsapp_ai',
+  'qr_self_serve',
+  'loyalty_repeat',
+  'direct',
+]);
+export type OrderAttributionChannel = z.infer<typeof OrderAttributionChannelEnum>;
+
 export const CreateOrderSchema = z.object({
   idempotencyKey: z.string().trim().min(8).max(128),
   tableLabel: z.string().trim().min(1).max(48),
   guestName: z.string().trim().min(1).max(100).default('Walk-In Guest'),
   guestPhone: z.string().trim().max(32).optional(),
   items: z.array(OrderItemInputSchema).min(1).max(40),
+  adCampaignRef: z.string().trim().max(64).optional().or(z.literal('')),
+  attributionChannel: OrderAttributionChannelEnum.optional(),
   // Optional immediate settlement (for Cash / PDQ / Manual Till at counter)
   immediatePayment: z
     .object({
@@ -490,6 +502,8 @@ export const PublicOrderSchema = z.object({
   guestName: z.string().trim().min(2).max(100),
   guestPhone: z.string().trim().min(9).max(24),
   items: z.array(OrderItemInputSchema).min(1).max(40),
+  adCampaignRef: z.string().trim().max(64).optional().or(z.literal('')),
+  attributionChannel: OrderAttributionChannelEnum.optional(),
 });
 
 export const InitiateMpesaStkSchema = z.object({
@@ -1205,6 +1219,8 @@ export const AiActionTypeEnum = z.enum([
   'quick_restock_packs',
   'quarantine_expired_batch',
   'send_overdue_invoice_reminders',
+  'launch_slow_day_flash_booster',
+  'send_owner_whatsapp_brief',
 ]);
 export type AiActionType = z.infer<typeof AiActionTypeEnum>;
 
@@ -1235,6 +1251,9 @@ export const ExecuteOwnerAiActionSchema = z.object({
       // quarantine_expired_batch
       batchId: z.string().trim().max(64).optional(),
       reason: z.string().trim().max(200).optional(),
+      // launch_slow_day_flash_booster
+      offerHeadline: z.string().trim().max(180).optional(),
+      validHours: z.number().int().min(1).max(48).optional(),
     })
     .default({}),
 });
@@ -1564,6 +1583,41 @@ export const UpdateAgencyAdCampaignSchema = z.object({
   destinationUrl: z.string().trim().max(320).optional(),
   hookScript: z.string().trim().max(2500).optional(),
   notes: z.string().trim().max(300).optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 18: 4 Revenue & Visibility Superpowers
+//   1. Live "Extra Revenue Made by 7Star" ROI Scoreboard
+//   2. Closed-Loop "Ad Shilling -> M-Pesa Shilling" Attribution
+//   3. Daily 8:00 AM Owner WhatsApp Money Brief + 1-Word Action Commands
+//   4. Google Maps 5-Star Review Engine + 1-Tap Slow-Day Instant Cash Booster
+// ---------------------------------------------------------------------------
+export const LaunchFlashBoostSchema = z.object({
+  offerHeadline: z.string().trim().min(5).max(180),
+  validHours: z.number().int().min(1).max(48).default(3),
+  targetSegment: z.enum(['top_regulars', 'all_opted_in', 'vip_gold_diamond']).default('top_regulars'),
+});
+
+export const SubmitPublicReviewSchema = z.object({
+  tenantSlug: z.string().trim().toLowerCase().min(2).max(48).optional(),
+  orderRef: z.string().trim().max(48).default(''),
+  guestName: z.string().trim().min(2).max(100).default('Valued Customer'),
+  guestPhone: z.string().trim().max(32).default(''),
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().trim().max(600).default(''),
+});
+
+export const ResolvePrivateReviewSchema = z.object({
+  resolved: z.boolean().default(true),
+});
+
+export const UpdateVisibilitySettingsSchema = z.object({
+  ownerPhone: z.string().trim().max(32).optional(),
+  googleReviewUrl: z.string().trim().url().max(320).optional().or(z.literal('')),
+});
+
+export const OwnerQuickCommandSchema = z.object({
+  commandText: z.string().trim().min(2).max(160),
 });
 
 // ---------------------------------------------------------------------------

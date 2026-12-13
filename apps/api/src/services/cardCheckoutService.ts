@@ -15,6 +15,7 @@ import { buildAuditStatement, buildOutboxStatement } from './audit.ts';
 import type { RequestMeta } from './authService.ts';
 import { getTenantClientOrigin, type PublicTenantRow } from './domainService.ts';
 import { buildInventoryDeductionStatements } from './inventoryService.ts';
+import { creditSettledOrderAttribution } from './revenueVisibilityService.ts';
 
 interface CardGatewayRow {
   tenant_id: string;
@@ -881,6 +882,7 @@ export async function verifyAndSettleCardPayment(
   );
 
   await env.DB.batch(stmts);
+  await creditSettledOrderAttribution(env, tenantId, order.id);
 
   return {
     settled: true,

@@ -1,6 +1,7 @@
 import {
   normalizePhoneE164,
   type AuthPrincipal,
+  type OrderAttributionChannel,
   type PaymentMethod,
   type StationType,
   type TenantId,
@@ -10,6 +11,7 @@ import { AppError } from '../lib/errors.ts';
 import { buildAuditStatement, buildOutboxStatement } from './audit.ts';
 import type { RequestMeta } from './authService.ts';
 import { buildInventoryDeductionStatements } from './inventoryService.ts';
+import { classifyOrderAttribution, creditSettledOrderAttribution } from './revenueVisibilityService.ts';
 
 interface MenuItemRow {
   id: string;
@@ -102,6 +104,8 @@ export async function createOrder(
     guestName: string;
     guestPhone?: string;
     items: Array<{ menuItemId: string; quantity: number; notes?: string }>;
+    adCampaignRef?: string;
+    attributionChannel?: OrderAttributionChannel;
     immediatePayment?: {
       paymentMethod: PaymentMethod;
       paidAmountKes: number;
@@ -237,12 +241,23 @@ export async function createOrder(
   // 4. Optional guest lookup by normalized phone
   const normalizedPhone = input.guestPhone ? normalizePhoneE164(input.guestPhone) : '';
   let guestId: string | null = null;
+  let isRepeatGuest = false;
   if (normalizedPhone.length >= 9) {
-    const guest = await env.DB.prepare(`SELECT id FROM guests WHERE tenant_id = ? AND phone_e164 = ? LIMIT 1`)
+    const guest = await env.DB.prepare(
+      `SELECT id, visits_count, total_spend_kes FROM guests WHERE tenant_id = ? AND phone_e164 = ? LIMIT 1`
+    )
       .bind(principal.tenantId, normalizedPhone)
-      .first<{ id: string }>();
+      .first<{ id: string; visits_count: number; total_spend_kes: number }>();
     guestId = guest?.id ?? null;
+    isRepeatGuest = Boolean(guest && (guest.visits_count >= 1 || guest.total_spend_kes > 0));
   }
+
+  const attr = classifyOrderAttribution({
+    adCampaignRef: input.adCampaignRef,
+    attributionChannel: input.attributionChannel,
+    createdByStaffId: principal.staffId,
+    isRepeatGuest,
+  });
 
   const orderId = `ord_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
   const orderRef = generateOrderRef();
@@ -253,8 +268,9 @@ export async function createOrder(
     env.DB.prepare(
       `INSERT INTO orders (
         id, tenant_id, order_ref, idempotency_key, table_label, guest_id, guest_name, guest_phone,
-        subtotal_kes, total_kes, paid_kes, status, mpesa_receipt, created_by_staff_id, paid_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        subtotal_kes, total_kes, paid_kes, status, mpesa_receipt, created_by_staff_id,
+        ad_campaign_ref, attribution_channel, paid_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(
       orderId,
       principal.tenantId,
@@ -270,6 +286,8 @@ export async function createOrder(
       isPaidNow ? 'paid' : 'pending_payment',
       input.immediatePayment ? input.immediatePayment.providerReceipt : null,
       principal.staffId,
+      attr.adCampaignRef,
+      attr.attributionChannel,
       isPaidNow ? nowIso : null,
       nowIso,
       nowIso
@@ -402,6 +420,10 @@ export async function createOrder(
   );
 
   await env.DB.batch(stmts);
+
+  if (isPaidNow) {
+    await creditSettledOrderAttribution(env, principal.tenantId, orderId);
+  }
 
   const createdOrder: OrderRow = {
     id: orderId,
@@ -642,6 +664,7 @@ export async function settleOrderPayment(
   );
 
   await env.DB.batch(stmts);
+  await creditSettledOrderAttribution(env, principal.tenantId, orderId);
 
   return {
     idempotentReplay: false,

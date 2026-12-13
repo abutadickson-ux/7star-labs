@@ -1,6 +1,7 @@
 import {
   asTenantId,
   normalizePhoneE164,
+  type OrderAttributionChannel,
   type StaffId,
   type StationType,
   type TenantId,
@@ -19,6 +20,7 @@ import type { RequestMeta } from './authService.ts';
 import { inspectAndEnforcePromptShield } from './promptShieldService.ts';
 import { getTenantClientOrigin, type PublicTenantRow } from './domainService.ts';
 import { buildInventoryDeductionStatements } from './inventoryService.ts';
+import { classifyOrderAttribution, creditSettledOrderAttribution } from './revenueVisibilityService.ts';
 
 interface MenuItemRow {
   id: string;
@@ -140,6 +142,8 @@ export async function createPublicGuestOrder(
     guestName: string;
     guestPhone: string;
     items: Array<{ menuItemId: string; quantity: number; notes?: string }>;
+    adCampaignRef?: string;
+    attributionChannel?: OrderAttributionChannel;
   },
   meta: RequestMeta
 ) {
@@ -240,9 +244,18 @@ export async function createPublicGuestOrder(
     throw new AppError(400, 'INVALID_PHONE', 'Enter a valid M-Pesa mobile number (e.g. 0712 345 678).');
   }
 
-  const guest = await env.DB.prepare(`SELECT id FROM guests WHERE tenant_id = ? AND phone_e164 = ? LIMIT 1`)
+  const guest = await env.DB.prepare(
+    `SELECT id, visits_count, total_spend_kes FROM guests WHERE tenant_id = ? AND phone_e164 = ? LIMIT 1`
+  )
     .bind(tenantId, normalizedPhone)
-    .first<{ id: string }>();
+    .first<{ id: string; visits_count: number; total_spend_kes: number }>();
+
+  const attr = classifyOrderAttribution({
+    adCampaignRef: input.adCampaignRef,
+    attributionChannel: input.attributionChannel,
+    createdByStaffId: null,
+    isRepeatGuest: Boolean(guest && (guest.visits_count >= 1 || guest.total_spend_kes > 0)),
+  });
 
   const orderId = `ord_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
   const orderRef = generateOrderRef();
@@ -252,8 +265,8 @@ export async function createPublicGuestOrder(
     env.DB.prepare(
       `INSERT INTO orders (
         id, tenant_id, order_ref, idempotency_key, table_label, guest_id, guest_name, guest_phone,
-        subtotal_kes, total_kes, paid_kes, status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'pending_payment', ?, ?)`
+        subtotal_kes, total_kes, paid_kes, status, ad_campaign_ref, attribution_channel, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'pending_payment', ?, ?, ?, ?)`
     ).bind(
       orderId,
       tenantId,
@@ -265,6 +278,8 @@ export async function createPublicGuestOrder(
       normalizedPhone,
       totalKes,
       totalKes,
+      attr.adCampaignRef,
+      attr.attributionChannel,
       nowIso,
       nowIso
     ),
@@ -853,6 +868,7 @@ export async function handleDarajaStkCallback(
   );
 
   await env.DB.batch(stmts);
+  await creditSettledOrderAttribution(env, tenantId, order.id);
 
   return {
     ResultCode: 0,
