@@ -141,7 +141,34 @@ async function main() {
   }
 
   rmSync(ssrBundlePath, { force: true });
-  console.log('FRONTEND_BUILD_OK: Built & audited hq-site, hq-console, hospitality-pwa, kadi-loyalty, marketing-os, and media-studio.');
+
+  // Also embed the Central Founder Command Hub directly at https://7starlabs.com/command/
+  // so the Founder operates everything from ONE primary domain (7starlabs.com & 7starlabs.com/command/).
+  const commandDir = join(DIST, 'hq-site', 'command');
+  mkdirSync(commandDir, { recursive: true });
+  const commandHtml = ssr.renderHqConsoleDocument({
+    apiOrigin: 'https://api.7starlabs.com',
+    scriptSrc: '/command/app.js',
+    activeModule: 'founder_overview_mrr',
+    overviewState: { status: 'loading' },
+  });
+  const commandAudit = ssr.auditRenderedHtmlAccessibility(commandHtml);
+  if (!commandAudit.passed) {
+    throw new Error(`A11Y_OR_CSP_BUILD_FAILURE in hq-site/command: ${commandAudit.violations.join(', ')}`);
+  }
+  await build({
+    entryPoints: [join(ROOT, 'apps/hq-console/src/browser.ts')],
+    bundle: true,
+    minify: true,
+    sourcemap: false,
+    format: 'esm',
+    target: 'es2022',
+    platform: 'browser',
+    outfile: join(commandDir, 'app.js'),
+  });
+  writeFileSync(join(commandDir, 'index.html'), commandHtml, 'utf8');
+
+  console.log('FRONTEND_BUILD_OK: Built & audited hq-site (+ /command), hq-console, hospitality-pwa, kadi-loyalty, marketing-os, and media-studio.');
 }
 
 main().catch((err) => {

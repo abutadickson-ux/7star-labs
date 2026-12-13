@@ -51,23 +51,30 @@ export function mountHqSiteInteractive(): void {
       });
 
       if (!parsed.success) {
-        statusBox.textContent = parsed.error.issues[0]?.message ?? 'Please check form fields.';
+        statusBox.textContent = parsed.error.issues[0]?.message ?? 'Please check your details and try again.';
         return;
       }
 
       submitBtn.disabled = true;
-      statusBox.textContent = 'Submitting pilot inquiry securely...';
+      statusBox.textContent = 'Sending your request to 7Star Labs...';
 
       try {
         await client.requestJson({
           method: 'POST',
-          path: '/v1/hq/leads/validate',
-          body: parsed.data,
+          path: '/v1/agency/leads',
+          body: {
+            fullName: parsed.data.contactName,
+            phone: parsed.data.contactPhone,
+            businessName: parsed.data.companyName,
+            industry: parsed.data.interestedProduct,
+            message: `[${parsed.data.interestedProduct} • ${parsed.data.targetTier}] ${parsed.data.notes || 'Requested from 7starlabs.com'}`,
+            source: '7starlabs_flagship',
+          },
         });
-        statusBox.textContent = `Pilot inquiry registered for ${parsed.data.companyName}. Our engineering team will reach out on WhatsApp (${parsed.data.contactPhone}).`;
+        statusBox.textContent = `Thank you! Your request for ${parsed.data.companyName} is confirmed. We will reach out on WhatsApp (${parsed.data.contactPhone}).`;
         leadForm.reset();
       } catch (err) {
-        statusBox.textContent = err instanceof Error ? err.message : 'Unable to submit right now.';
+        statusBox.textContent = err instanceof Error ? err.message : 'Unable to send right now. Please try again.';
       } finally {
         submitBtn.disabled = false;
       }
