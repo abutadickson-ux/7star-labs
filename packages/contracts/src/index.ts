@@ -1204,6 +1204,7 @@ export const AiActionTypeEnum = z.enum([
   'update_menu_item',
   'quick_restock_packs',
   'quarantine_expired_batch',
+  'send_overdue_invoice_reminders',
 ]);
 export type AiActionType = z.infer<typeof AiActionTypeEnum>;
 
@@ -1355,6 +1356,165 @@ export const UpdateAssetBookingSchema = z.object({
 
 export const SeedIndustryTemplateSchema = z.object({
   industryMode: IndustryModeEnum,
+});
+
+// ---------------------------------------------------------------------------
+// Phase 16: 7Star Odoo-Killer Master Suite Contracts ("Invisible ERP")
+//   1. B2B Quotes, Proformas, Credit Invoices, Deposits & Debt Chaser (AR)
+//   2. Built-In Client Sales Deals & Follow-Up Pipeline (CRM)
+//   3. Multi-Branch Group Rollup & Store-to-Counter / Inter-Branch Transfers
+//   4. Product Variants / Pack-Breaking (Box -> Strip -> Single) & Batch Prep
+//   5. CPA Double-Entry Pack & Bank / M-Pesa Statement Auto-Reconciliation
+//   6. Owner-Approved 1-Tap M-Pesa B2C Payouts (Salaries & Suppliers)
+// ---------------------------------------------------------------------------
+export const B2bDocTypeEnum = z.enum(['quote', 'proforma', 'credit_invoice']);
+export type B2bDocType = z.infer<typeof B2bDocTypeEnum>;
+
+export const B2bInvoiceLineInputSchema = z.object({
+  menuItemId: z.string().trim().max(64).optional().or(z.literal('')),
+  description: z.string().trim().min(2).max(180),
+  quantity: z.number().int().min(1).max(1_000_000),
+  unitPriceKes: z.number().int().min(1).max(50_000_000),
+});
+
+export const CreateB2bInvoiceSchema = z.object({
+  docType: B2bDocTypeEnum.default('quote'),
+  clientName: z.string().trim().min(2).max(140),
+  clientPhone: z.string().trim().max(32).default(''),
+  clientEmail: z.string().trim().email().max(140).optional().or(z.literal('')).default(''),
+  clientKraPin: OptionalKraPinSchema.default(''),
+  lpoReference: z.string().trim().max(80).default(''),
+  dueDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Due date must be YYYY-MM-DD.'),
+  includeVat16: z.boolean().default(true),
+  notes: z.string().trim().max(300).default(''),
+  lines: z.array(B2bInvoiceLineInputSchema).min(1).max(100),
+});
+
+export const ConvertB2bQuoteSchema = z.object({
+  targetDocType: z.enum(['proforma', 'credit_invoice']).default('credit_invoice'),
+  lpoReference: z.string().trim().max(80).optional(),
+  dueDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Due date must be YYYY-MM-DD.').optional(),
+});
+
+export const RecordB2bInvoicePaymentSchema = z.object({
+  idempotencyKey: z.string().trim().min(8).max(128),
+  amountKes: z.number().int().min(1).max(500_000_000),
+  paymentMethod: z.enum(['mpesa_till', 'mpesa_paybill', 'bank_transfer', 'cheque', 'card', 'cash']).default('mpesa_till'),
+  paymentRef: z.string().trim().min(2).max(80),
+});
+
+export const CrmDealStageEnum = z.enum([
+  'new_inquiry',
+  'quote_sent',
+  'negotiation',
+  'deposit_paid',
+  'won',
+  'lost',
+]);
+export type CrmDealStage = z.infer<typeof CrmDealStageEnum>;
+
+export const CreateCrmDealSchema = z.object({
+  clientName: z.string().trim().min(2).max(140),
+  clientPhone: z.string().trim().min(9).max(32),
+  title: z.string().trim().min(2).max(160),
+  expectedValueKes: z.number().int().min(0).max(500_000_000),
+  stage: CrmDealStageEnum.default('new_inquiry'),
+  followUpDate: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/).default(''),
+  notes: z.string().trim().max(300).default(''),
+});
+
+export const UpdateCrmDealSchema = z.object({
+  stage: CrmDealStageEnum.optional(),
+  expectedValueKes: z.number().int().min(0).max(500_000_000).optional(),
+  followUpDate: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/).optional(),
+  notes: z.string().trim().max(300).optional(),
+});
+
+export const ConvertCrmDealToQuoteSchema = z.object({
+  docType: B2bDocTypeEnum.default('quote'),
+  dueDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Due date must be YYYY-MM-DD.').optional(),
+  includeVat16: z.boolean().default(true),
+});
+
+export const ConfigureBranchGroupSchema = z.object({
+  groupCode: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .min(2)
+    .max(48)
+    .regex(/^[A-Z0-9_-]+$/, 'Group code may only use letters, numbers, hyphens, and underscores.'),
+  branchLabel: z.string().trim().min(2).max(80),
+  linkSiblingSlug: z.string().trim().toLowerCase().max(64).optional().or(z.literal('')),
+  siblingOwnerUsername: z.string().trim().max(64).optional().or(z.literal('')),
+  siblingOwnerPassword: z.string().max(128).optional().or(z.literal('')),
+  siblingBranchLabel: z.string().trim().max(80).optional().or(z.literal('')),
+});
+
+export const CreateStockLocationSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .min(2)
+    .max(32)
+    .regex(/^[A-Z0-9_-]+$/, 'Location code may only use letters, numbers, hyphens, and underscores.'),
+  name: z.string().trim().min(2).max(80),
+  locationType: z.enum(['storeroom', 'counter', 'kitchen', 'dispensary']).default('storeroom'),
+});
+
+export const CreateStockTransferSchema = z.object({
+  transferScope: z.enum(['internal_store', 'inter_branch']).default('internal_store'),
+  fromLocationLabel: z.string().trim().min(2).max(80).default('Main Storeroom'),
+  toLocationLabel: z.string().trim().min(2).max(80).default('Front Counter'),
+  targetTenantSlug: z.string().trim().toLowerCase().max(64).optional().or(z.literal('')),
+  stockItemId: z.string().trim().min(3).max(64),
+  transferQty: z.number().int().min(1).max(10_000_000),
+  notes: z.string().trim().max(240).default(''),
+});
+
+export const CreateProductVariantSchema = z.object({
+  stockItemId: z.string().trim().min(3).max(64),
+  variantLabel: z.string().trim().min(2).max(120),
+  sku: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .min(2)
+    .max(64)
+    .regex(/^[A-Z0-9._-]+$/, 'Variant SKU may only use letters, numbers, dots, hyphens, and underscores.'),
+  barcode: z
+    .string()
+    .trim()
+    .max(64)
+    .regex(/^[A-Za-z0-9._-]*$/, 'Barcode may only use alphanumeric characters, dots, hyphens, and underscores.')
+    .default(''),
+  category: z.string().trim().min(2).max(64).default('Retail & Variants'),
+  depleteStockQty: z.number().int().min(1).max(1_000_000),
+  priceKes: z.number().int().min(50).max(50_000_000),
+});
+
+export const CreateBatchProductionRunSchema = z.object({
+  inputStockItemId: z.string().trim().min(3).max(64),
+  consumedQty: z.number().int().min(1).max(10_000_000),
+  outputStockItemId: z.string().trim().min(3).max(64),
+  producedQty: z.number().int().min(1).max(10_000_000),
+  notes: z.string().trim().max(240).default(''),
+});
+
+export const ReconcileStatementCsvSchema = z.object({
+  statementSource: z.enum(['mpesa_till', 'bank_account']).default('mpesa_till'),
+  rawCsvText: z.string().trim().min(4, 'Paste at least one M-Pesa or bank statement line (Receipt, Amount, Details).').max(250_000),
+});
+
+export const ExecuteB2cPayoutSchema = z.object({
+  idempotencyKey: z.string().trim().min(8).max(128),
+  payoutType: z.enum(['payroll_run', 'supplier_bill', 'adhoc_vendor']),
+  sourceRecordId: z.string().trim().max(64).default(''),
+  recipientName: z.string().trim().min(2).max(120),
+  recipientPhone: z.string().trim().min(9).max(32),
+  amountKes: z.number().int().min(10).max(50_000_000),
+  notes: z.string().trim().max(240).default(''),
 });
 
 // ---------------------------------------------------------------------------

@@ -76,7 +76,7 @@ export function renderPosManifestJson(tenant: PublicTenantRow): string {
 
 export function renderPosServiceWorkerJs(): string {
   return `// 7Star Business App Service Worker (Network-First, Always Fresh)
-const SHELL_CACHE = '7star-pos-shell-v4';
+const SHELL_CACHE = '7star-pos-shell-v5';
 const SHELL_URLS = ['/pos', '/pos-manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -419,6 +419,8 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
           <button type="button" class="tab-btn" data-tab="launch" id="tabBtnLaunch" style="display:none;">🚀 5-Min Switch, QRs &amp; Printers</button>
           <button type="button" class="tab-btn" data-tab="erp" id="tabBtnErp" style="display:none;">📦 Stock &amp; Portions</button>
           <button type="button" class="tab-btn" data-tab="receiving" id="tabBtnReceiving" style="display:none;">🚚 Supplier Deliveries</button>
+          <button type="button" class="tab-btn" data-tab="b2b" id="tabBtnB2b" style="display:none;">💼 Quotes, Invoices &amp; Deals</button>
+          <button type="button" class="tab-btn" data-tab="branches" id="tabBtnBranches" style="display:none;">🏬 Branches &amp; Pack Sizes</button>
           <button type="button" class="tab-btn" data-tab="pnl" id="tabBtnPnl" style="display:none;">📈 Expenses &amp; Profit</button>
           <button type="button" class="tab-btn" data-tab="etims" id="tabBtnEtims" style="display:none;">🧾 KRA Tax</button>
         </div>
@@ -1262,6 +1264,114 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
             </table>
           </div>
         </div>
+
+        <div class="grid grid-2">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div>
+                <h3>⚖️ Accountant Balance Sheet &amp; Trial Balance</h3>
+                <p class="muted">Automatically balanced in KES for your accountant and annual tax filing.</p>
+              </div>
+              <button id="downloadCpaCsvBtn" type="button" class="btn btn-gold btn-sm">⬇ Export CPA Pack CSV</button>
+            </div>
+            <div id="cpaBalanceBadge" class="pill-row" style="margin-top:8px;"></div>
+            <div style="overflow-x:auto;margin-top:10px;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Code &amp; Account</th>
+                    <th>Type</th>
+                    <th style="text-align:right;">Debit (KES)</th>
+                    <th style="text-align:right;">Credit (KES)</th>
+                  </tr>
+                </thead>
+                <tbody id="cpaPackTbody">
+                  <tr><td colspan="4" class="muted">Loading accountant pack...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>🏦 M-Pesa Till &amp; Bank Statement Auto-Matcher</h3>
+            <p class="muted">Paste statement lines (<code>ReceiptCode, AmountKES, Details</code>) to check every transaction against your sales and expenses.</p>
+            <form id="reconForm" style="margin-top:8px;">
+              <label for="reconSourceSelect">Statement Type</label>
+              <select id="reconSourceSelect">
+                <option value="mpesa_till">M-Pesa Buy Goods / Paybill Statement</option>
+                <option value="bank_account">Business Bank Statement</option>
+              </select>
+              <label for="reconCsvTextarea">Paste Statement Rows (Receipt, Amount in KES, Note)</label>
+              <textarea id="reconCsvTextarea" rows="4" style="font-family:monospace;font-size:0.82rem;" placeholder="SJC991A2B3, 4500, Table 4 payment&#10;SJC991KPLC, 18500, Kenya Power bill"></textarea>
+              <button type="submit" class="btn btn-gold" style="margin-top:10px;width:100%;">🔍 Match Statement Lines</button>
+            </form>
+            <div id="reconMsg" class="msg"></div>
+            <div id="reconResultBox" class="grid" style="margin-top:10px;"></div>
+          </div>
+        </div>
+
+        <div class="card" id="b2cOwnerCard" style="display:none;">
+          <h3>📲 Owner 1-Tap Mobile Payouts (Salaries &amp; Suppliers)</h3>
+          <p class="muted">Approve and record direct M-Pesa payouts for staff payroll runs, supplier deliveries, or service vendors. Restricted strictly to the Business Owner.</p>
+          <div class="grid grid-2" style="margin-top:10px;">
+            <form id="b2cForm">
+              <div class="grid grid-2">
+                <div>
+                  <label for="b2cTypeSelect">Payout Purpose</label>
+                  <select id="b2cTypeSelect">
+                    <option value="supplier_bill">Supplier Delivery Bill</option>
+                    <option value="payroll_run">Staff Payroll Run</option>
+                    <option value="adhoc_vendor">Direct Service Vendor</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="b2cAmountInput">Amount (KES)</label>
+                  <input id="b2cAmountInput" type="number" min="10" placeholder="12500" required />
+                </div>
+              </div>
+              <div class="grid grid-2">
+                <div>
+                  <label for="b2cNameInput">Recipient Name</label>
+                  <input id="b2cNameInput" placeholder="Supplier / Staff Name" required />
+                </div>
+                <div>
+                  <label for="b2cPhoneInput">Recipient M-Pesa Phone</label>
+                  <input id="b2cPhoneInput" inputmode="tel" placeholder="0712 345 678" required />
+                </div>
+              </div>
+              <div class="grid grid-2">
+                <div>
+                  <label for="b2cSourceIdInput">Linked Payroll / Delivery ID (Optional)</label>
+                  <input id="b2cSourceIdInput" placeholder="Optional record ID" />
+                </div>
+                <div>
+                  <label for="b2cNotesInput">Reference Note</label>
+                  <input id="b2cNotesInput" placeholder="April wages / Beverage delivery" />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-green" style="margin-top:10px;width:100%;">✅ Approve &amp; Send Payout (KES)</button>
+              <div id="b2cMsg" class="msg"></div>
+            </form>
+            <div>
+              <div style="overflow-x:auto;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Ref</th>
+                      <th>Recipient</th>
+                      <th>Type</th>
+                      <th>Amount</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="b2cTbody">
+                    <tr><td colspan="5" class="muted">No payouts recorded yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- TAB 9: 5-MIN COMPETITOR SWITCH, CARD PAY@TABLE VAULT, 80MM THERMAL PRINTERS & TABLE QR TENT STUDIO -->
@@ -1687,6 +1797,288 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
             </div>
             <div id="fleetAssetsGrid" class="grid grid-3" style="margin-top:10px;"></div>
             <div id="fleetBookingsBox" class="grid" style="margin-top:12px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 11: B2B QUOTES, PROFORMA & CREDIT INVOICES + CLIENT DEALS PIPELINE -->
+      <section id="panelB2b" style="display:none;">
+        <div class="grid grid-4" id="b2bKpis"></div>
+
+        <div class="pos-split">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3>💼 Create Quote, Proforma or Credit Invoice</h3>
+              <button id="remindOverdueB2bBtn" type="button" class="btn btn-ghost btn-sm">💬 Remind Overdue Clients</button>
+            </div>
+            <p class="muted">Send corporate quotes, accept partial deposits, and track 30/60/90-day client balances in KES.</p>
+            <form id="b2bDocForm" style="margin-top:10px;">
+              <div class="grid grid-2">
+                <div>
+                  <label for="b2bDocType">Document Type</label>
+                  <select id="b2bDocType">
+                    <option value="quote">Quotation (QTE)</option>
+                    <option value="proforma">Proforma Invoice (PRF)</option>
+                    <option value="credit_invoice">Credit Invoice (INV)</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="b2bDueDate">Payment Due Date</label>
+                  <input id="b2bDueDate" type="date" required />
+                </div>
+              </div>
+              <div class="grid grid-2">
+                <div>
+                  <label for="b2bClientName">Company / Client Name</label>
+                  <input id="b2bClientName" placeholder="e.g. Safaricom Events / Apex Ltd" required />
+                </div>
+                <div>
+                  <label for="b2bClientPhone">Client WhatsApp / Phone</label>
+                  <input id="b2bClientPhone" inputmode="tel" placeholder="0712 345 678" />
+                </div>
+              </div>
+              <div class="grid grid-2">
+                <div>
+                  <label for="b2bClientPin">Client KRA PIN (Optional)</label>
+                  <input id="b2bClientPin" placeholder="P051234567X" />
+                </div>
+                <div>
+                  <label for="b2bLpoRef">Client LPO / PO Number (Optional)</label>
+                  <input id="b2bLpoRef" placeholder="LPO-2026-441" />
+                </div>
+              </div>
+              <label for="b2bMenuSelect">Link Menu / Catalog Item (Auto-Deducts Stock When Paid)</label>
+              <select id="b2bMenuSelect"></select>
+              <div class="grid grid-3">
+                <div>
+                  <label for="b2bItemDesc">Item / Service Description</label>
+                  <input id="b2bItemDesc" placeholder="Corporate Dinner Package" required />
+                </div>
+                <div>
+                  <label for="b2bItemQty">Quantity</label>
+                  <input id="b2bItemQty" type="number" min="1" value="1" required />
+                </div>
+                <div>
+                  <label for="b2bItemPrice">Unit Price (KES)</label>
+                  <input id="b2bItemPrice" type="number" min="50" placeholder="25000" required />
+                </div>
+              </div>
+              <label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer;color:var(--text);">
+                <input id="b2bVatChk" type="checkbox" checked style="width:auto;" />
+                Add 16% VAT to total
+              </label>
+              <button type="submit" class="btn btn-gold" style="margin-top:10px;width:100%;">📄 Save Document</button>
+            </form>
+            <div id="b2bDocMsg" class="msg"></div>
+          </div>
+
+          <div class="card">
+            <h3>🤝 Client Inquiries &amp; Sales Deals</h3>
+            <p class="muted">Track big event bookings, wholesale inquiries, or corporate contracts and turn any deal into a quote in 1 tap.</p>
+            <form id="crmDealForm" style="margin-top:10px;">
+              <div class="grid grid-2">
+                <div>
+                  <label for="crmClientName">Client Name</label>
+                  <input id="crmClientName" placeholder="e.g. KCB End-Year Dinner" required />
+                </div>
+                <div>
+                  <label for="crmClientPhone">Client Phone</label>
+                  <input id="crmClientPhone" inputmode="tel" placeholder="0722 000 111" required />
+                </div>
+              </div>
+              <div class="grid grid-3">
+                <div>
+                  <label for="crmDealTitle">What They Need</label>
+                  <input id="crmDealTitle" placeholder="80-Guest Platter &amp; Drinks" required />
+                </div>
+                <div>
+                  <label for="crmDealVal">Expected Value (KES)</label>
+                  <input id="crmDealVal" type="number" min="50" placeholder="180000" required />
+                </div>
+                <div>
+                  <label for="crmFollowDate">Follow-Up Date</label>
+                  <input id="crmFollowDate" type="date" />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-ghost" style="margin-top:10px;width:100%;">+ Save Client Deal</button>
+            </form>
+            <div id="crmDealMsg" class="msg"></div>
+            <div id="crmDealsBox" class="grid" style="margin-top:12px;"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h3>📋 Quotes, Proformas &amp; Client Balances (30/60/90-Day Tracker)</h3>
+            <button id="reloadB2bBtn" type="button" class="btn btn-ghost btn-sm">↻ Refresh Documents</button>
+          </div>
+          <div style="overflow-x:auto;margin-top:10px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Doc No</th>
+                  <th>Client &amp; LPO</th>
+                  <th>Total</th>
+                  <th>Paid</th>
+                  <th>Balance Due</th>
+                  <th>Due Date</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="b2bDocsTbody">
+                <tr><td colspan="7" class="muted">Loading quotes and invoices...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 12: MULTI-BRANCH ROLLUP, STOCK TRANSFERS, PACK SIZES & BATCH PREP -->
+      <section id="panelBranches" style="display:none;">
+        <div class="grid grid-4" id="branchGroupKpis"></div>
+
+        <div class="grid grid-2">
+          <div class="card">
+            <h3>🏬 Multi-Branch Overview &amp; Group Link (Owner)</h3>
+            <p class="muted">View combined sales and stock across all your branches, or link another branch you own.</p>
+            <div id="branchesSummaryBox" class="grid" style="margin-top:10px;"></div>
+            <form id="branchGroupForm" style="margin-top:12px;">
+              <div class="grid grid-2">
+                <div>
+                  <label for="bgGroupCode">Business Group Code</label>
+                  <input id="bgGroupCode" placeholder="e.g. TRIBE-GROUP" required />
+                </div>
+                <div>
+                  <label for="bgBranchLabel">This Branch Name</label>
+                  <input id="bgBranchLabel" placeholder="e.g. Westlands HQ" required />
+                </div>
+              </div>
+              <div class="grid grid-3">
+                <div>
+                  <label for="bgSiblingSlug">Link Another Branch ID (Optional)</label>
+                  <input id="bgSiblingSlug" placeholder="e.g. tribe-kilimani" />
+                </div>
+                <div>
+                  <label for="bgSiblingUser">Other Branch Owner Login</label>
+                  <input id="bgSiblingUser" placeholder="owner" />
+                </div>
+                <div>
+                  <label for="bgSiblingPass">Other Branch Owner Password</label>
+                  <input id="bgSiblingPass" type="password" placeholder="Verify ownership" />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-gold btn-sm" style="margin-top:10px;width:100%;">🔗 Save Branch Group</button>
+            </form>
+            <div id="branchGroupMsg" class="msg"></div>
+          </div>
+
+          <div class="card">
+            <h3>🚚 Move Stock (Storeroom → Counter or Branch → Branch)</h3>
+            <p class="muted">Move stock from your main storeroom to the front counter, or send stock directly to another linked branch.</p>
+            <form id="stockTransferForm" style="margin-top:10px;">
+              <div class="grid grid-2">
+                <div>
+                  <label for="trfScopeSelect">Transfer Type</label>
+                  <select id="trfScopeSelect">
+                    <option value="internal_store">Inside This Branch (Storeroom → Counter)</option>
+                    <option value="inter_branch">To Another Linked Branch</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="trfStockSelect">Stock Item</label>
+                  <select id="trfStockSelect" required></select>
+                </div>
+              </div>
+              <div class="grid grid-3">
+                <div>
+                  <label for="trfQtyInput">Quantity to Move</label>
+                  <input id="trfQtyInput" type="number" min="1" value="5" required />
+                </div>
+                <div>
+                  <label for="trfFromInput">From Location</label>
+                  <input id="trfFromInput" value="Main Storeroom" required />
+                </div>
+                <div>
+                  <label for="trfToInput">To Location</label>
+                  <input id="trfToInput" value="Front Counter" required />
+                </div>
+              </div>
+              <div id="trfTargetBranchWrap" style="display:none;">
+                <label for="trfTargetSlugInput">Destination Branch ID</label>
+                <input id="trfTargetSlugInput" placeholder="e.g. tribe-kilimani" />
+              </div>
+              <button type="submit" class="btn btn-green" style="margin-top:10px;width:100%;">🚚 Complete Stock Transfer</button>
+            </form>
+            <div id="trfMsg" class="msg"></div>
+            <div id="transfersHistoryBox" class="grid" style="margin-top:12px;"></div>
+          </div>
+        </div>
+
+        <div class="grid grid-2">
+          <div class="card">
+            <h3>📦 Pack Sizes &amp; Product Variants (Box / Strip / Single or Size / Color)</h3>
+            <p class="muted">Sell the same stock in different pack sizes or options (e.g. Single Tablet = 1, Strip = 10, Box = 100) with automatic stock deduction.</p>
+            <form id="variantForm" style="margin-top:10px;">
+              <label for="varStockSelect">Shared Stock Pool</label>
+              <select id="varStockSelect" required></select>
+              <div class="grid grid-2">
+                <div>
+                  <label for="varLabelInput">Pack / Option Name</label>
+                  <input id="varLabelInput" placeholder="e.g. Strip of 10 / Size 42 Black" required />
+                </div>
+                <div>
+                  <label for="varSkuInput">Variant Code (SKU)</label>
+                  <input id="varSkuInput" placeholder="e.g. PANA-STRIP-10" required />
+                </div>
+              </div>
+              <div class="grid grid-3">
+                <div>
+                  <label for="varBarcodeInput">Barcode (Optional)</label>
+                  <input id="varBarcodeInput" placeholder="6161100010" />
+                </div>
+                <div>
+                  <label for="varDepleteInput">Units Deducted per Sale</label>
+                  <input id="varDepleteInput" type="number" min="1" value="10" required />
+                </div>
+                <div>
+                  <label for="varPriceInput">Selling Price (KES)</label>
+                  <input id="varPriceInput" type="number" min="50" placeholder="150" required />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-gold" style="margin-top:10px;width:100%;">+ Save Pack Size / Variant</button>
+            </form>
+            <div id="varMsg" class="msg"></div>
+            <div id="variantsListBox" class="grid" style="margin-top:12px;"></div>
+          </div>
+
+          <div class="card">
+            <h3>🍲 Batch Prep &amp; Production Run</h3>
+            <p class="muted">Convert bulk raw ingredients into prepared portions (e.g. 5,000g raw meat → 10 platters, or bulk mix → 25 bottles) while keeping exact stock cost.</p>
+            <form id="batchPrepForm" style="margin-top:10px;">
+              <div class="grid grid-2">
+                <div>
+                  <label for="batInStockSelect">Raw Ingredient Used</label>
+                  <select id="batInStockSelect" required></select>
+                </div>
+                <div>
+                  <label for="batInQtyInput">Quantity Used</label>
+                  <input id="batInQtyInput" type="number" min="1" value="1000" required />
+                </div>
+              </div>
+              <div class="grid grid-2">
+                <div>
+                  <label for="batOutStockSelect">Prepared Item Produced</label>
+                  <select id="batOutStockSelect" required></select>
+                </div>
+                <div>
+                  <label for="batOutQtyInput">Portions / Units Produced</label>
+                  <input id="batOutQtyInput" type="number" min="1" value="10" required />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-green" style="margin-top:10px;width:100%;">⚙️ Record Batch Prep</button>
+            </form>
+            <div id="batMsg" class="msg"></div>
+            <div id="batchRunsListBox" class="grid" style="margin-top:12px;"></div>
           </div>
         </div>
       </section>
@@ -3738,6 +4130,8 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
             '</tr>'
           ).join('')
         : '<tr><td colspan="6" class="muted">No operating expenses logged yet.</td></tr>';
+
+      loadCpaAndPayoutsSection().catch(() => {});
     }
 
     document.getElementById('opexForm').addEventListener('submit', async (e) => {
@@ -4866,10 +5260,548 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
       }
     });
 
+    // =========================================================================
+    // PHASE 16: QUOTES, INVOICES & DEALS + MULTI-BRANCH & PACK SIZES + CPA PACK & PAYOUTS
+    // =========================================================================
+    async function loadCpaAndPayoutsSection() {
+      if (!hasPerm('reports:read')) return;
+      const cpa = await api('/v1/erp/accounting/cpa-pack');
+      const tb = cpa.trialBalance || { accounts: [], totalDebitsKes: 0, totalCreditsKes: 0, isBalanced: true };
+      const bs = cpa.balanceSheet || { totalAssetsKes: 0, totalLiabilitiesAndEquityKes: 0, isBalanced: true };
+      document.getElementById('cpaBalanceBadge').innerHTML =
+        '<span class="badge ' + (tb.isBalanced ? 'ok' : 'warn') + '">' +
+          (tb.isBalanced ? '✅ Trial Balance Verified: ' + fmtKes(tb.totalDebitsKes) : '⚠ Check Entries') +
+        '</span>' +
+        '<span class="badge ' + (bs.isBalanced ? 'ok' : 'warn') + '">' +
+          'Assets = Liabilities + Equity: ' + fmtKes(bs.totalAssetsKes) +
+        '</span>';
+
+      document.getElementById('cpaPackTbody').innerHTML = (tb.accounts || [])
+        .map(
+          (a) =>
+            '<tr>' +
+              '<td><code>' + escHtml(a.code) + '</code> <strong>' + escHtml(a.name) + '</strong></td>' +
+              '<td>' + escHtml(a.category) + '</td>' +
+              '<td style="text-align:right;">' + (a.debitKes > 0 ? fmtKes(a.debitKes) : '—') + '</td>' +
+              '<td style="text-align:right;">' + (a.creditKes > 0 ? fmtKes(a.creditKes) : '—') + '</td>' +
+            '</tr>'
+        )
+        .join('') +
+        '<tr style="border-top:2px solid var(--gold);font-weight:900;">' +
+          '<td colspan="2">TOTAL</td>' +
+          '<td style="text-align:right;color:var(--gold);">' + fmtKes(tb.totalDebitsKes) + '</td>' +
+          '<td style="text-align:right;color:var(--gold);">' + fmtKes(tb.totalCreditsKes) + '</td>' +
+        '</tr>';
+
+      const ownerCard = document.getElementById('b2cOwnerCard');
+      if (hasPerm('staff:manage')) {
+        ownerCard.style.display = 'block';
+        const payouts = await api('/v1/erp/payouts/b2c');
+        document.getElementById('b2cTbody').innerHTML = (payouts || []).length
+          ? payouts
+              .slice(0, 12)
+              .map(
+                (p) =>
+                  '<tr>' +
+                    '<td><code>' + escHtml(p.payout_ref) + '</code></td>' +
+                    '<td><strong>' + escHtml(p.recipient_name) + '</strong><div class="muted" style="font-size:0.73rem;">' + escHtml(p.recipient_phone) + '</div></td>' +
+                    '<td>' + escHtml(p.payout_type) + '</td>' +
+                    '<td>' + fmtKes(p.amount_kes) + '</td>' +
+                    '<td><span class="badge ok">' + escHtml(String(p.status).toUpperCase()) + '</span></td>' +
+                  '</tr>'
+              )
+              .join('')
+          : '<tr><td colspan="5" class="muted">No payouts recorded yet.</td></tr>';
+      } else {
+        ownerCard.style.display = 'none';
+      }
+    }
+
+    document.getElementById('downloadCpaCsvBtn').addEventListener('click', async () => {
+      const res = await fetch('/v1/erp/accounting/cpa-pack.csv', {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'cpa-trial-balance-sheet.csv';
+        a.click();
+      }
+    });
+
+    document.getElementById('reconForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideMsg('reconMsg');
+      try {
+        const res = await api('/v1/erp/accounting/reconcile-statement', {
+          method: 'POST',
+          body: {
+            statementSource: document.getElementById('reconSourceSelect').value,
+            rawCsvText: document.getElementById('reconCsvTextarea').value,
+          },
+        });
+        showMsg(
+          'reconMsg',
+          '✅ Checked ' + res.totalLines + ' line(s): ' + res.matchedLines + ' matched (' + fmtKes(res.matchedAmountKes) + '), ' + res.unmatchedLines + ' unmatched.',
+          res.unmatchedLines === 0 ? 'ok' : 'warn'
+        );
+        document.getElementById('reconResultBox').innerHTML = (res.lines || [])
+          .slice(0, 15)
+          .map(
+            (l) =>
+              '<div class="cart-line">' +
+                '<div><code>' + escHtml(l.externalRef) + '</code> • ' + fmtKes(l.statementAmountKes) + (l.matchedSource ? ' <span class="muted">(' + escHtml(l.matchedSource) + ')</span>' : '') + '</div>' +
+                '<span class="badge ' + (l.matchStatus === 'matched' ? 'ok' : 'warn') + '">' + escHtml(l.matchStatus) + '</span>' +
+              '</div>'
+          )
+          .join('');
+      } catch (err) {
+        showMsg('reconMsg', err.message || 'Could not match statement rows.', 'err');
+      }
+    });
+
+    document.getElementById('b2cForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideMsg('b2cMsg');
+      try {
+        const res = await api('/v1/erp/payouts/b2c', {
+          method: 'POST',
+          body: {
+            idempotencyKey: newIdem('b2c'),
+            payoutType: document.getElementById('b2cTypeSelect').value,
+            sourceRecordId: document.getElementById('b2cSourceIdInput').value.trim(),
+            recipientName: document.getElementById('b2cNameInput').value.trim(),
+            recipientPhone: document.getElementById('b2cPhoneInput').value.trim(),
+            amountKes: Math.max(10, Math.round(Number(document.getElementById('b2cAmountInput').value || 0))),
+            notes: document.getElementById('b2cNotesInput').value.trim(),
+          },
+        });
+        document.getElementById('b2cNameInput').value = '';
+        document.getElementById('b2cPhoneInput').value = '';
+        document.getElementById('b2cAmountInput').value = '';
+        showMsg('b2cMsg', '✅ Payout ' + res.payout.payout_ref + ' (' + fmtKes(res.payout.amount_kes) + ') recorded!', 'ok');
+        await loadPnlDashboard();
+      } catch (err) {
+        showMsg('b2cMsg', err.message || 'Could not execute payout.', 'err');
+      }
+    });
+
+    async function loadB2bAndCrmTab() {
+      if (!document.getElementById('b2bDueDate').value) {
+        document.getElementById('b2bDueDate').value = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+      }
+      if (!menuItems.length) {
+        await loadPosMenu().catch(() => {});
+      }
+      const mSel = document.getElementById('b2bMenuSelect');
+      mSel.innerHTML =
+        '<option value="">— Custom Service / Non-Stock Line —</option>' +
+        menuItems
+          .map((m) => '<option value="' + escHtml(m.id) + '" data-price="' + m.price_kes + '" data-name="' + escHtml(m.name) + '">' + escHtml(m.name) + ' (' + fmtKes(m.price_kes) + ')</option>')
+          .join('');
+
+      const [b2b, crm] = await Promise.all([
+        api('/v1/erp/b2b/invoices'),
+        api('/v1/erp/crm/deals'),
+      ]);
+
+      const ag = b2b.agingSummary || {};
+      const cs = crm.summary || {};
+      document.getElementById('b2bKpis').innerHTML =
+        '<div class="card" style="margin-bottom:14px;"><div class="muted">Unpaid Client Invoices</div><div class="kpi-val" style="color:var(--gold);">' + fmtKes(ag.totalReceivableKes) + '</div></div>' +
+        '<div class="card" style="margin-bottom:14px;"><div class="muted">Overdue Client Balance</div><div class="kpi-val" style="color:' + ((ag.overdueKes || 0) > 0 ? 'var(--red)' : 'var(--green)') + ';">' + fmtKes(ag.overdueKes) + '</div></div>' +
+        '<div class="card" style="margin-bottom:14px;"><div class="muted">Open Quotes &amp; Proformas</div><div class="kpi-val">' + fmtKes(ag.totalQuotesPipelineKes) + '</div></div>' +
+        '<div class="card" style="margin-bottom:14px;"><div class="muted">Active Sales Deals</div><div class="kpi-val" style="color:var(--green);">' + fmtKes(cs.openPipelineKes) + '</div></div>';
+
+      const docs = b2b.documents || [];
+      document.getElementById('b2bDocsTbody').innerHTML = docs.length
+        ? docs
+            .map(
+              (d) =>
+                '<tr>' +
+                  '<td><code>' + escHtml(d.doc_number) + '</code><div class="muted" style="font-size:0.73rem;">' + escHtml(d.doc_type) + ' • ' + escHtml(d.status) + '</div></td>' +
+                  '<td><strong>' + escHtml(d.client_name) + '</strong>' + (d.lpo_reference ? '<div class="muted" style="font-size:0.73rem;">LPO: ' + escHtml(d.lpo_reference) + '</div>' : '') + '</td>' +
+                  '<td>' + fmtKes(d.total_kes) + '</td>' +
+                  '<td style="color:var(--green);">' + fmtKes(d.paid_kes) + '</td>' +
+                  '<td style="font-weight:900;color:' + (d.balanceKes > 0 ? 'var(--amber)' : 'var(--muted)') + ';">' + fmtKes(d.balanceKes) + '</td>' +
+                  '<td>' + escHtml(d.due_date) + (d.daysPastDue > 0 ? ' <span class="badge warn">' + d.daysPastDue + 'd overdue</span>' : '') + '</td>' +
+                  '<td style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                    (d.doc_type !== 'credit_invoice' && d.status !== 'paid'
+                      ? '<button type="button" class="btn btn-ghost btn-sm" data-b2b-convert="' + escHtml(d.id) + '">Convert → Invoice</button>'
+                      : '') +
+                    (d.status !== 'paid' && d.status !== 'cancelled'
+                      ? '<button type="button" class="btn btn-green btn-sm" data-b2b-pay="' + escHtml(d.id) + '" data-b2b-bal="' + d.balanceKes + '">+ Record Payment</button>'
+                      : '<span class="badge ok">PAID</span>') +
+                  '</td>' +
+                '</tr>'
+            )
+            .join('')
+        : '<tr><td colspan="7" class="muted">No client quotes or invoices created yet.</td></tr>';
+
+      const deals = crm.deals || [];
+      document.getElementById('crmDealsBox').innerHTML = deals.length
+        ? deals
+            .slice(0, 12)
+            .map(
+              (dl) =>
+                '<div class="cart-line" style="flex-wrap:wrap;">' +
+                  '<div><strong>' + escHtml(dl.client_name) + '</strong> — ' + escHtml(dl.title) + '<div class="muted" style="font-size:0.75rem;">' + fmtKes(dl.expected_value_kes) + ' • Stage: ' + escHtml(dl.stage) + (dl.follow_up_date ? ' • Follow-up: ' + escHtml(dl.follow_up_date) : '') + '</div></div>' +
+                  '<div style="display:flex;gap:6px;">' +
+                    (!dl.linked_invoice_id && dl.stage !== 'won' && dl.stage !== 'lost'
+                      ? '<button type="button" class="btn btn-gold btn-sm" data-crm-quote="' + escHtml(dl.id) + '">Create Quote</button>'
+                      : '') +
+                    (dl.stage !== 'won' && dl.stage !== 'lost'
+                      ? '<button type="button" class="btn btn-ghost btn-sm" data-crm-won="' + escHtml(dl.id) + '">Mark Won</button>'
+                      : '<span class="badge ok">' + escHtml(String(dl.stage).toUpperCase()) + '</span>') +
+                  '</div>' +
+                '</div>'
+            )
+            .join('')
+        : '<div class="muted">No pending client deals yet.</div>';
+    }
+
+    document.getElementById('b2bMenuSelect').addEventListener('change', (e) => {
+      const opt = e.target.selectedOptions && e.target.selectedOptions[0];
+      if (opt && opt.value) {
+        document.getElementById('b2bItemDesc').value = opt.getAttribute('data-name') || '';
+        document.getElementById('b2bItemPrice').value = opt.getAttribute('data-price') || '';
+      }
+    });
+
+    document.getElementById('b2bDocForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideMsg('b2bDocMsg');
+      try {
+        const res = await api('/v1/erp/b2b/invoices', {
+          method: 'POST',
+          body: {
+            docType: document.getElementById('b2bDocType').value,
+            dueDate: document.getElementById('b2bDueDate').value,
+            clientName: document.getElementById('b2bClientName').value.trim(),
+            clientPhone: document.getElementById('b2bClientPhone').value.trim(),
+            clientKraPin: document.getElementById('b2bClientPin').value.trim().toUpperCase(),
+            lpoReference: document.getElementById('b2bLpoRef').value.trim(),
+            includeVat16: document.getElementById('b2bVatChk').checked,
+            lines: [
+              {
+                menuItemId: document.getElementById('b2bMenuSelect').value || '',
+                description: document.getElementById('b2bItemDesc').value.trim(),
+                quantity: Math.max(1, Math.round(Number(document.getElementById('b2bItemQty').value || 1))),
+                unitPriceKes: Math.max(50, Math.round(Number(document.getElementById('b2bItemPrice').value || 50))),
+              },
+            ],
+          },
+        });
+        document.getElementById('b2bClientName').value = '';
+        document.getElementById('b2bItemDesc').value = '';
+        showMsg('b2bDocMsg', '✅ Created ' + res.document.doc_number + ' (' + fmtKes(res.document.total_kes) + ')!', 'ok');
+        await loadB2bAndCrmTab();
+      } catch (err) {
+        showMsg('b2bDocMsg', err.message || 'Could not save document.', 'err');
+      }
+    });
+
+    document.getElementById('remindOverdueB2bBtn').addEventListener('click', async () => {
+      hideMsg('b2bDocMsg');
+      try {
+        const res = await api('/v1/erp/b2b/invoices/remind-overdue', { method: 'POST', body: {} });
+        showMsg(
+          'b2bDocMsg',
+          res.remindersQueued > 0
+            ? '✅ Queued WhatsApp payment reminders for ' + res.remindersQueued + ' overdue invoice(s) (' + fmtKes(res.totalOverdueChasedKes) + ').'
+            : 'No overdue unpaid invoices right now.',
+          'ok'
+        );
+      } catch (err) {
+        showMsg('b2bDocMsg', err.message || 'Could not send reminders.', 'err');
+      }
+    });
+
+    document.getElementById('reloadB2bBtn').addEventListener('click', () => loadB2bAndCrmTab());
+
+    document.getElementById('b2bDocsTbody').addEventListener('click', async (e) => {
+      const conv = e.target.closest('[data-b2b-convert]');
+      if (conv) {
+        conv.disabled = true;
+        try {
+          await api('/v1/erp/b2b/invoices/' + encodeURIComponent(conv.getAttribute('data-b2b-convert')) + '/convert', {
+            method: 'POST',
+            body: { targetDocType: 'credit_invoice' },
+          });
+          await loadB2bAndCrmTab();
+        } catch (err) {
+          showMsg('b2bDocMsg', err.message || 'Could not convert quote.', 'err');
+        } finally {
+          conv.disabled = false;
+        }
+        return;
+      }
+      const payBtn = e.target.closest('[data-b2b-pay]');
+      if (payBtn) {
+        const invId = payBtn.getAttribute('data-b2b-pay');
+        const bal = Number(payBtn.getAttribute('data-b2b-bal') || 0);
+        const amtStr = window.prompt('Enter deposit or full payment received in KES:', String(bal));
+        if (!amtStr) return;
+        const refStr = window.prompt('Enter M-Pesa Receipt or Bank Transfer Reference:', 'SJC' + Date.now().toString().slice(-7));
+        if (!refStr) return;
+        payBtn.disabled = true;
+        try {
+          await api('/v1/erp/b2b/invoices/' + encodeURIComponent(invId) + '/payments', {
+            method: 'POST',
+            body: {
+              idempotencyKey: newIdem('b2bpay'),
+              amountKes: Math.max(1, Math.round(Number(amtStr))),
+              paymentMethod: 'mpesa_till',
+              paymentRef: refStr.trim(),
+            },
+          });
+          await loadB2bAndCrmTab();
+        } catch (err) {
+          showMsg('b2bDocMsg', err.message || 'Could not record payment.', 'err');
+        } finally {
+          payBtn.disabled = false;
+        }
+      }
+    });
+
+    document.getElementById('crmDealForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideMsg('crmDealMsg');
+      try {
+        const res = await api('/v1/erp/crm/deals', {
+          method: 'POST',
+          body: {
+            clientName: document.getElementById('crmClientName').value.trim(),
+            clientPhone: document.getElementById('crmClientPhone').value.trim(),
+            title: document.getElementById('crmDealTitle').value.trim(),
+            expectedValueKes: Math.max(50, Math.round(Number(document.getElementById('crmDealVal').value || 50))),
+            followUpDate: document.getElementById('crmFollowDate').value || '',
+          },
+        });
+        document.getElementById('crmClientName').value = '';
+        document.getElementById('crmDealTitle').value = '';
+        showMsg('crmDealMsg', '✅ Saved Deal ' + res.deal.deal_ref + '!', 'ok');
+        await loadB2bAndCrmTab();
+      } catch (err) {
+        showMsg('crmDealMsg', err.message || 'Could not save deal.', 'err');
+      }
+    });
+
+    document.getElementById('crmDealsBox').addEventListener('click', async (e) => {
+      const qBtn = e.target.closest('[data-crm-quote]');
+      if (qBtn) {
+        qBtn.disabled = true;
+        try {
+          await api('/v1/erp/crm/deals/' + encodeURIComponent(qBtn.getAttribute('data-crm-quote')) + '/convert-quote', {
+            method: 'POST',
+            body: { docType: 'quote', includeVat16: true },
+          });
+          await loadB2bAndCrmTab();
+        } catch (err) {
+          showMsg('crmDealMsg', err.message || 'Could not convert deal to quote.', 'err');
+        } finally {
+          qBtn.disabled = false;
+        }
+        return;
+      }
+      const wBtn = e.target.closest('[data-crm-won]');
+      if (wBtn) {
+        wBtn.disabled = true;
+        try {
+          await api('/v1/erp/crm/deals/' + encodeURIComponent(wBtn.getAttribute('data-crm-won')), {
+            method: 'PATCH',
+            body: { stage: 'won' },
+          });
+          await loadB2bAndCrmTab();
+        } catch (err) {
+          showMsg('crmDealMsg', err.message || 'Could not update deal.', 'err');
+        } finally {
+          wBtn.disabled = false;
+        }
+      }
+    });
+
+    // TAB 12: MULTI-BRANCH ROLLUP, STOCK TRANSFERS, PACK SIZES & BATCH PREP
+    document.getElementById('trfScopeSelect').addEventListener('change', (e) => {
+      document.getElementById('trfTargetBranchWrap').style.display = e.target.value === 'inter_branch' ? 'block' : 'none';
+    });
+
+    async function loadBranchesAndVariantsTab() {
+      const [grp, trf, vars, stocksRes] = await Promise.all([
+        api('/v1/erp/branches/group'),
+        api('/v1/erp/branches/transfers'),
+        api('/v1/erp/variants'),
+        api('/v1/stock/items'),
+      ]);
+
+      const stocks = stocksRes.items || [];
+      const stockOpts = stocks
+        .map((s) => '<option value="' + escHtml(s.id) + '">' + escHtml(s.name) + ' (' + s.current_qty + ' ' + escHtml(s.base_unit) + ')</option>')
+        .join('');
+      ['trfStockSelect', 'varStockSelect', 'batInStockSelect', 'batOutStockSelect'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = stockOpts || '<option value="">Add stock items first</option>';
+      });
+
+      const c = grp.consolidated || {};
+      document.getElementById('branchGroupKpis').innerHTML =
+        '<div class="card" style="margin-bottom:14px;"><div class="muted">Branches in Group</div><div class="kpi-val">' + (c.branchCount || 1) + '</div></div>' +
+        '<div class="card" style="margin-bottom:14px;"><div class="muted">Combined Group Revenue</div><div class="kpi-val" style="color:var(--gold);">' + fmtKes(c.totalRevenueKes) + '</div></div>' +
+        '<div class="card" style="margin-bottom:14px;"><div class="muted">Combined Stock at Cost</div><div class="kpi-val" style="color:var(--green);">' + fmtKes(c.inventoryValueAtCostKes) + '</div></div>' +
+        '<div class="card" style="margin-bottom:14px;"><div class="muted">Group Low-Stock Items</div><div class="kpi-val" style="color:' + ((c.belowParCount || 0) > 0 ? 'var(--amber)' : 'var(--muted)') + ';">' + (c.belowParCount || 0) + '</div></div>';
+
+      if (grp.groupCode) document.getElementById('bgGroupCode').value = grp.groupCode;
+      if (grp.currentBranchLabel) document.getElementById('bgBranchLabel').value = grp.currentBranchLabel;
+      document.getElementById('branchGroupForm').style.display = hasPerm('staff:manage') ? 'block' : 'none';
+
+      document.getElementById('branchesSummaryBox').innerHTML = (grp.branches || [])
+        .map(
+          (b) =>
+            '<div class="cart-line">' +
+              '<div><strong>' + escHtml(b.branchLabel) + '</strong> <span class="muted">(' + escHtml(b.slug) + ')</span>' +
+              '<div class="muted" style="font-size:0.75rem;">Revenue: ' + fmtKes(b.totalRevenueKes) + ' • Stock: ' + fmtKes(b.inventoryValueAtCostKes) + '</div></div>' +
+              '<span class="badge ' + (b.isCurrentBranch ? 'ok' : '') + '">' + (b.isCurrentBranch ? 'THIS BRANCH' : 'LINKED') + '</span>' +
+            '</div>'
+        )
+        .join('');
+
+      document.getElementById('transfersHistoryBox').innerHTML = (trf.transfers || []).length
+        ? trf.transfers
+            .slice(0, 8)
+            .map(
+              (t) =>
+                '<div class="cart-line">' +
+                  '<div><code>' + escHtml(t.transfer_ref) + '</code> • <strong>' + escHtml(t.stock_name) + '</strong> (' + t.transfer_qty + ' ' + escHtml(t.base_unit) + ')' +
+                  '<div class="muted" style="font-size:0.74rem;">' + escHtml(t.from_location_label) + ' → ' + escHtml(t.to_location_label) + '</div></div>' +
+                  '<span class="badge ok">' + fmtKes(t.cost_value_kes) + '</span>' +
+                '</div>'
+            )
+            .join('')
+        : '<div class="muted">No stock transfers recorded yet.</div>';
+
+      document.getElementById('variantsListBox').innerHTML = (vars.variants || []).length
+        ? vars.variants
+            .slice(0, 10)
+            .map(
+              (v) =>
+                '<div class="cart-line">' +
+                  '<div><strong>' + escHtml(v.menu_item_name) + '</strong> <code>' + escHtml(v.sku) + '</code>' +
+                  '<div class="muted" style="font-size:0.74rem;">Deducts ' + v.deplete_stock_qty + ' ' + escHtml(v.base_unit) + ' • Shared stock left: ' + v.shared_stock_qty + '</div></div>' +
+                  '<span class="badge ok">' + fmtKes(v.price_kes) + '</span>' +
+                '</div>'
+            )
+            .join('')
+        : '<div class="muted">No pack sizes or variants added yet.</div>';
+
+      document.getElementById('batchRunsListBox').innerHTML = (vars.batchRuns || []).length
+        ? vars.batchRuns
+            .slice(0, 8)
+            .map(
+              (b) =>
+                '<div class="cart-line">' +
+                  '<div><code>' + escHtml(b.batch_ref) + '</code> • ' + b.consumed_qty + ' ' + escHtml(b.input_unit) + ' ' + escHtml(b.input_stock_name) + ' → <strong>' + b.produced_qty + ' ' + escHtml(b.output_unit) + ' ' + escHtml(b.output_stock_name) + '</strong></div>' +
+                  '<span class="badge ok">' + fmtKes(b.transferred_cost_kes) + '</span>' +
+                '</div>'
+            )
+            .join('')
+        : '<div class="muted">No batch prep runs recorded yet.</div>';
+    }
+
+    document.getElementById('branchGroupForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideMsg('branchGroupMsg');
+      try {
+        await api('/v1/erp/branches/group', {
+          method: 'PUT',
+          body: {
+            groupCode: document.getElementById('bgGroupCode').value.trim().toUpperCase(),
+            branchLabel: document.getElementById('bgBranchLabel').value.trim(),
+            linkSiblingSlug: document.getElementById('bgSiblingSlug').value.trim().toLowerCase(),
+            siblingOwnerUsername: document.getElementById('bgSiblingUser').value.trim(),
+            siblingOwnerPassword: document.getElementById('bgSiblingPass').value,
+          },
+        });
+        document.getElementById('bgSiblingPass').value = '';
+        showMsg('branchGroupMsg', '✅ Branch group updated!', 'ok');
+        await loadBranchesAndVariantsTab();
+      } catch (err) {
+        showMsg('branchGroupMsg', err.message || 'Could not update branch group.', 'err');
+      }
+    });
+
+    document.getElementById('stockTransferForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideMsg('trfMsg');
+      try {
+        const res = await api('/v1/erp/branches/transfers', {
+          method: 'POST',
+          body: {
+            transferScope: document.getElementById('trfScopeSelect').value,
+            stockItemId: document.getElementById('trfStockSelect').value,
+            transferQty: Math.max(1, Math.round(Number(document.getElementById('trfQtyInput').value || 1))),
+            fromLocationLabel: document.getElementById('trfFromInput').value.trim(),
+            toLocationLabel: document.getElementById('trfToInput').value.trim(),
+            targetTenantSlug: document.getElementById('trfTargetSlugInput').value.trim().toLowerCase(),
+          },
+        });
+        showMsg('trfMsg', '✅ Completed transfer ' + res.transfer.transfer_ref + ' (' + fmtKes(res.costValueKes) + ' stock value)!', 'ok');
+        await loadBranchesAndVariantsTab();
+      } catch (err) {
+        showMsg('trfMsg', err.message || 'Could not transfer stock.', 'err');
+      }
+    });
+
+    document.getElementById('variantForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideMsg('varMsg');
+      try {
+        const res = await api('/v1/erp/variants', {
+          method: 'POST',
+          body: {
+            stockItemId: document.getElementById('varStockSelect').value,
+            variantLabel: document.getElementById('varLabelInput').value.trim(),
+            sku: document.getElementById('varSkuInput').value.trim().toUpperCase(),
+            barcode: document.getElementById('varBarcodeInput').value.trim(),
+            depleteStockQty: Math.max(1, Math.round(Number(document.getElementById('varDepleteInput').value || 1))),
+            priceKes: Math.max(50, Math.round(Number(document.getElementById('varPriceInput').value || 50))),
+          },
+        });
+        document.getElementById('varLabelInput').value = '';
+        document.getElementById('varSkuInput').value = '';
+        document.getElementById('varBarcodeInput').value = '';
+        showMsg('varMsg', '✅ Added variant ' + res.variant.sku + ' to your sales menu!', 'ok');
+        await loadPosMenu().catch(() => {});
+        await loadBranchesAndVariantsTab();
+      } catch (err) {
+        showMsg('varMsg', err.message || 'Could not save variant.', 'err');
+      }
+    });
+
+    document.getElementById('batchPrepForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideMsg('batMsg');
+      try {
+        const res = await api('/v1/erp/batch-runs', {
+          method: 'POST',
+          body: {
+            inputStockItemId: document.getElementById('batInStockSelect').value,
+            consumedQty: Math.max(1, Math.round(Number(document.getElementById('batInQtyInput').value || 1))),
+            outputStockItemId: document.getElementById('batOutStockSelect').value,
+            producedQty: Math.max(1, Math.round(Number(document.getElementById('batOutQtyInput').value || 1))),
+          },
+        });
+        showMsg('batMsg', '✅ Batch prep ' + res.batchRun.batch_ref + ' completed (' + fmtKes(res.transferredCostKes) + ' cost transferred)!', 'ok');
+        await loadBranchesAndVariantsTab();
+      } catch (err) {
+        showMsg('batMsg', err.message || 'Could not record batch prep.', 'err');
+      }
+    });
+
     // Tab Navigation, Back-Office Drawer & Password / Team Manager
-    const SECONDARY_TABS = new Set(['launch', 'erp', 'receiving', 'pnl', 'etims']);
+    const SECONDARY_TABS = new Set(['launch', 'erp', 'receiving', 'b2b', 'branches', 'pnl', 'etims']);
     function switchTab(tab) {
-      ['copilot', 'pos', 'vertical', 'blind', 'kds', 'payroll', 'erp', 'receiving', 'etims', 'pnl', 'launch'].forEach((k) => {
+      ['copilot', 'pos', 'vertical', 'blind', 'kds', 'payroll', 'erp', 'receiving', 'b2b', 'branches', 'etims', 'pnl', 'launch'].forEach((k) => {
         const panel = document.getElementById('panel' + k.charAt(0).toUpperCase() + k.slice(1));
         const btn = document.querySelector('[data-tab="' + k + '"]');
         if (panel) panel.style.display = k === tab ? 'block' : 'none';
@@ -4886,6 +5818,8 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
       if (tab === 'payroll') loadPayrollAndShiftTab().then(refreshTopQuickClock).catch(() => {});
       if (tab === 'erp') loadErpDashboard();
       if (tab === 'receiving') loadReceivingDashboard();
+      if (tab === 'b2b') loadB2bAndCrmTab();
+      if (tab === 'branches') loadBranchesAndVariantsTab();
       if (tab === 'etims') loadEtimsDashboard();
       if (tab === 'pnl') loadPnlDashboard();
       if (tab === 'launch') loadLaunchStudio();
@@ -5106,6 +6040,8 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
       document.getElementById('toggleMoreTabsBtn').style.display = (canErp || canReports) ? 'inline-flex' : 'none';
       document.getElementById('tabBtnErp').style.display = canErp ? 'inline-flex' : 'none';
       document.getElementById('tabBtnReceiving').style.display = canErp ? 'inline-flex' : 'none';
+      document.getElementById('tabBtnB2b').style.display = (canCreateOrder || canErp) ? 'inline-flex' : 'none';
+      document.getElementById('tabBtnBranches').style.display = canErp ? 'inline-flex' : 'none';
       document.getElementById('tabBtnEtims').style.display = canReports ? 'inline-flex' : 'none';
       document.getElementById('tabBtnPnl').style.display = canErp ? 'inline-flex' : 'none';
       document.getElementById('tabBtnLaunch').style.display = canErp ? 'inline-flex' : 'none';

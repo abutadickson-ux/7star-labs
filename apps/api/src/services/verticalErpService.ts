@@ -558,6 +558,36 @@ export async function lookupCatalogItemByBarcodeOrSku(
 
   let matchedStockId: string | null = null;
 
+  // 1b) Match product_variants.barcode or product_variants.sku -> menu_items (Pack-Breaking & Size/Color Variants)
+  if (!menu) {
+    const variantJoin = await env.DB.prepare(
+      `SELECT
+         mi.id, mi.sku, mi.category, mi.name, mi.price_kes, mi.station, mi.available,
+         pv.stock_item_id AS stock_id
+       FROM product_variants pv
+       JOIN menu_items mi ON mi.id = pv.menu_item_id AND mi.tenant_id = pv.tenant_id
+       WHERE pv.tenant_id = ?
+         AND ((pv.barcode != '' AND UPPER(pv.barcode) = UPPER(?)) OR UPPER(pv.sku) = UPPER(?))
+       LIMIT 1`
+    )
+      .bind(tenantId, code, code)
+      .first<{
+        id: string;
+        sku: string;
+        category: string;
+        name: string;
+        price_kes: number;
+        station: string;
+        available: number;
+        stock_id: string;
+      }>();
+
+    if (variantJoin) {
+      matchedStockId = variantJoin.stock_id;
+      menu = variantJoin;
+    }
+  }
+
   // 2) Otherwise match stock_items.barcode or stock_items.code -> recipe_bom_items -> menu_items
   if (!menu) {
     const stockJoin = await env.DB.prepare(

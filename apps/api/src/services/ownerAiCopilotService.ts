@@ -18,6 +18,7 @@ import { createPurchaseOrder, upsertSupplier } from './procurementService.ts';
 import { computeQtyCostKes, recordStockItemMovement } from './stockErpService.ts';
 import { updateMenuItem } from './tenantService.ts';
 import { getIndustryProfile, quarantineStockLotBatch } from './verticalErpService.ts';
+import { sendOverdueB2bReminders } from './odooKillerErpService.ts';
 
 export interface ProposedOwnerAiAction {
   actionType: AiActionType;
@@ -38,7 +39,9 @@ export interface AutonomousExceptionCard {
     | 'ETIMS_QUEUE_PENDING'
     | 'UNCLAIMED_INPUT_VAT'
     | 'LOT_BATCH_EXPIRY_ALERT'
-    | 'ASSET_MAINTENANCE_ALERT';
+    | 'ASSET_MAINTENANCE_ALERT'
+    | 'OVERDUE_B2B_RECEIVABLES'
+    | 'CRM_FOLLOWUPS_DUE';
   severity: 'critical' | 'warning' | 'info';
   title: string;
   detail: string;
@@ -427,6 +430,8 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
     tenantModeRow,
     expiringLotsRes,
     assetMaintRes,
+    overdueB2bAgg,
+    dueCrmAgg,
   ] = await Promise.all([
     getExecutivePnlStatement(env, principal.tenantId, since30d, now.toISOString()),
     getEtimsConfig(env, principal.tenantId),
@@ -563,6 +568,22 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
         status: string;
         service_due_date: string;
       }>(),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS cnt, COALESCE(SUM(total_kes - paid_kes), 0) AS overdue_kes
+       FROM b2b_invoices
+       WHERE tenant_id = ? AND doc_type = 'credit_invoice'
+         AND status IN ('sent', 'partial_paid') AND total_kes > paid_kes AND due_date < ?`
+    )
+      .bind(principal.tenantId, todayYmd)
+      .first<{ cnt: number; overdue_kes: number }>(),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS cnt, COALESCE(SUM(expected_value_kes), 0) AS pipeline_kes
+       FROM crm_deals
+       WHERE tenant_id = ? AND stage NOT IN ('won', 'lost')
+         AND follow_up_date != '' AND follow_up_date <= ?`
+    )
+      .bind(principal.tenantId, todayYmd)
+      .first<{ cnt: number; pipeline_kes: number }>(),
   ]);
 
   const paidOrdersTotal = Number(orderAutoAgg?.paid_orders_total ?? 0);
@@ -629,6 +650,41 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
           ? `${ast.asset_code} (rate KES ${ast.rate_kes.toLocaleString()}) is blocked from bookings while in maintenance.`
           : `Scheduled service/inspection due on ${ast.service_due_date}. Complete maintenance to protect booking uptime.`,
       impactKes: ast.rate_kes,
+    });
+  }
+
+  // 1d. Overdue Client Invoices (Accounts Receivable Debt Chaser)
+  const overdueInvCnt = Number(overdueB2bAgg?.cnt ?? 0);
+  const overdueInvKes = Number(overdueB2bAgg?.overdue_kes ?? 0);
+  if (overdueInvCnt > 0 && overdueInvKes > 0) {
+    exceptions.push({
+      id: 'exc_overdue_b2b_ar',
+      code: 'OVERDUE_B2B_RECEIVABLES',
+      severity: 'warning',
+      title: `${overdueInvCnt} Overdue Client Invoice(s) — KES ${overdueInvKes.toLocaleString()} Unpaid`,
+      detail: `${overdueInvCnt} client credit invoice(s) passed their due date. Tap once to send polite WhatsApp payment reminders with exact balances due.`,
+      impactKes: overdueInvKes,
+      proposedAction: {
+        actionType: 'send_overdue_invoice_reminders',
+        title: 'Send Overdue Client Payment Reminders',
+        summary: `Queue WhatsApp payment reminders for ${overdueInvCnt} overdue invoice(s) totaling KES ${overdueInvKes.toLocaleString()}.`,
+        buttonLabel: '💬 1-Tap Remind Overdue Clients',
+        params: {},
+      },
+    });
+  }
+
+  // 1e. Due Client Deal Follow-Ups (Sales Pipeline)
+  const dueCrmCnt = Number(dueCrmAgg?.cnt ?? 0);
+  const dueCrmKes = Number(dueCrmAgg?.pipeline_kes ?? 0);
+  if (dueCrmCnt > 0) {
+    exceptions.push({
+      id: 'exc_crm_followups_due',
+      code: 'CRM_FOLLOWUPS_DUE',
+      severity: 'info',
+      title: `${dueCrmCnt} Client Deal Follow-Up(s) Due Today (KES ${dueCrmKes.toLocaleString()})`,
+      detail: `Open Quotes, Invoices & Deals to send a quote or follow up so you close KES ${dueCrmKes.toLocaleString()} in pending inquiries.`,
+      impactKes: dueCrmKes,
     });
   }
 
@@ -1195,6 +1251,9 @@ export async function executeOwnerAiAction(
         input.params.reason ?? 'Quarantined via Owner AI CFO Co-Pilot',
         meta
       );
+    }
+    case 'send_overdue_invoice_reminders': {
+      return sendOverdueB2bReminders(env, principal, meta);
     }
   }
 }

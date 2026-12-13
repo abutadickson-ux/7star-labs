@@ -213,8 +213,9 @@ export function createTestEnv(): { env: AppEnv; db: SqliteD1Adapter; kv: MemoryK
   const schema14 = readFileSync(resolve('migrations/0014_phase12_hr_payroll_opex_pnl.sql'), 'utf8');
   const schema15 = readFileSync(resolve('migrations/0015_phase14_card_gateways_and_onboarding.sql'), 'utf8');
   const schema16 = readFileSync(resolve('migrations/0016_phase15_multi_industry_business_os.sql'), 'utf8');
+  const schema17 = readFileSync(resolve('migrations/0017_phase16_odoo_killer_master_suite.sql'), 'utf8');
   const db = new SqliteD1Adapter(
-    `${schema1}\n${schema3}\n${schema4}\n${schema5}\n${schema6}\n${schema7}\n${schema8}\n${schema9}\n${schema10}\n${schema11}\n${schema12}\n${schema13}\n${schema14}\n${schema15}\n${schema16}`
+    `${schema1}\n${schema3}\n${schema4}\n${schema5}\n${schema6}\n${schema7}\n${schema8}\n${schema9}\n${schema10}\n${schema11}\n${schema12}\n${schema13}\n${schema14}\n${schema15}\n${schema16}\n${schema17}`
   );
   const kv = new MemoryKvAdapter();
   const drKv = new MemoryKvAdapter();

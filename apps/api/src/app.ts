@@ -98,6 +98,19 @@ import {
   UpdateIndustryModeSchema,
   UpdateServiceAppointmentSchema,
   UpsertBookableAssetSchema,
+  ConfigureBranchGroupSchema,
+  ConvertB2bQuoteSchema,
+  ConvertCrmDealToQuoteSchema,
+  CreateB2bInvoiceSchema,
+  CreateBatchProductionRunSchema,
+  CreateCrmDealSchema,
+  CreateProductVariantSchema,
+  CreateStockLocationSchema,
+  CreateStockTransferSchema,
+  ExecuteB2cPayoutSchema,
+  ReconcileStatementCsvSchema,
+  RecordB2bInvoicePaymentSchema,
+  UpdateCrmDealSchema,
 } from '../../../packages/contracts/src/index.ts';
 import { sha256Hex } from './lib/crypto.ts';
 import { AppError, toErrorResponse } from './lib/errors.ts';
@@ -218,6 +231,30 @@ import {
   updateTenantIndustryMode,
   upsertBookableAsset,
 } from './services/verticalErpService.ts';
+import {
+  configureTenantBranchGroup,
+  convertCrmDealToQuote,
+  convertQuoteToCreditInvoice,
+  createB2bDocument,
+  createCrmDeal,
+  createProductVariant,
+  createStockTransfer,
+  executeOwnerB2cPayout,
+  exportCpaAccountantPackCsv,
+  getCpaAccountantPack,
+  getMultiBranchGroupSummary,
+  listB2cPayouts,
+  listB2bInvoicesAndAging,
+  listCrmDeals,
+  listStockLocationsAndTransfers,
+  listVariantsAndBatchRuns,
+  reconcileBankOrMpesaStatementCsv,
+  recordB2bInvoicePayment,
+  runBatchProduction,
+  sendOverdueB2bReminders,
+  updateCrmDeal,
+  upsertStockLocation,
+} from './services/odooKillerErpService.ts';
 import { handlePublicWebAgentChat } from './services/publicAgentService.ts';
 import {
   createPublicGuestOrder,
@@ -2791,6 +2828,163 @@ export function createApp(): Hono<AppContextEnv> {
     const data = await updateAssetBookingStatus(c.env, principal, c.req.param('id'), body, getMeta(c));
     flushTenantOutboxIfWorker(c, principal.tenantId);
     return c.json({ ok: true, data });
+  });
+
+  // -------------------------------------------------------------------------
+  // Phase 16: 7Star Odoo-Killer Master Suite ("Invisible ERP")
+  //   B2B Quotes & AR | Client CRM | Multi-Branch & Transfers | Variants & Batch Prep | CPA Pack & Recon | Owner B2C Payouts
+  // -------------------------------------------------------------------------
+  app.get('/v1/erp/b2b/invoices', requireAuth, requirePermission('orders:create'), async (c) => {
+    const principal = getPrincipal(c);
+    const data = await listB2bInvoicesAndAging(c.env, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/b2b/invoices', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, CreateB2bInvoiceSchema);
+    const principal = getPrincipal(c);
+    const data = await createB2bDocument(c.env, principal, body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/b2b/invoices/remind-overdue', requireAuth, requirePermission('reports:read'), async (c) => {
+    const principal = getPrincipal(c);
+    const data = await sendOverdueB2bReminders(c.env, principal, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/b2b/invoices/:id/convert', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, ConvertB2bQuoteSchema);
+    const principal = getPrincipal(c);
+    const data = await convertQuoteToCreditInvoice(c.env, principal, c.req.param('id'), body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/b2b/invoices/:id/payments', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, RecordB2bInvoicePaymentSchema);
+    const principal = getPrincipal(c);
+    const data = await recordB2bInvoicePayment(c.env, principal, c.req.param('id'), body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data }, data.idempotentReplay ? 200 : 201);
+  });
+
+  app.get('/v1/erp/crm/deals', requireAuth, requirePermission('orders:create'), async (c) => {
+    const principal = getPrincipal(c);
+    const data = await listCrmDeals(c.env, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/crm/deals', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, CreateCrmDealSchema);
+    const principal = getPrincipal(c);
+    const data = await createCrmDeal(c.env, principal, body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.patch('/v1/erp/crm/deals/:id', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, UpdateCrmDealSchema);
+    const principal = getPrincipal(c);
+    const data = await updateCrmDeal(c.env, principal, c.req.param('id'), body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/crm/deals/:id/convert-quote', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, ConvertCrmDealToQuoteSchema);
+    const principal = getPrincipal(c);
+    const data = await convertCrmDealToQuote(c.env, principal, c.req.param('id'), body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.get('/v1/erp/branches/group', requireAuth, requirePermission('reports:read'), async (c) => {
+    const principal = getPrincipal(c);
+    const data = await getMultiBranchGroupSummary(c.env, principal);
+    return c.json({ ok: true, data });
+  });
+
+  app.put('/v1/erp/branches/group', requireAuth, requirePermission('staff:manage'), async (c) => {
+    const body = await parseJsonBody(c, ConfigureBranchGroupSchema);
+    const principal = getPrincipal(c);
+    const data = await configureTenantBranchGroup(c.env, principal, body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/branches/locations', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, CreateStockLocationSchema);
+    const principal = getPrincipal(c);
+    const data = await upsertStockLocation(c.env, principal, body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.get('/v1/erp/branches/transfers', requireAuth, requirePermission('reports:read'), async (c) => {
+    const principal = getPrincipal(c);
+    const data = await listStockLocationsAndTransfers(c.env, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/branches/transfers', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, CreateStockTransferSchema);
+    const principal = getPrincipal(c);
+    const data = await createStockTransfer(c.env, principal, body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.get('/v1/erp/variants', requireAuth, requirePermission('orders:create'), async (c) => {
+    const principal = getPrincipal(c);
+    const data = await listVariantsAndBatchRuns(c.env, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/variants', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, CreateProductVariantSchema);
+    const principal = getPrincipal(c);
+    const data = await createProductVariant(c.env, principal, body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/batch-runs', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, CreateBatchProductionRunSchema);
+    const principal = getPrincipal(c);
+    const data = await runBatchProduction(c.env, principal, body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.get('/v1/erp/accounting/cpa-pack', requireAuth, requirePermission('reports:read'), async (c) => {
+    const principal = getPrincipal(c);
+    const data = await getCpaAccountantPack(c.env, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.get('/v1/erp/accounting/cpa-pack.csv', requireAuth, requirePermission('reports:read'), async (c) => {
+    const principal = getPrincipal(c);
+    const out = await exportCpaAccountantPackCsv(c.env, principal.tenantId);
+    c.header('Content-Type', 'text/csv; charset=utf-8');
+    c.header('Content-Disposition', `attachment; filename="${out.filename}"`);
+    return c.body(out.csv);
+  });
+
+  app.post('/v1/erp/accounting/reconcile-statement', requireAuth, requirePermission('reports:read'), async (c) => {
+    const body = await parseJsonBody(c, ReconcileStatementCsvSchema);
+    const principal = getPrincipal(c);
+    const data = await reconcileBankOrMpesaStatementCsv(c.env, principal, body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.get('/v1/erp/payouts/b2c', requireAuth, requirePermission('staff:manage'), async (c) => {
+    const principal = getPrincipal(c);
+    const data = await listB2cPayouts(c.env, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/payouts/b2c', requireAuth, requirePermission('staff:manage'), async (c) => {
+    const body = await parseJsonBody(c, ExecuteB2cPayoutSchema);
+    const principal = getPrincipal(c);
+    const data = await executeOwnerB2cPayout(c.env, principal, body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data }, data.idempotentReplay ? 200 : 201);
   });
 
   return app;

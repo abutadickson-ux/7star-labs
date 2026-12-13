@@ -56,4 +56,9 @@ export interface AppEnv {
   PESAPAL_CONSUMER_KEY?: string;
   PESAPAL_CONSUMER_SECRET?: string;
   PESAPAL_IPN_ID?: string;
+  // Phase 16: Owner-Approved 1-Tap M-Pesa B2C Payouts (Salaries & Suppliers)
+  DARAJA_B2C_SHORTCODE?: string;
+  DARAJA_B2C_INITIATOR_NAME?: string;
+  DARAJA_B2C_SECURITY_CREDENTIAL?: string;
+  DARAJA_B2C_RESULT_URL?: string;
 }

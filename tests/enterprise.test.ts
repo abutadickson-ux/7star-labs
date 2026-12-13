@@ -6979,6 +6979,444 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
       expect((loginRes.json.data as { accessToken: string }).accessToken).toBeTruthy();
     }
   });
+
+  it('49. Phase 16: Odoo-Killer Master Suite (B2B Quotes/AR & Debt Chaser, Client CRM, Pack-Breaking Variants & Batch Prep, Multi-Branch Rollup & Atomic Transfers, Balanced CPA Trial Balance/Balance Sheet & Statement Auto-Matcher, and Owner-Only 1-Tap B2C Payouts)', async () => {
+    const owner = await login('the_tribe_lounge', 'owner', 'OwnerPass#2026');
+    const cashier = await login('the_tribe_lounge', 'cashier', 'CashierPass#2026');
+    const founder = await login('the_tribe_lounge', '7star_founder', 'FounderPass#2026');
+
+    // =========================================================================
+    // 1. PACK-BREAKING VARIANTS (Box -> Strip -> Single) & BATCH PRODUCTION RUN
+    // =========================================================================
+    // Create shared Panadol stock pool (1,000 tablets @ KES 1,200 per 100-tablet box)
+    const panadolPoolRes = await req('POST', '/v1/stock/items', {
+      token: owner.accessToken,
+      body: {
+        code: 'STK-PANADOL-TAB',
+        name: 'Panadol Extra 500mg',
+        barcode: '6161100090000',
+        station: 'bar',
+        baseUnit: 'unit',
+        packSize: 100,
+        packCostKes: 1200,
+        retailValuePerPackKes: 2000,
+        initialQty: 1000,
+        parLevelQty: 200,
+      },
+    });
+    expect(panadolPoolRes.status).toBe(201);
+    const panadolStockId = (panadolPoolRes.json.data as { item: { id: string } }).item.id;
+
+    // Create 3 pack-breaking variants sharing that 1,000-tablet stock pool
+    const singleVar = await req('POST', '/v1/erp/variants', {
+      token: owner.accessToken,
+      body: {
+        stockItemId: panadolStockId,
+        variantLabel: 'Single Tablet',
+        sku: 'PANA-SINGLE-1',
+        barcode: '6161100090001',
+        category: 'Pharmacy OTC',
+        depleteStockQty: 1,
+        priceKes: 50,
+      },
+    });
+    expect(singleVar.status).toBe(201);
+
+    const stripVar = await req('POST', '/v1/erp/variants', {
+      token: owner.accessToken,
+      body: {
+        stockItemId: panadolStockId,
+        variantLabel: 'Strip of 10',
+        sku: 'PANA-STRIP-10',
+        barcode: '6161100090010',
+        category: 'Pharmacy OTC',
+        depleteStockQty: 10,
+        priceKes: 220,
+      },
+    });
+    expect(stripVar.status).toBe(201);
+    const stripMenuId = (stripVar.json.data as { menuItemId: string }).menuItemId;
+
+    const boxVar = await req('POST', '/v1/erp/variants', {
+      token: owner.accessToken,
+      body: {
+        stockItemId: panadolStockId,
+        variantLabel: 'Box of 100',
+        sku: 'PANA-BOX-100',
+        barcode: '6161100090100',
+        category: 'Pharmacy OTC',
+        depleteStockQty: 100,
+        priceKes: 1950,
+      },
+    });
+    expect(boxVar.status).toBe(201);
+    const boxMenuId = (boxVar.json.data as { menuItemId: string }).menuItemId;
+
+    // Cashier scans variant barcode 6161100090010 -> resolves Strip of 10 @ KES 220!
+    const scanStrip = await req('POST', '/v1/erp/verticals/barcode-lookup', {
+      token: cashier.accessToken,
+      body: { code: '6161100090010' },
+    });
+    expect(scanStrip.status).toBe(200);
+    expect((scanStrip.json.data as { menuItem: { id: string; priceKes: number } }).menuItem.id).toBe(stripMenuId);
+    expect((scanStrip.json.data as { menuItem: { priceKes: number } }).menuItem.priceKes).toBe(220);
+
+    // Sell 2 Strips (20 tablets) at POS and settle via M-Pesa -> shared pool drops from 1,000 -> 980!
+    const stripOrder = await req('POST', '/v1/orders', {
+      token: cashier.accessToken,
+      body: {
+        idempotencyKey: 'ord-strip-packbreak-01',
+        tableLabel: 'Till 1',
+        guestName: 'Walk-In Pharmacy Client',
+        items: [{ menuItemId: stripMenuId, quantity: 2 }],
+      },
+    });
+    expect(stripOrder.status).toBe(201);
+    const stripOrderId = (stripOrder.json.data as { order: { id: string } }).order.id;
+
+    const settleStrip = await req('POST', `/v1/orders/${stripOrderId}/settle`, {
+      token: owner.accessToken,
+      body: {
+        paymentMethod: 'manual_till',
+        paidAmountKes: 440,
+        providerReceipt: 'SJC881STRIP10',
+      },
+    });
+    expect(settleStrip.status).toBe(200);
+
+    const stockAfterStrip = await env.DB.prepare(`SELECT current_qty FROM stock_items WHERE id = ?`)
+      .bind(panadolStockId)
+      .first<{ current_qty: number }>();
+    expect(stockAfterStrip?.current_qty).toBe(980);
+
+    // Batch Production Run: 5,000g Raw Goat Meat (KES 800/kg) -> 8 Prepared Choma Platters (transfers KES 4,000 cost!)
+    const rawMeatRes = await req('POST', '/v1/stock/items', {
+      token: owner.accessToken,
+      body: {
+        code: 'STK-RAW-GOAT-G',
+        name: 'Raw Goat Carcass (g)',
+        station: 'kitchen',
+        baseUnit: 'g',
+        packSize: 1000,
+        packCostKes: 800,
+        initialQty: 10000,
+        parLevelQty: 2000,
+      },
+    });
+    const prepPlatterStockRes = await req('POST', '/v1/stock/items', {
+      token: owner.accessToken,
+      body: {
+        code: 'STK-PREP-CHOMA-UNIT',
+        name: 'Prepped Choma Portions',
+        station: 'kitchen',
+        baseUnit: 'unit',
+        packSize: 1,
+        packCostKes: 0,
+        initialQty: 0,
+        parLevelQty: 2,
+      },
+    });
+    const rawMeatId = (rawMeatRes.json.data as { item: { id: string } }).item.id;
+    const prepPlatterId = (prepPlatterStockRes.json.data as { item: { id: string } }).item.id;
+
+    const batchRun = await req('POST', '/v1/erp/batch-runs', {
+      token: owner.accessToken,
+      body: {
+        inputStockItemId: rawMeatId,
+        consumedQty: 5000,
+        outputStockItemId: prepPlatterId,
+        producedQty: 8,
+        notes: 'Friday evening butcher prep',
+      },
+    });
+    expect(batchRun.status).toBe(201);
+    expect((batchRun.json.data as { transferredCostKes: number; nextOutPackCostKes: number }).transferredCostKes).toBe(4000);
+    expect((batchRun.json.data as { nextOutPackCostKes: number }).nextOutPackCostKes).toBe(500);
+
+    // =========================================================================
+    // 2. CLIENT CRM DEAL -> B2B QUOTE -> CREDIT INVOICE -> DEPOSIT & FULL PAYMENT BOM DEPLETION + DEBT CHASER
+    // =========================================================================
+    const createDeal = await req('POST', '/v1/erp/crm/deals', {
+      token: cashier.accessToken,
+      body: {
+        clientName: 'AAR Corporate Clinic',
+        clientPhone: '0722 334 455',
+        title: 'Quarterly Medical Supply & Event Catering',
+        expectedValueKes: 3900,
+        followUpDate: '2025-05-01',
+      },
+    });
+    expect(createDeal.status).toBe(201);
+    const dealId = (createDeal.json.data as { deal: { id: string } }).deal.id;
+
+    const dealToQuote = await req('POST', `/v1/erp/crm/deals/${dealId}/convert-quote`, {
+      token: cashier.accessToken,
+      body: { docType: 'quote', dueDate: '2025-05-10', includeVat16: true },
+    });
+    expect(dealToQuote.status).toBe(201);
+    expect((dealToQuote.json.data as { deal: { stage: string } }).deal.stage).toBe('quote_sent');
+
+    // Create a stock-linked B2B Quote for 2 Boxes of 100 Panadol (200 tablets) with past due date so we test AR aging & BOM depletion
+    const b2bQuoteRes = await req('POST', '/v1/erp/b2b/invoices', {
+      token: owner.accessToken,
+      body: {
+        docType: 'quote',
+        clientName: 'Nairobi Corporate Wellness Ltd',
+        clientPhone: '0711 888 999',
+        clientKraPin: 'P051234567X',
+        lpoReference: 'LPO-NCW-2026-09',
+        dueDate: '2025-06-01',
+        includeVat16: true,
+        lines: [
+          {
+            menuItemId: boxMenuId,
+            description: 'Panadol Extra (Box of 100)',
+            quantity: 2,
+            unitPriceKes: 1950,
+          },
+        ],
+      },
+    });
+    expect(b2bQuoteRes.status).toBe(201);
+    const b2bInvId = (b2bQuoteRes.json.data as { document: { id: string; total_kes: number } }).document.id;
+    const b2bTotalKes = (b2bQuoteRes.json.data as { document: { total_kes: number } }).document.total_kes;
+    // 2 * 1950 = 3900 + 16% VAT (624) = 4524
+    expect(b2bTotalKes).toBe(4524);
+
+    // Convert Quote -> Credit Invoice
+    const convInv = await req('POST', `/v1/erp/b2b/invoices/${b2bInvId}/convert`, {
+      token: owner.accessToken,
+      body: { targetDocType: 'credit_invoice' },
+    });
+    expect(convInv.status).toBe(200);
+    expect((convInv.json.data as { document: { doc_type: string; status: string } }).document.doc_type).toBe('credit_invoice');
+
+    // Record KES 2,000 partial deposit -> status = partial_paid, stock NOT depleted yet (still 980)
+    const depPay = await req('POST', `/v1/erp/b2b/invoices/${b2bInvId}/payments`, {
+      token: cashier.accessToken,
+      body: {
+        idempotencyKey: 'b2b-dep-pay-01',
+        amountKes: 2000,
+        paymentMethod: 'mpesa_paybill',
+        paymentRef: 'SJC990B2BDEP',
+      },
+    });
+    expect(depPay.status).toBe(201);
+    expect((depPay.json.data as { document: { status: string }; remainingBalanceKes: number }).document.status).toBe('partial_paid');
+    expect((depPay.json.data as { remainingBalanceKes: number }).remainingBalanceKes).toBe(2524);
+
+    // Owner Home AI Cockpit detects OVERDUE_B2B_RECEIVABLES & executes 1-tap WhatsApp reminder!
+    const cockpitOverdue = await req('GET', '/v1/erp/ai/cockpit', { token: owner.accessToken });
+    expect(cockpitOverdue.status).toBe(200);
+    const excCodes = (cockpitOverdue.json.data as { exceptions: Array<{ code: string }> }).exceptions.map((e) => e.code);
+    expect(excCodes).toContain('OVERDUE_B2B_RECEIVABLES');
+    expect(excCodes).toContain('CRM_FOLLOWUPS_DUE');
+
+    const aiRemind = await req('POST', '/v1/erp/ai/execute-action', {
+      token: owner.accessToken,
+      body: {
+        idempotencyKey: 'ai-remind-overdue-b2b-01',
+        actionType: 'send_overdue_invoice_reminders',
+        params: {},
+      },
+    });
+    expect(aiRemind.status).toBe(200);
+    expect((aiRemind.json.data as { remindersQueued: number }).remindersQueued).toBeGreaterThanOrEqual(1);
+
+    // Record remaining KES 2,524 balance -> status = paid AND 2 Boxes (200 tablets) deplete atomically: 980 -> 780!
+    const finalPay = await req('POST', `/v1/erp/b2b/invoices/${b2bInvId}/payments`, {
+      token: cashier.accessToken,
+      body: {
+        idempotencyKey: 'b2b-final-pay-01',
+        amountKes: 2524,
+        paymentMethod: 'bank_transfer',
+        paymentRef: 'KCB990B2BFULL',
+      },
+    });
+    expect(finalPay.status).toBe(201);
+    expect((finalPay.json.data as { document: { status: string }; stockDepletedCogsKes: number }).document.status).toBe('paid');
+    expect((finalPay.json.data as { stockDepletedCogsKes: number }).stockDepletedCogsKes).toBe(2400);
+
+    const stockAfterB2bPaid = await env.DB.prepare(`SELECT current_qty FROM stock_items WHERE id = ?`)
+      .bind(panadolStockId)
+      .first<{ current_qty: number }>();
+    expect(stockAfterB2bPaid?.current_qty).toBe(780);
+
+    // =========================================================================
+    // 3. MULTI-BRANCH GROUP SECURITY, CONSOLIDATED ROLLUP & ATOMIC INTER-BRANCH TRANSFER
+    // =========================================================================
+    // Provision second branch tenant ('tribe_kilimani') via super_admin
+    const branch2Create = await req('POST', '/v1/admin/tenants', {
+      token: founder.accessToken,
+      body: {
+        slug: 'tribe_kilimani',
+        businessName: 'The Tribe Kilimani',
+        location: 'Kilimani, Nairobi',
+        ownerUsername: 'kili_owner',
+        ownerFullName: 'Kilimani Director',
+        ownerPassword: 'KiliOwnerPass#2026!',
+      },
+    });
+    expect(branch2Create.status).toBe(201);
+
+    // Security Gate: Linking sibling branch with wrong sibling owner password MUST fail with 403!
+    const badLink = await req('PUT', '/v1/erp/branches/group', {
+      token: owner.accessToken,
+      body: {
+        groupCode: 'TRIBE-HOLDINGS',
+        branchLabel: 'Thika Flagship HQ',
+        linkSiblingSlug: 'tribe_kilimani',
+        siblingOwnerUsername: 'kili_owner',
+        siblingOwnerPassword: 'WrongPassword#123',
+      },
+    });
+    expect(badLink.status).toBe(403);
+
+    // Verified sibling owner credentials link both branches cleanly into TRIBE-HOLDINGS!
+    const goodLink = await req('PUT', '/v1/erp/branches/group', {
+      token: owner.accessToken,
+      body: {
+        groupCode: 'TRIBE-HOLDINGS',
+        branchLabel: 'Thika Flagship HQ',
+        linkSiblingSlug: 'tribe_kilimani',
+        siblingOwnerUsername: 'kili_owner',
+        siblingOwnerPassword: 'KiliOwnerPass#2026!',
+        siblingBranchLabel: 'Kilimani Branch',
+      },
+    });
+    expect(goodLink.status).toBe(200);
+    expect((goodLink.json.data as { consolidated: { branchCount: number } }).consolidated.branchCount).toBe(2);
+
+    // Internal Storeroom -> Front Counter split inside HQ branch (branch stock stays 780)
+    const internalTrf = await req('POST', '/v1/erp/branches/transfers', {
+      token: owner.accessToken,
+      body: {
+        transferScope: 'internal_store',
+        stockItemId: panadolStockId,
+        transferQty: 180,
+        fromLocationLabel: 'Main Storeroom',
+        toLocationLabel: 'Front Pharmacy Counter',
+      },
+    });
+    expect(internalTrf.status).toBe(201);
+
+    // Inter-branch transfer: Move 200 tablets from Thika HQ -> Kilimani Branch atomically (780 -> 580 in HQ, 0 -> 200 in Kilimani)
+    const interBranchTrf = await req('POST', '/v1/erp/branches/transfers', {
+      token: owner.accessToken,
+      body: {
+        transferScope: 'inter_branch',
+        stockItemId: panadolStockId,
+        transferQty: 200,
+        fromLocationLabel: 'Thika Flagship HQ',
+        toLocationLabel: 'Kilimani Branch',
+        targetTenantSlug: 'tribe_kilimani',
+      },
+    });
+    expect(interBranchTrf.status).toBe(201);
+    expect((interBranchTrf.json.data as { costValueKes: number }).costValueKes).toBe(2400);
+
+    const hqQtyAfter = await env.DB.prepare(`SELECT current_qty FROM stock_items WHERE id = ?`)
+      .bind(panadolStockId)
+      .first<{ current_qty: number }>();
+    expect(hqQtyAfter?.current_qty).toBe(580);
+
+    const kiliStock = await env.DB.prepare(
+      `SELECT si.current_qty FROM stock_items si JOIN tenants t ON t.id = si.tenant_id WHERE t.slug = 'tribe_kilimani' AND si.code = 'STK-PANADOL-TAB'`
+    ).first<{ current_qty: number }>();
+    expect(kiliStock?.current_qty).toBe(200);
+
+    // =========================================================================
+    // 4. OWNER-ONLY 1-TAP M-PESA B2C PAYOUTS + BALANCED CPA PACK & STATEMENT AUTO-MATCHER
+    // =========================================================================
+    // Cashier attempting to disburse B2C payout MUST be blocked with 403!
+    const cashierB2cDenied = await req('POST', '/v1/erp/payouts/b2c', {
+      token: cashier.accessToken,
+      body: {
+        idempotencyKey: 'b2c-denied-01',
+        payoutType: 'adhoc_vendor',
+        recipientName: 'Unauthorized Payee',
+        recipientPhone: '0712 000 111',
+        amountKes: 1500,
+      },
+    });
+    expect(cashierB2cDenied.status).toBe(403);
+
+    // Owner approves & disburses KES 1,500 B2C vendor payout + idempotent replay check
+    const ownerB2cOk = await req('POST', '/v1/erp/payouts/b2c', {
+      token: owner.accessToken,
+      body: {
+        idempotencyKey: 'b2c-owner-01',
+        payoutType: 'adhoc_vendor',
+        recipientName: 'Nairobi Cold Chain Courier',
+        recipientPhone: '0712 555 666',
+        amountKes: 1500,
+        notes: 'Express Kilimani branch stock rider',
+      },
+    });
+    expect(ownerB2cOk.status).toBe(201);
+    const payoutRef = (ownerB2cOk.json.data as { payout: { payout_ref: string } }).payout.payout_ref;
+
+    const ownerB2cReplay = await req('POST', '/v1/erp/payouts/b2c', {
+      token: owner.accessToken,
+      body: {
+        idempotencyKey: 'b2c-owner-01',
+        payoutType: 'adhoc_vendor',
+        recipientName: 'Nairobi Cold Chain Courier',
+        recipientPhone: '0712 555 666',
+        amountKes: 1500,
+      },
+    });
+    expect(ownerB2cReplay.status).toBe(200);
+    expect((ownerB2cReplay.json.data as { idempotentReplay: boolean }).idempotentReplay).toBe(true);
+
+    // Reconcile M-Pesa / Bank CSV lines against POS sales, B2B payments, and B2C payouts
+    const reconRes = await req('POST', '/v1/erp/accounting/reconcile-statement', {
+      token: owner.accessToken,
+      body: {
+        statementSource: 'mpesa_till',
+        rawCsvText: [
+          'Receipt, Amount, Description',
+          'SJC881STRIP10, 440, Pharmacy Till 1 payment',
+          'SJC990B2BDEP, 2000, Corporate deposit',
+          `${payoutRef}, 1500, Courier rider B2C`,
+          'UNKNOWN999REF, 850, Unrecorded cash drop',
+        ].join('\n'),
+      },
+    });
+    expect(reconRes.status).toBe(201);
+    const reconData = reconRes.json.data as {
+      totalLines: number;
+      matchedLines: number;
+      unmatchedLines: number;
+      matchedAmountKes: number;
+    };
+    expect(reconData.totalLines).toBe(4);
+    expect(reconData.matchedLines).toBe(3);
+    expect(reconData.unmatchedLines).toBe(1);
+    expect(reconData.matchedAmountKes).toBe(3940);
+
+    // CPA Double-Entry Trial Balance & Balance Sheet MUST balance to the exact integer KES shilling!
+    const cpaRes = await req('GET', '/v1/erp/accounting/cpa-pack', { token: owner.accessToken });
+    expect(cpaRes.status).toBe(200);
+    const cpaData = cpaRes.json.data as {
+      trialBalance: { totalDebitsKes: number; totalCreditsKes: number; isBalanced: boolean };
+      balanceSheet: { totalAssetsKes: number; totalLiabilitiesAndEquityKes: number; isBalanced: boolean };
+    };
+    expect(cpaData.trialBalance.isBalanced).toBe(true);
+    expect(cpaData.trialBalance.totalDebitsKes).toBe(cpaData.trialBalance.totalCreditsKes);
+    expect(cpaData.trialBalance.totalDebitsKes).toBeGreaterThan(0);
+    expect(cpaData.balanceSheet.isBalanced).toBe(true);
+    expect(cpaData.balanceSheet.totalAssetsKes).toBe(cpaData.balanceSheet.totalLiabilitiesAndEquityKes);
+
+    const cpaCsvRes = await app.request('https://api.7starlabs.com/v1/erp/accounting/cpa-pack.csv', {
+      headers: { Authorization: `Bearer ${owner.accessToken}` },
+    }, env);
+    expect(cpaCsvRes.status).toBe(200);
+    const csvText = await cpaCsvRes.text();
+    expect(csvText).toContain('TRIAL_BALANCE_TOTAL');
+    expect(csvText).toContain('BALANCE_SHEET_TOTAL');
+    expect(csvText).toContain('BALANCED');
+  });
 });
 
 interface WhatsAppAiFailoverResultLike {
