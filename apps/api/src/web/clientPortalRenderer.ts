@@ -20,7 +20,8 @@ function baseShell(
   title: string,
   bodyHtml: string,
   extraScript = '',
-  activeNav: 'hub' | 'join' | 'reserve' | 'card' | 'pay' | 'ops' | 'review' = 'hub'
+  activeNav: 'hub' | 'join' | 'reserve' | 'card' | 'pay' | 'ops' | 'review' = 'hub',
+  seoHeadHtml = ''
 ): string {
   const accent = safeAccent(tenant.brand_accent);
   const origin = getTenantClientOrigin(tenant);
@@ -45,6 +46,7 @@ function baseShell(
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#08090D" />
   <title>${esc(title)} — ${name}</title>
+  ${seoHeadHtml}
   <style>
     :root {
       --bg: #07080C;
@@ -555,7 +557,7 @@ function baseShell(
 </html>`;
 }
 
-export function renderClientHubHtml(tenant: PublicTenantRow): string {
+export function renderClientHubHtml(tenant: PublicTenantRow, seoHeadHtml = ''): string {
   const mode = tenant.industry_mode ?? 'hospitality';
   const statusBadge =
     mode === 'retail_pharmacy'
@@ -851,7 +853,7 @@ export function renderClientHubHtml(tenant: PublicTenantRow): string {
     loadVenue();
   </script>`;
 
-  return baseShell(tenant, 'VIP Club & Table Menu', body, script, 'hub');
+  return baseShell(tenant, 'VIP Club & Table Menu', body, script, 'hub', seoHeadHtml);
 }
 
 export function renderClientJoinHtml(tenant: PublicTenantRow): string {

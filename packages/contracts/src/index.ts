@@ -1821,6 +1821,36 @@ export const CreateStaffDocumentSchema = z.object({
 });
 
 // ---------------------------------------------------------------------------
+// Phase 21 (C): AI SEO Foundations (Indexable Storefront & Product Pages,
+//   Sitemap, Robots, JSON-LD, Google Merchant Feed & Owner-Approved AI Drafts)
+// ---------------------------------------------------------------------------
+export const UpsertTenantSeoProfileSchema = z.object({
+  seoTitle: z.string().trim().max(90).default(''),
+  metaDescription: z.string().trim().max(180).default(''),
+  businessCategory: z.string().trim().max(80).default(''),
+  city: z.string().trim().max(80).default(''),
+  streetAddress: z.string().trim().max(160).default(''),
+  phonePublic: z.string().trim().max(32).default(''),
+  openingHoursText: z.string().trim().max(120).default(''),
+  ogImageUrl: z.string().trim().url().max(400).optional().or(z.literal('')).default(''),
+  indexingEnabled: z.boolean().default(true),
+});
+
+export const GenerateAiSeoDraftsSchema = z.object({
+  targetType: z.enum(['business_profile', 'menu_item']).default('menu_item'),
+  menuItemIds: z.array(z.string().trim().min(3).max(64)).max(20).optional(),
+  onlyMissing: z.boolean().default(true),
+  limit: z.number().int().min(1).max(20).default(10),
+});
+
+export const DecideAiSeoDraftSchema = z.object({
+  decision: z.enum(['approve', 'reject']),
+  editedSlug: z.string().trim().max(72).optional(),
+  editedTitle: z.string().trim().max(90).optional(),
+  editedMetaDescription: z.string().trim().max(180).optional(),
+});
+
+// ---------------------------------------------------------------------------
 // Structured Error Contract
 // ---------------------------------------------------------------------------
 export interface ApiErrorEnvelope {

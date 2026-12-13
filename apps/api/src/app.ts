@@ -137,6 +137,9 @@ import {
   CreateStaffLeaveSchema,
   DecideStaffLeaveSchema,
   CreateStaffDocumentSchema,
+  UpsertTenantSeoProfileSchema,
+  GenerateAiSeoDraftsSchema,
+  DecideAiSeoDraftSchema,
 } from '../../../packages/contracts/src/index.ts';
 import { sha256Hex } from './lib/crypto.ts';
 import { listCountryProfiles } from './lib/countryProfiles.ts';
@@ -205,6 +208,18 @@ import {
   upsertApprovalPolicy,
   upsertDeliveryZone,
 } from './services/practicalGapsService.ts';
+import {
+  buildStorefrontSeoHeadHtml,
+  decideAiSeoDraft,
+  draftAiSeoMetadata,
+  getTenantSeoProfile,
+  listAiSeoDrafts,
+  renderGoogleMerchantTsvFeed,
+  renderProductSeoPage,
+  renderTenantRobotsTxt,
+  renderTenantSitemapXml,
+  upsertTenantSeoProfile,
+} from './services/seoEngineService.ts';
 import {
   getExecutiveAnalytics,
   getOpsPulse,
@@ -585,7 +600,8 @@ export function createApp(): Hono<AppContextEnv> {
   app.get('/', async (c) => {
     const hostTenant = await resolveTenantByHost(c.env, c.req.header('host'));
     if (hostTenant) {
-      return c.html(renderClientHubHtml(hostTenant));
+      const seoHead = await buildStorefrontSeoHeadHtml(c.env, hostTenant);
+      return c.html(renderClientHubHtml(hostTenant, seoHead));
     }
     return c.json({
       ok: true,
@@ -594,6 +610,41 @@ export function createApp(): Hono<AppContextEnv> {
       docs: 'https://app.7starlabs.com/os/',
       health: '/v1/health',
     });
+  });
+
+  app.get('/robots.txt', async (c) => {
+    const hostTenant = await resolveTenantByHost(c.env, c.req.header('host'));
+    if (!hostTenant) {
+      return c.text('User-agent: *\nDisallow: /v1/\nAllow: /start\n', 200);
+    }
+    const txt = await renderTenantRobotsTxt(c.env, hostTenant);
+    c.header('Content-Type', 'text/plain; charset=utf-8');
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.body(txt);
+  });
+
+  app.get('/sitemap.xml', async (c) => {
+    const hostTenant = await resolveTenantByHost(c.env, c.req.header('host'));
+    if (!hostTenant) {
+      const apiOrigin = (c.env.PLATFORM_API_ORIGIN ?? 'https://api.7starlabs.com').replace(/\/+$/, '');
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${apiOrigin}/start</loc></url>\n</urlset>`;
+      c.header('Content-Type', 'application/xml; charset=utf-8');
+      return c.body(xml);
+    }
+    const xml = await renderTenantSitemapXml(c.env, hostTenant);
+    c.header('Content-Type', 'application/xml; charset=utf-8');
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.body(xml);
+  });
+
+  app.get('/p/:itemSlug', async (c) => {
+    const hostTenant = await resolveTenantByHost(c.env, c.req.header('host'));
+    if (!hostTenant) {
+      throw new AppError(404, 'TENANT_SUBDOMAIN_REQUIRED', 'Access product pages via the business domain or /t/:slug/p/:itemSlug.');
+    }
+    const html = await renderProductSeoPage(c.env, hostTenant, c.req.param('itemSlug'));
+    c.header('Cache-Control', 'public, max-age=120');
+    return c.html(html);
   });
 
   app.get('/join', async (c) => {
@@ -652,7 +703,38 @@ export function createApp(): Hono<AppContextEnv> {
   // Path-scoped instant access for newly signed-up global tenants before custom subdomain DNS propagates
   app.get('/t/:slug', async (c) => {
     const tenant = await resolveTenantBySlugOrHost(c.env, c.req.param('slug'));
-    return c.html(renderClientHubHtml(tenant));
+    const apiOrigin = (c.env.PLATFORM_API_ORIGIN ?? 'https://api.7starlabs.com').replace(/\/+$/, '');
+    const seoHead = await buildStorefrontSeoHeadHtml(c.env, tenant, `${apiOrigin}/t/${encodeURIComponent(tenant.slug)}`);
+    return c.html(renderClientHubHtml(tenant, seoHead));
+  });
+
+  app.get('/t/:slug/p/:itemSlug', async (c) => {
+    const tenant = await resolveTenantBySlugOrHost(c.env, c.req.param('slug'));
+    const apiOrigin = (c.env.PLATFORM_API_ORIGIN ?? 'https://api.7starlabs.com').replace(/\/+$/, '');
+    const html = await renderProductSeoPage(c.env, tenant, c.req.param('itemSlug'), {
+      basePathPrefix: `/t/${encodeURIComponent(tenant.slug)}`,
+      canonicalOrigin: apiOrigin,
+    });
+    c.header('Cache-Control', 'public, max-age=120');
+    return c.html(html);
+  });
+
+  app.get('/t/:slug/sitemap.xml', async (c) => {
+    const tenant = await resolveTenantBySlugOrHost(c.env, c.req.param('slug'));
+    const apiOrigin = (c.env.PLATFORM_API_ORIGIN ?? 'https://api.7starlabs.com').replace(/\/+$/, '');
+    const xml = await renderTenantSitemapXml(c.env, tenant, `${apiOrigin}/t/${encodeURIComponent(tenant.slug)}`);
+    c.header('Content-Type', 'application/xml; charset=utf-8');
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.body(xml);
+  });
+
+  app.get('/t/:slug/robots.txt', async (c) => {
+    const tenant = await resolveTenantBySlugOrHost(c.env, c.req.param('slug'));
+    const apiOrigin = (c.env.PLATFORM_API_ORIGIN ?? 'https://api.7starlabs.com').replace(/\/+$/, '');
+    const txt = await renderTenantRobotsTxt(c.env, tenant, `${apiOrigin}/t/${encodeURIComponent(tenant.slug)}`);
+    c.header('Content-Type', 'text/plain; charset=utf-8');
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.body(txt);
   });
 
   app.get('/t/:slug/pos', async (c) => {
@@ -3414,6 +3496,47 @@ export function createApp(): Hono<AppContextEnv> {
     const body = await parseJsonBody(c, CreateStaffDocumentSchema);
     const data = await createStaffDocument(c.env, getPrincipal(c), body, getMeta(c));
     return c.json({ ok: true, data }, 201);
+  });
+
+  // -------------------------------------------------------------------------
+  // Phase 21 (C): AI SEO Foundations (Profile, Owner-Approved Drafts, Google Merchant TSV Feed)
+  // -------------------------------------------------------------------------
+  app.get('/v1/public/feeds/google-merchant/:slugFile', async (c) => {
+    const cleanSlug = c.req.param('slugFile').replace(/\.(tsv|txt)$/i, '').trim().toLowerCase();
+    const tenant = await resolveTenantBySlugOrHost(c.env, cleanSlug);
+    const out = await renderGoogleMerchantTsvFeed(c.env, tenant);
+    c.header('Content-Type', 'text/tab-separated-values; charset=utf-8');
+    c.header('Content-Disposition', `inline; filename="${out.filename}"`);
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.body(out.tsv);
+  });
+
+  app.get('/v1/erp/seo/profile', requireAuth, requirePermission('reports:read'), async (c) => {
+    const data = await getTenantSeoProfile(c.env, getPrincipal(c).tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.put('/v1/erp/seo/profile', requireAuth, requirePermission('menu:write'), async (c) => {
+    const body = await parseJsonBody(c, UpsertTenantSeoProfileSchema);
+    const data = await upsertTenantSeoProfile(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  app.get('/v1/erp/seo/drafts', requireAuth, requirePermission('menu:write'), async (c) => {
+    const data = await listAiSeoDrafts(c.env, getPrincipal(c).tenantId, c.req.query('status') || undefined);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/seo/drafts/generate', requireAuth, requirePermission('menu:write'), async (c) => {
+    const body = await parseJsonBody(c, GenerateAiSeoDraftsSchema);
+    const data = await draftAiSeoMetadata(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/seo/drafts/:id/decide', requireAuth, requirePermission('menu:write'), async (c) => {
+    const body = await parseJsonBody(c, DecideAiSeoDraftSchema);
+    const data = await decideAiSeoDraft(c.env, getPrincipal(c), c.req.param('id'), body, getMeta(c));
+    return c.json({ ok: true, data });
   });
 
   return app;

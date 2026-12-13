@@ -8726,6 +8726,109 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     const docsData = docsList.json.data as { summary: { expiringWithin30DaysCount: number } };
     expect(docsData.summary.expiringWithin30DaysCount).toBe(1);
   });
+
+  it('56. Phase 21 (C) AI SEO Foundations: robots.txt, sitemap.xml, LocalBusiness/Product JSON-LD, Google Merchant TSV feed & owner-approved SEO drafts', async () => {
+    const owner = await login('the_tribe_lounge', 'owner', 'OwnerPass#2026');
+
+    // 1. Update business SEO profile
+    const profRes = await req('PUT', '/v1/erp/seo/profile', {
+      token: owner.accessToken,
+      body: {
+        seoTitle: 'The Tribe Lounge — Best Rooftop & Grill in Westlands, Nairobi',
+        metaDescription: 'Reserve VIP tables, browse drinks and Nyama Choma platters, and pay seamlessly online at The Tribe Lounge.',
+        businessCategory: 'Lounge & Grill',
+        city: 'Nairobi',
+        streetAddress: 'Westlands Commercial Centre',
+        phonePublic: '+254712345678',
+        openingHoursText: 'Mo-Su 12:00-03:00',
+        indexingEnabled: true,
+      },
+    });
+    expect(profRes.status).toBe(200);
+
+    // 2. Storefront homepage renders LocalBusiness JSON-LD, canonical URL & Open Graph tags
+    const homeRes = await app.request('https://tribe.7starlabs.com/', { headers: { host: 'tribe.7starlabs.com' } }, env);
+    expect(homeRes.status).toBe(200);
+    const homeHtml = await homeRes.text();
+    expect(homeHtml).toContain('application/ld+json');
+    expect(homeHtml).toContain('"@type":"Restaurant"');
+    expect(homeHtml).toContain('rel="canonical" href="https://tribe.7starlabs.com/"');
+    expect(homeHtml).toContain('og:title');
+
+    // 3. Generate AI SEO drafts for products (must NOT auto-overwrite menu_items before approval!)
+    const genRes = await req('POST', '/v1/erp/seo/drafts/generate', {
+      token: owner.accessToken,
+      body: { targetType: 'menu_item', onlyMissing: true, limit: 5 },
+    });
+    expect(genRes.status).toBe(201);
+    const drafts = (genRes.json.data as { drafts: Array<{ id: string; menuItemId: string; draftSlug: string }> }).drafts;
+    expect(drafts.length).toBeGreaterThan(0);
+
+    const firstDraft = drafts[0]!;
+    const beforeItem = await env.DB.prepare(`SELECT seo_slug, seo_title FROM menu_items WHERE id = ?`)
+      .bind(firstDraft.menuItemId)
+      .first<{ seo_slug: string; seo_title: string }>();
+    expect(beforeItem?.seo_slug).toBe('');
+    expect(beforeItem?.seo_title).toBe('');
+
+    // Approve draft with custom SEO slug & title
+    const approveRes = await req('POST', `/v1/erp/seo/drafts/${firstDraft.id}/decide`, {
+      token: owner.accessToken,
+      body: {
+        decision: 'approve',
+        editedSlug: 'signature-tribe-platter',
+        editedTitle: 'Signature Tribe Grill Platter | Westlands Nairobi',
+        editedMetaDescription: 'Flame-grilled signature platter served hot at The Tribe Lounge. Order online now.',
+      },
+    });
+    expect(approveRes.status).toBe(200);
+
+    // 4. Crawlable Product page serves Product JSON-LD, price, Open Graph & canonical
+    const prodPage = await app.request(
+      'https://tribe.7starlabs.com/p/signature-tribe-platter',
+      { headers: { host: 'tribe.7starlabs.com' } },
+      env
+    );
+    expect(prodPage.status).toBe(200);
+    const prodHtml = await prodPage.text();
+    expect(prodHtml).toContain('"@type":"Product"');
+    expect(prodHtml).toContain('"priceCurrency":"KES"');
+    expect(prodHtml).toContain('Signature Tribe Grill Platter | Westlands Nairobi');
+    expect(prodHtml).toContain('https://tribe.7starlabs.com/p/signature-tribe-platter');
+
+    // Path-scoped product page also works on api.7starlabs.com/t/:slug/p/:itemSlug
+    const pathProd = await app.request(
+      'https://api.7starlabs.com/t/the_tribe_lounge/p/signature-tribe-platter',
+      { headers: { host: 'api.7starlabs.com' } },
+      env
+    );
+    expect(pathProd.status).toBe(200);
+    expect(await pathProd.text()).toContain('"@type":"Product"');
+
+    // 5. robots.txt, sitemap.xml & Google Merchant TSV feed
+    const robotsRes = await app.request('https://tribe.7starlabs.com/robots.txt', { headers: { host: 'tribe.7starlabs.com' } }, env);
+    expect(robotsRes.status).toBe(200);
+    const robotsTxt = await robotsRes.text();
+    expect(robotsTxt).toContain('Sitemap: https://tribe.7starlabs.com/sitemap.xml');
+    expect(robotsTxt).toContain('Disallow: /pos');
+
+    const sitemapRes = await app.request('https://tribe.7starlabs.com/sitemap.xml', { headers: { host: 'tribe.7starlabs.com' } }, env);
+    expect(sitemapRes.status).toBe(200);
+    const sitemapXml = await sitemapRes.text();
+    expect(sitemapXml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
+    expect(sitemapXml).toContain('https://tribe.7starlabs.com/p/signature-tribe-platter');
+
+    const feedRes = await app.request(
+      'https://api.7starlabs.com/v1/public/feeds/google-merchant/the_tribe_lounge.tsv',
+      { headers: { host: 'api.7starlabs.com' } },
+      env
+    );
+    expect(feedRes.status).toBe(200);
+    const tsv = await feedRes.text();
+    expect(tsv).toContain('id\ttitle\tdescription\tlink\timage_link\tavailability\tprice\tbrand\tcondition\tproduct_type');
+    expect(tsv).toContain('https://tribe.7starlabs.com/p/signature-tribe-platter');
+    expect(tsv).toContain(' KES\t');
+  });
 });
 
 interface WhatsAppAiFailoverResultLike {
