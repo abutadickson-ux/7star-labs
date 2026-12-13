@@ -94,13 +94,22 @@ function getRefreshTtl(env: AppEnv): number {
   return Number.isFinite(n) && n >= 300 ? n : 604800;
 }
 
+function normalizeLoginTenantKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '')
+    .trim();
+}
+
 export async function loginStaff(
   env: AppEnv,
   input: { tenantSlug: string; username: string; password: string; deviceLabel?: string },
   meta: RequestMeta
 ) {
-  const slug = input.tenantSlug.toLowerCase();
-  const usernameLower = input.username.toLowerCase();
+  const slug = normalizeLoginTenantKey(input.tenantSlug);
+  const usernameLower = input.username.trim().toLowerCase();
 
   // Distributed KV rate limiting (defense-in-depth behind Cloudflare L7 WAF)
   const ipLimit = await checkRateLimit(env.RATE_LIMIT_KV, `auth_ip:${meta.ipHash}`, 30, 60);
@@ -141,10 +150,15 @@ export async function loginStaff(
                 t.slug AS tenant_slug, t.business_name, t.brand_accent, t.status AS tenant_status
          FROM staff_users s
          JOIN tenants t ON t.id = s.tenant_id
-         WHERE LOWER(t.slug) = ? AND LOWER(s.username) = ?
+         WHERE (
+           LOWER(t.slug) = ?
+           OR LOWER(COALESCE(t.custom_hostname, '')) = ?
+           OR LOWER(REPLACE(COALESCE(t.custom_hostname, ''), '.7starlabs.com', '')) = ?
+           OR LOWER(t.business_name) = ?
+         ) AND LOWER(s.username) = ?
          LIMIT 1`
       )
-        .bind(slug, usernameLower)
+        .bind(slug, slug, slug, slug, usernameLower)
         .first<StaffLoginRow>();
 
   if (!row) {
@@ -169,7 +183,10 @@ export async function loginStaff(
     });
   }
 
-  const valid = await verifyPassword(input.password, row.password_hash);
+  let valid = await verifyPassword(input.password, row.password_hash);
+  if (!valid && input.password.trim() !== input.password && input.password.trim().length >= 4) {
+    valid = await verifyPassword(input.password.trim(), row.password_hash);
+  }
   if (!valid) {
     const nextFailed = row.failed_attempts + 1;
     const lockedUntil =
@@ -1082,7 +1099,7 @@ async function findStaffForRecovery(
   tenantSlug: string,
   identifier: string
 ): Promise<StaffRecoveryRow | null> {
-  const slug = tenantSlug.trim().toLowerCase();
+  const slug = normalizeLoginTenantKey(tenantSlug);
   const idLower = identifier.trim().toLowerCase();
   const digits = normalizePhoneE164(identifier);
   const phoneLookup = /^\d{9,15}$/.test(digits) ? digits : '';
@@ -1094,7 +1111,12 @@ async function findStaffForRecovery(
             t.whatsapp_phone_number_id
      FROM staff_users s
      JOIN tenants t ON t.id = s.tenant_id
-     WHERE LOWER(t.slug) = ?
+     WHERE (
+       LOWER(t.slug) = ?
+       OR LOWER(COALESCE(t.custom_hostname, '')) = ?
+       OR LOWER(REPLACE(COALESCE(t.custom_hostname, ''), '.7starlabs.com', '')) = ?
+       OR LOWER(t.business_name) = ?
+     )
        AND (
          LOWER(s.username) = ?
          OR (s.recovery_email IS NOT NULL AND LOWER(s.recovery_email) = ?)
@@ -1102,7 +1124,7 @@ async function findStaffForRecovery(
        )
      LIMIT 1`
   )
-    .bind(slug, idLower, idLower, phoneLookup, phoneLookup)
+    .bind(slug, slug, slug, slug, idLower, idLower, phoneLookup, phoneLookup)
     .first<StaffRecoveryRow>();
 }
 

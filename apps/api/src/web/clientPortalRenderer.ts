@@ -30,12 +30,12 @@ function baseShell(
   const mode = tenant.industry_mode ?? 'hospitality';
   const navLabels =
     mode === 'retail_pharmacy'
-      ? { hub: 'Shop &amp; Catalog', join: 'Rewards Club', reserve: 'Order Inquiry', pay: 'Pay Order', ops: 'Staff Ops' }
+      ? { hub: 'Shop &amp; Catalog', join: 'Rewards Club', reserve: 'Order Inquiry', pay: 'Pay Order', ops: 'Staff Sign In' }
       : mode === 'salon_clinic'
-        ? { hub: 'Services &amp; Hub', join: 'Loyalty Club', reserve: 'Book Appointment', pay: 'Pay Bill', ops: 'Staff Ops' }
+        ? { hub: 'Services &amp; Hub', join: 'Loyalty Club', reserve: 'Book Appointment', pay: 'Pay Bill', ops: 'Staff Sign In' }
         : mode === 'fleet_property'
-          ? { hub: 'Fleet &amp; Stays', join: 'Client Club', reserve: 'Reserve Dates', pay: 'Pay Booking', ops: 'Staff Ops' }
-          : { hub: 'Menu &amp; Hub', join: 'VIP Club', reserve: 'Reserve VIP', pay: 'Pay Order', ops: 'Staff Ops' };
+          ? { hub: 'Fleet &amp; Stays', join: 'Client Club', reserve: 'Reserve Dates', pay: 'Pay Booking', ops: 'Staff Sign In' }
+          : { hub: 'Menu &amp; Hub', join: 'VIP Club', reserve: 'Reserve VIP', pay: 'Pay Order', ops: 'Staff Sign In' };
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -324,9 +324,9 @@ function baseShell(
         try {
           window.speechSynthesis.cancel();
           const cleanSpeech = String(rawText || '')
-            .replace(/https?:\/\/\S+/g, '')
-            .replace(/[*_~\x60#>•]/g, ' ')
-            .replace(/\s+/g, ' ')
+            .replace(/https?:\\/\\/\\S+/g, '')
+            .replace(/[*_~\\x60#>•]/g, ' ')
+            .replace(/\\s+/g, ' ')
             .trim()
             .slice(0, 420);
           if (!cleanSpeech) return;
@@ -830,7 +830,7 @@ export function renderClientJoinHtml(tenant: PublicTenantRow): string {
         <span class="badge ok" id="tableBadge">Table QR Detected</span>
       </div>
       <h2>Join ${esc(tenant.business_name)} VIP Club</h2>
-      <p class="muted">Register in 15 seconds to earn instant loyalty points, birthday VIP bottle perks, and your anti-fraud rotating pass with Google Wallet lockscreen notifications.</p>
+      <p class="muted">Register in 15 seconds to earn loyalty points on every visit, enjoy birthday perks, and get your digital VIP pass.</p>
       <form id="joinForm" style="margin-top:14px;">
         <label for="fullName">Full Name</label>
         <input id="fullName" required placeholder="e.g. Alex Kamau" />
@@ -855,7 +855,7 @@ export function renderClientJoinHtml(tenant: PublicTenantRow): string {
         <h3 id="resName" style="margin-top:10px;font-size:1.25rem;"></h3>
         <p class="muted" id="resMeta"></p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
-          <a id="openCardLink" class="btn btn-gold" href="#">Open Rotating VIP Pass &amp; Google Wallet</a>
+          <a id="openCardLink" class="btn btn-gold" href="#">Open My VIP Pass</a>
           <a class="btn btn-ghost" href="/">Order to Table</a>
         </div>
       </div>
@@ -905,7 +905,7 @@ export function renderClientJoinHtml(tenant: PublicTenantRow): string {
           ' Tier: ' + String(d.vipTier || 'bronze').toUpperCase() + ' • Points: ' + d.loyaltyPoints;
         document.getElementById('openCardLink').href = '/card/' + encodeURIComponent(d.cardCode);
         document.getElementById('joinResult').style.display = 'block';
-        msg.textContent = 'Saved! Tap below to open your live anti-fraud rotating pass.';
+        msg.textContent = 'Welcome! Tap below to open your live VIP pass.';
         msg.className = 'msg show ok';
       } catch (err) {
         msg.textContent = err.message || 'Unable to register right now.';
@@ -940,8 +940,8 @@ export function renderClientCardHtml(tenant: PublicTenantRow, cardCode: string):
           <img id="qrImg" alt="Live Rotating VIP QR" width="210" height="210" style="display:block;border-radius:8px;" />
           <div id="qrCodeLabel" style="color:#0B0D12;font-weight:800;font-size:0.85rem;margin-top:6px;">${cleanCode}</div>
         </div>
-        <div style="font-size:0.8rem;font-weight:800;color:#86EFAC;margin-bottom:4px;" id="eatClock">Live Pass &bull; Checking EAT clock...</div>
-        <div class="muted" id="timerText">Live Anti-Fraud Rotating QR &bull; Refreshes every 120s (screenshots blocked)</div>
+        <div style="font-size:0.8rem;font-weight:800;color:#86EFAC;margin-bottom:4px;" id="eatClock">Live Pass &bull; Checking time...</div>
+        <div class="muted" id="timerText">Live Member Pass &bull; Refreshes automatically every 2 minutes</div>
         <div class="progress-track"><div id="timerBar" class="progress-bar" style="width:100%;"></div></div>
       </div>
 
@@ -968,7 +968,7 @@ export function renderClientCardHtml(tenant: PublicTenantRow, cardCode: string):
         document.getElementById('tierBadge').textContent = String(d.guest.vipTier).toUpperCase() + ' VIP MEMBER';
         document.getElementById('guestTitle').textContent = d.guest.fullName;
         document.getElementById('pointsVal').textContent = Number(d.guest.loyaltyPoints).toLocaleString();
-        document.getElementById('qrCodeLabel').textContent = d.guest.cardCode + ' • SIG ' + d.rotatingQr.sig.slice(0, 8).toUpperCase();
+        document.getElementById('qrCodeLabel').textContent = d.guest.cardCode;
         document.getElementById('qrImg').src = d.rotatingQr.qrDataUri;
         const updateEatClock = () => {
           const clockEl = document.getElementById('eatClock');
@@ -989,7 +989,7 @@ export function renderClientCardHtml(tenant: PublicTenantRow, cardCode: string):
           remaining = Math.max(0, remaining - 1);
           updateEatClock();
           document.getElementById('timerText').textContent =
-            'Anti-Fraud Rotating QR valid for ' + remaining + 's — screenshots expire automatically';
+            'Live Member Pass • refreshes in ' + remaining + 's';
           document.getElementById('timerBar').style.width = Math.round((remaining / 120) * 100) + '%';
           if (remaining <= 0) {
             clearInterval(tickTimer);
@@ -1012,11 +1012,11 @@ export function renderClientCardHtml(tenant: PublicTenantRow, cardCode: string):
         if (!res.ok || !json.ok) throw new Error(json.error?.message || 'Unable to prepare Google Wallet pass');
         const w = json.data;
         if (w.mode === 'live_signed' && w.saveUrl) {
-          msg.textContent = 'Opening Google Wallet pass with geofenced lockscreen alerts...';
+          msg.textContent = 'Opening Google Wallet pass...';
           msg.className = 'msg show ok';
           window.open(w.saveUrl, '_blank', 'noopener');
         } else {
-          msg.textContent = 'Geofenced VIP pass ready (' + w.geofence.radiusMeters + 'm lockscreen radius). Add to Home Screen now or activate Google Wallet Issuer secrets for direct one-tap Wallet save.';
+          msg.textContent = 'Your VIP pass is active! Bookmark or add this page to your phone Home Screen for quick check-in.';
           msg.className = 'msg show ok';
         }
       } catch (err) {
@@ -1036,8 +1036,8 @@ export function renderClientCardHtml(tenant: PublicTenantRow, cardCode: string):
 export function renderClientPayHtml(tenant: PublicTenantRow): string {
   const body = `
     <section class="card">
-      <h2>Pay-First Checkout — M-Pesa &amp; Visa / Mastercard</h2>
-      <p class="muted">Station tickets route automatically to Kitchen &amp; Bar the instant M-Pesa or Visa/Mastercard confirms full KES payment.</p>
+      <h2>Complete Your Payment — M-Pesa or Card</h2>
+      <p class="muted">Your order goes straight to our team as soon as your payment is confirmed.</p>
 
       <div id="orderBox" style="margin-top:14px;">
         <p class="muted">Enter an Order ID or place an order from the <a href="/" style="color:var(--gold);text-decoration:underline;">Table Menu</a>.</p>
@@ -1142,10 +1142,10 @@ export function renderClientPayHtml(tenant: PublicTenantRow): string {
         if (tickets && tickets.length) {
           document.getElementById('ticketsBox').style.display = 'block';
           document.getElementById('ticketsList').innerHTML = tickets.map(t =>
-            '<div class="menu-row"><div><strong>' + String(t.station).toUpperCase() + ' #' + t.fifo_seq + '</strong><div class="muted">' + t.items_summary.replace(/</g, '&lt;') + '</div></div><span class="badge ok">' + String(t.status).toUpperCase() + '</span></div>'
+            '<div class="menu-row"><div><strong>' + String(t.station).toUpperCase() + '</strong><div class="muted">' + t.items_summary.replace(/</g, '&lt;') + '</div></div><span class="badge ok">' + String(t.status).toUpperCase() + '</span></div>'
           ).join('');
           if (pollHandle) { clearInterval(pollHandle); pollHandle = null; }
-          showPayMsg('Payment verified! Your order is live at the stations.', true);
+          showPayMsg('Payment confirmed! Your order is now being prepared.', true);
         }
       } catch (err) {
         showPayMsg(err.message || 'Unable to load order', false);
@@ -1261,7 +1261,7 @@ export function renderClientPayHtml(tenant: PublicTenantRow): string {
     });
   </script>`;
 
-  return baseShell(tenant, 'Pay-First Checkout', body, script, 'pay');
+  return baseShell(tenant, 'Order Payment', body, script, 'pay');
 }
 
 export function renderClientOpsHtml(tenant: PublicTenantRow): string {
@@ -1270,31 +1270,52 @@ export function renderClientOpsHtml(tenant: PublicTenantRow): string {
     <section class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
         <div>
-          <h2>${esc(tenant.business_name)} — Staff Operations Console</h2>
-          <p class="muted">Tenant-isolated staff portal bound exclusively to <code>${esc(tenant.slug)}</code> on <code>${esc(origin.replace(/^https:\/\//, ''))}</code>.</p>
+          <h2>${esc(tenant.business_name)} — Staff Sign In</h2>
+          <p class="muted">Sign in below for quick floor check-ins, or open the full Business Hub for orders, stock, team &amp; reports.</p>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <a href="/pos" class="btn btn-gold" style="padding:8px 13px;font-size:0.84rem;">⚡ Open Tap-POS &amp; Blind Stock PWA</a>
-          <span class="badge ok" id="opsAuthBadge">Not Signed In</span>
+          <a href="/pos" class="btn btn-gold" style="padding:9px 14px;font-size:0.86rem;">🚀 Open Full Business Hub (/pos)</a>
+          <span class="badge warn" id="opsAuthBadge">Not Signed In</span>
         </div>
       </div>
 
-      <form id="opsLoginForm" class="grid grid-3" style="margin-top:14px;">
+      <div id="opsRoleChips" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;">
+        <button type="button" class="btn btn-ghost" style="padding:6px 11px;font-size:0.8rem;" data-ops-role="owner">👑 Owner</button>
+        <button type="button" class="btn btn-ghost" style="padding:6px 11px;font-size:0.8rem;" data-ops-role="manager">👔 Manager</button>
+        <button type="button" class="btn btn-ghost" style="padding:6px 11px;font-size:0.8rem;" data-ops-role="cashier">💵 Cashier</button>
+        <button type="button" class="btn btn-ghost" style="padding:6px 11px;font-size:0.8rem;" data-ops-role="bar">🍸 Bar</button>
+        <button type="button" class="btn btn-ghost" style="padding:6px 11px;font-size:0.8rem;" data-ops-role="kitchen">🍳 Kitchen</button>
+        <button type="button" class="btn btn-ghost" style="padding:6px 11px;font-size:0.8rem;" data-ops-role="gate">🛡 Gate</button>
+      </div>
+
+      <form id="opsLoginForm" action="javascript:void(0)" class="grid grid-3" style="margin-top:10px;">
         <div>
-          <label>Username</label>
-          <input id="opsUser" placeholder="owner / cashier / kitchen / gate" required />
+          <label for="opsUser">Username</label>
+          <input id="opsUser" value="owner" autocomplete="username" placeholder="owner / cashier / kitchen / gate" required />
         </div>
         <div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <label for="opsPass">Password</label>
-            <a href="https://app.7starlabs.com/os/?action=forgot&amp;tenant=${encodeURIComponent(tenant.slug)}" style="font-size:12px;color:#34d399;text-decoration:none;font-weight:600;">Forgot password?</a>
+            <a href="/pos?forgot=1" style="font-size:12px;color:var(--gold);text-decoration:none;font-weight:700;">Forgot password?</a>
           </div>
-          <input id="opsPass" type="password" placeholder="Staff password" required />
+          <div style="display:flex;gap:6px;">
+            <input id="opsPass" type="password" autocomplete="current-password" placeholder="Enter your password" required />
+            <button id="opsTogglePass" class="btn btn-ghost" type="button" style="padding:0 12px;font-size:0.8rem;">👁 Show</button>
+          </div>
         </div>
         <div style="display:flex;align-items:flex-end;gap:8px;">
-          <button class="btn btn-gold" type="submit" style="width:100%;">Sign In</button>
+          <button id="opsSignInBtn" class="btn btn-gold" type="submit" style="width:100%;">Sign In &rarr;</button>
         </div>
       </form>
+
+      <form id="opsMfaForm" action="javascript:void(0)" style="display:none;margin-top:12px;max-width:360px;">
+        <label for="opsMfaCode">6-Digit Verification Code</label>
+        <div style="display:flex;gap:8px;">
+          <input id="opsMfaCode" inputmode="numeric" placeholder="123456" required />
+          <button class="btn btn-gold" type="submit">Verify</button>
+        </div>
+      </form>
+
       <div id="opsMsg" class="msg"></div>
     </section>
 
@@ -1303,34 +1324,28 @@ export function renderClientOpsHtml(tenant: PublicTenantRow): string {
 
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <h3>Dedicated Client-Subdomain QR Studio</h3>
-          <button id="opsLogoutBtn" class="btn btn-ghost" type="button">Log Out</button>
+          <h3>Customer Ordering &amp; Membership QR Codes</h3>
+          <div style="display:flex;gap:8px;">
+            <a href="/pos" class="btn btn-gold">Open Full Business Hub &rarr;</a>
+            <button id="opsLogoutBtn" class="btn btn-ghost" type="button">Log Out</button>
+          </div>
         </div>
-        <p class="muted" style="margin-bottom:12px;">Every QR code points strictly to <strong>${esc(origin)}</strong> (never the 7Star Labs main domain).</p>
+        <p class="muted" style="margin-bottom:12px;">Print or share these QR codes for your guests at <strong>${esc(origin)}</strong>.</p>
         <div class="grid grid-2" id="qrStudioGrid"></div>
       </div>
 
       <div class="grid grid-2">
         <div class="card">
-          <h3>Active FIFO Station Tickets</h3>
+          <h3>Active Paid Orders</h3>
           <div id="opsTickets" class="grid" style="margin-top:10px;"><p class="muted">Loading...</p></div>
         </div>
         <div class="card">
-          <h3>Anti-Fraud Door Scanner</h3>
-          <label>Scan or Paste Rotating VIP / Pass QR URL</label>
+          <h3>VIP Door Pass Check-In</h3>
+          <label for="doorScanInput">Scan or Paste Guest VIP Pass Link / Code</label>
           <input id="doorScanInput" placeholder="https://${esc(origin.replace(/^https:\/\//, ''))}/door?code=..." />
-          <button id="doorVerifyBtn" class="btn" type="button" style="margin-top:10px;">Verify &amp; Admit</button>
+          <button id="doorVerifyBtn" class="btn" type="button" style="margin-top:10px;">Check Pass &amp; Admit</button>
           <div id="doorResult" class="msg"></div>
         </div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <h3>M-Pesa Reconciliation &amp; Outbox Processor</h3>
-          <button id="drainOutboxBtn" class="btn btn-gold" type="button">Process Outbox Now</button>
-        </div>
-        <div id="opsIntegrations" class="muted" style="margin-top:10px;"></div>
-        <div id="opsAttempts" class="grid" style="margin-top:12px;"></div>
       </div>
     </section>
   `;
@@ -1338,7 +1353,34 @@ export function renderClientOpsHtml(tenant: PublicTenantRow): string {
   const script = `<script>
     const TENANT_SLUG = ${JSON.stringify(tenant.slug)};
     const CLIENT_ORIGIN = ${JSON.stringify(origin)};
-    let token = sessionStorage.getItem('7star_ops_token_' + TENANT_SLUG) || '';
+    const TOKEN_KEY = '7star_ops_token_' + TENANT_SLUG;
+    const REFRESH_KEY = '7star_ops_refresh_' + TENANT_SLUG;
+    let token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
+    let pendingMfa = '';
+
+    function saveOpsTokens(acc, ref) {
+      token = acc || '';
+      try {
+        if (token) {
+          localStorage.setItem(TOKEN_KEY, token);
+          sessionStorage.setItem(TOKEN_KEY, token);
+        }
+        if (ref) {
+          localStorage.setItem(REFRESH_KEY, ref);
+          sessionStorage.setItem(REFRESH_KEY, ref);
+        }
+      } catch {}
+    }
+
+    function clearOpsTokens() {
+      token = '';
+      try {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(REFRESH_KEY);
+        sessionStorage.removeItem(TOKEN_KEY);
+        sessionStorage.removeItem(REFRESH_KEY);
+      } catch {}
+    }
 
     function showOpsMsg(text, ok) {
       const el = document.getElementById('opsMsg');
@@ -1356,12 +1398,26 @@ export function renderClientOpsHtml(tenant: PublicTenantRow): string {
       return json.data;
     }
 
+    document.getElementById('opsRoleChips').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-ops-role]');
+      if (!btn) return;
+      document.getElementById('opsUser').value = btn.getAttribute('data-ops-role');
+      document.getElementById('opsPass').focus();
+    });
+
+    document.getElementById('opsTogglePass').addEventListener('click', (e) => {
+      const inp = document.getElementById('opsPass');
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      e.currentTarget.textContent = show ? '🙈 Hide' : '👁 Show';
+    });
+
     function renderQrStudio() {
       const links = [
-        { label: 'Gate VIP Registration QR', url: CLIENT_ORIGIN + '/join' },
-        { label: 'Table VIP + Order QR (VIP-1)', url: CLIENT_ORIGIN + '/join?table=VIP-1' },
-        { label: 'Table Menu & Pay-First Hub', url: CLIENT_ORIGIN + '/?table=VIP-1' },
-        { label: 'Pay-First Checkout Portal', url: CLIENT_ORIGIN + '/pay' },
+        { label: 'VIP Club Signup QR', url: CLIENT_ORIGIN + '/join' },
+        { label: 'Table VIP + Menu QR (VIP-1)', url: CLIENT_ORIGIN + '/join?table=VIP-1' },
+        { label: 'Customer Menu & Ordering QR', url: CLIENT_ORIGIN + '/?table=VIP-1' },
+        { label: 'Direct Payment Page QR', url: CLIENT_ORIGIN + '/pay' },
       ];
       document.getElementById('qrStudioGrid').innerHTML = links.map(l =>
         '<div class="menu-row" style="align-items:center;">' +
@@ -1374,17 +1430,21 @@ export function renderClientOpsHtml(tenant: PublicTenantRow): string {
     async function loadWorkspace() {
       try {
         const me = await api('/v1/auth/me');
-        document.getElementById('opsAuthBadge').textContent = me.staff.username + ' (' + me.staff.role + ')';
+        const badge = document.getElementById('opsAuthBadge');
+        badge.textContent = me.staff.username + ' • Signed In';
+        badge.className = 'badge ok';
         document.getElementById('opsLoginForm').style.display = 'none';
+        document.getElementById('opsMfaForm').style.display = 'none';
+        document.getElementById('opsRoleChips').style.display = 'none';
         document.getElementById('opsWorkspace').style.display = 'block';
         renderQrStudio();
 
         try {
           const dash = await api('/v1/dashboard');
           document.getElementById('opsKpis').innerHTML =
-            '<div class="card"><h4>Settled Revenue</h4><div style="font-size:1.4rem;font-weight:900;color:var(--gold);">KES ' + Number(dash.revenue?.settled_revenue_kes || 0).toLocaleString() + '</div></div>' +
-            '<div class="card"><h4>Open FIFO Tickets</h4><div style="font-size:1.4rem;font-weight:900;">' + (dash.tickets?.open_tickets || 0) + '</div></div>' +
-            '<div class="card"><h4>24h Door Admissions</h4><div style="font-size:1.4rem;font-weight:900;color:var(--green);">' + (dash.door?.admissions_24h || 0) + ' (' + (dash.door?.fraud_blocks_24h || 0) + ' blocked)</div></div>';
+            '<div class="card"><h4>Paid Sales</h4><div style="font-size:1.4rem;font-weight:900;color:var(--gold);">KES ' + Number(dash.revenue?.settled_revenue_kes || 0).toLocaleString() + '</div></div>' +
+            '<div class="card"><h4>Active Orders</h4><div style="font-size:1.4rem;font-weight:900;">' + (dash.tickets?.open_tickets || 0) + '</div></div>' +
+            '<div class="card"><h4>24h Guest Check-Ins</h4><div style="font-size:1.4rem;font-weight:900;color:var(--green);">' + (dash.door?.admissions_24h || 0) + '</div></div>';
         } catch {}
 
         try {
@@ -1392,10 +1452,10 @@ export function renderClientOpsHtml(tenant: PublicTenantRow): string {
           const list = tData.tickets || [];
           document.getElementById('opsTickets').innerHTML = list.length
             ? list.map(t =>
-                '<div class="menu-row"><div><strong>' + String(t.station).toUpperCase() + ' #' + t.fifo_seq + ' (' + t.table_label + ')</strong><div class="muted">' + t.items_summary.replace(/</g, '&lt;') + '</div></div>' +
-                '<button class="btn btn-ghost" data-tid="' + t.id + '">Dispatch</button></div>'
+                '<div class="menu-row"><div><strong>' + String(t.station).toUpperCase() + ' (' + t.table_label + ')</strong><div class="muted">' + t.items_summary.replace(/</g, '&lt;') + '</div></div>' +
+                '<button class="btn btn-ghost" data-tid="' + t.id + '">Mark Ready</button></div>'
               ).join('')
-            : '<p class="muted">All stations caught up — 0 open tickets.</p>';
+            : '<p class="muted">All orders are served — 0 active orders waiting.</p>';
           document.querySelectorAll('[data-tid]').forEach(b => {
             b.addEventListener('click', async () => {
               await api('/v1/stations/tickets/' + b.getAttribute('data-tid'), { method: 'PATCH', body: { status: 'dispatched' } });
@@ -1403,57 +1463,68 @@ export function renderClientOpsHtml(tenant: PublicTenantRow): string {
             });
           });
         } catch {
-          document.getElementById('opsTickets').innerHTML = '<p class="muted">Station queue restricted for your role.</p>';
+          document.getElementById('opsTickets').innerHTML = '<p class="muted">Open the full Business Hub above for your role tools.</p>';
         }
-
-        try {
-          const integ = await api('/v1/tenant/integrations');
-          document.getElementById('opsIntegrations').innerHTML =
-            'M-Pesa Daraja Callback: <code>' + integ.mpesa.callbackEndpoint + '</code> &bull; Shortcode: <strong>' + (integ.mpesa.shortcode || 'Unset') + '</strong> &bull; Mode: <strong>' + integ.mpesa.darajaEnv + '</strong>';
-        } catch {}
-
-        try {
-          const att = await api('/v1/payments/attempts');
-          const rows = (att.attempts || []).slice(0, 8);
-          document.getElementById('opsAttempts').innerHTML = rows.length
-            ? rows.map(a =>
-                '<div class="menu-row"><div><strong>' + (a.order_ref || a.order_id) + '</strong> &bull; KES ' + a.expected_amount_kes + '<div class="muted">' + a.checkout_request_id + '</div></div><span class="badge ' + (a.status === 'settled' ? 'ok' : 'warn') + '">' + String(a.status).toUpperCase() + '</span></div>'
-              ).join('')
-            : '<p class="muted">No M-Pesa STK attempts recorded yet.</p>';
-        } catch {}
       } catch (err) {
-        token = '';
-        sessionStorage.removeItem('7star_ops_token_' + TENANT_SLUG);
+        clearOpsTokens();
         document.getElementById('opsLoginForm').style.display = 'grid';
+        document.getElementById('opsRoleChips').style.display = 'flex';
         document.getElementById('opsWorkspace').style.display = 'none';
       }
     }
 
     document.getElementById('opsLoginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const btn = document.getElementById('opsSignInBtn');
+      btn.disabled = true;
       try {
+        const rawPass = document.getElementById('opsPass').value;
         const data = await api('/v1/auth/login', {
           method: 'POST',
           body: {
             tenantSlug: TENANT_SLUG,
             username: document.getElementById('opsUser').value.trim(),
-            password: document.getElementById('opsPass').value,
-            deviceLabel: 'client-subdomain-ops'
+            password: rawPass.trim() || rawPass,
+            deviceLabel: 'Staff-Portal'
           }
         });
-        token = data.accessToken;
-        sessionStorage.setItem('7star_ops_token_' + TENANT_SLUG, token);
-        showOpsMsg('Signed in securely to ' + TENANT_SLUG, true);
+        if ((data.mfaRequired || data.requires2fa) && data.mfaChallengeToken) {
+          pendingMfa = data.mfaChallengeToken;
+          document.getElementById('opsLoginForm').style.display = 'none';
+          document.getElementById('opsMfaForm').style.display = 'block';
+          showOpsMsg('Enter your 6-digit verification code to finish signing in.', true);
+          return;
+        }
+        saveOpsTokens(data.accessToken, data.refreshToken);
+        showOpsMsg('Signed in! Loading your workspace...', true);
         loadWorkspace();
       } catch (err) {
-        showOpsMsg(err.message || 'Sign-in failed', false);
+        showOpsMsg(err.message || 'Incorrect username or password.', false);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('opsMfaForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const data = await api('/v1/auth/2fa/verify-login', {
+          method: 'POST',
+          body: {
+            mfaChallengeToken: pendingMfa,
+            code: document.getElementById('opsMfaCode').value.trim(),
+          }
+        });
+        saveOpsTokens(data.accessToken, data.refreshToken);
+        loadWorkspace();
+      } catch (err) {
+        showOpsMsg(err.message || 'Invalid verification code.', false);
       }
     });
 
     document.getElementById('opsLogoutBtn').addEventListener('click', async () => {
       try { await api('/v1/auth/logout', { method: 'POST' }); } catch {}
-      token = '';
-      sessionStorage.removeItem('7star_ops_token_' + TENANT_SLUG);
+      clearOpsTokens();
       location.reload();
     });
 
@@ -1464,7 +1535,7 @@ export function renderClientOpsHtml(tenant: PublicTenantRow): string {
           method: 'POST',
           body: { raw: document.getElementById('doorScanInput').value.trim() }
         });
-        box.textContent = (res.admitted ? 'ADMITTED: ' : 'BLOCKED: ') + res.verificationStatus + (res.guestName ? ' — ' + res.guestName : '');
+        box.textContent = (res.admitted ? 'APPROVED: ' : 'DECLINED: ') + res.verificationStatus + (res.guestName ? ' — ' + res.guestName : '');
         box.className = 'msg show ' + (res.admitted ? 'ok' : 'err');
       } catch (err) {
         box.textContent = err.message;
@@ -1472,19 +1543,10 @@ export function renderClientOpsHtml(tenant: PublicTenantRow): string {
       }
     });
 
-    document.getElementById('drainOutboxBtn').addEventListener('click', async () => {
-      try {
-        const res = await api('/v1/ops/outbox/process', { method: 'POST' });
-        showOpsMsg('Outbox processed: ' + res.processed + ' checked, ' + res.delivered + ' delivered, ' + res.deadLettered + ' dead-letter.', true);
-      } catch (err) {
-        showOpsMsg(err.message || 'Outbox process failed', false);
-      }
-    });
-
     if (token) loadWorkspace();
   </script>`;
 
-  return baseShell(tenant, 'Staff Ops Console', body, script, 'ops');
+  return baseShell(tenant, 'Staff Sign In', body, script, 'ops');
 }
 
 export function renderClientReserveHtml(tenant: PublicTenantRow): string {
@@ -1492,7 +1554,7 @@ export function renderClientReserveHtml(tenant: PublicTenantRow): string {
   const body = `
     <section class="card">
       <h2>Reserve a VIP Booth or Table</h2>
-      <p class="muted">Lock in your section at ${esc(tenant.business_name)}. Once confirmed by our host desk, a single-use cryptographic VIP Door Pass is issued automatically.</p>
+      <p class="muted">Book your table or section at ${esc(tenant.business_name)}. Once confirmed by our host team, your VIP entry pass is sent to you automatically.</p>
 
       <form id="reserveForm" style="margin-top:14px;">
         <div class="grid grid-2">

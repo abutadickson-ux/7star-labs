@@ -751,8 +751,8 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
       humanInterventionsNeeded: exceptions.length,
       statusLabel:
         exceptions.length === 0
-          ? 'AUTONOMOUS — ZERO HUMAN INTERVENTION REQUIRED'
-          : `${exceptions.length} DECISION${exceptions.length === 1 ? '' : 'S'} AWAITING OWNER REVIEW`,
+          ? 'ALL RUNNING SMOOTHLY — NO APPROVALS NEEDED'
+          : `${exceptions.length} ITEM${exceptions.length === 1 ? '' : 'S'} READY FOR YOUR APPROVAL`,
     },
     executiveKpis: {
       grossSales30dKes: pnl.revenue.grossSalesKes,
@@ -963,16 +963,16 @@ function buildDeterministicCfoReply(
     : 'No settled items in this window yet';
 
   return [
-    `**Executive AI CFO Briefing — ${venueName} (Rolling 30 Days):**`,
-    `• **Zero-Touch Autonomy:** ${a.zeroTouchRatePct}% of settled orders ran without staff POS typing (${a.paidOrders30d} paid orders).`,
-    `• **Gross Settled Sales:** KES ${k.grossSales30dKes.toLocaleString()} (Net Ex-VAT: KES ${k.netRevenueExVat30dKes.toLocaleString()})`,
-    `• **Gross Profit (After Recipe COGS & Shrinkage):** KES ${k.grossProfit30dKes.toLocaleString()} (${k.grossMarginPct}% margin)`,
-    `• **Bottom-Line Net Operating Profit (EBITDA):** **KES ${k.netOperatingProfit30dKes.toLocaleString()}**`,
-    `• **Live Stock Asset Value:** KES ${k.inventoryAssetCostValueKes.toLocaleString()} | **Net KRA VAT Payable:** KES ${k.netKraVatPayableKes.toLocaleString()}`,
-    `• **Top Revenue Drivers:** ${topSummary}`,
+    `**30-Day Business Summary — ${venueName}:**`,
+    `• **Customer Self-Orders:** ${a.zeroTouchRatePct}% of paid orders placed directly by customers (${a.paidOrders30d} paid orders).`,
+    `• **Total Paid Sales:** KES ${k.grossSales30dKes.toLocaleString()} (Net Ex-VAT: KES ${k.netRevenueExVat30dKes.toLocaleString()})`,
+    `• **Gross Profit (After Stock Costs & Shortages):** KES ${k.grossProfit30dKes.toLocaleString()} (${k.grossMarginPct}% margin)`,
+    `• **30-Day Net Business Profit:** **KES ${k.netOperatingProfit30dKes.toLocaleString()}**`,
+    `• **Current Stock Value:** KES ${k.inventoryAssetCostValueKes.toLocaleString()} | **Net KRA VAT Payable:** KES ${k.netKraVatPayableKes.toLocaleString()}`,
+    `• **Best-Selling Items:** ${topSummary}`,
     cockpit.exceptions.length > 0
-      ? `• **Requires Your Attention (${cockpit.exceptions.length}):** ${cockpit.exceptions.map((e) => e.title).join(' | ')}`
-      : `• **Operations Status:** All 7 sub-ledgers healthy — zero manual intervention needed.`,
+      ? `• **Items Needing Approval (${cockpit.exceptions.length}):** ${cockpit.exceptions.map((e) => e.title).join(' | ')}`
+      : `• **Status:** Sales, stock, staff shifts, and KRA tax receipts are all healthy.`,
   ].join('\n');
 }
 

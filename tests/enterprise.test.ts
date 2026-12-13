@@ -1,3 +1,4 @@
+import vm from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../apps/api/src/app.ts';
 import type { AppEnv } from '../apps/api/src/env.ts';
@@ -3110,11 +3111,11 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     const cashierNewLogin = await login('the_tribe_lounge', 'cashier', 'DeskShiftStrong#2027');
     expect(cashierNewLogin.accessToken).toBeTruthy();
 
-    // 9) Venue subdomain /ops portal surfaces "Forgot password?" deep-link
+    // 9) Venue subdomain /ops portal surfaces white-label "Forgot password?" deep-link without leaking 7starlabs.com
     const opsHtml = await req('GET', '/ops', { host: 'tribe.7starlabs.com' });
     expect(opsHtml.status).toBe(200);
     expect(opsHtml.text).toContain('Forgot password?');
-    expect(opsHtml.text).toContain('https://app.7starlabs.com/os/?action=forgot&amp;tenant=the_tribe_lounge');
+    expect(opsHtml.text).toContain('/pos?forgot=1');
   });
 
   it('Tier 1-3 Enterprise Reliability: Atomic Claim Locks, X-Webhook-Token, Edge Concierge Failover vs Order Replay, Outbox Sync Events & Health Watchdog', async () => {
@@ -6249,12 +6250,12 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     });
     const manager = await login('the_tribe_lounge', 'floormgr', 'ManagerPassword#2026');
 
-    // 0. /pos PWA includes AI Owner Co-Pilot & Offline Auto-Sync Outbox engine
+    // 0. /pos PWA includes Owner Home Business Assistant & Offline Sync engine
     const posPwa = await req('GET', '/pos', { host: 'tribe.7starlabs.com' });
     expect(posPwa.status).toBe(200);
-    expect(posPwa.text).toContain('AI Owner Co-Pilot');
+    expect(posPwa.text).toContain('Owner Home');
     expect(posPwa.text).toContain('7star_offline_outbox_');
-    expect(posPwa.text).toContain('Offline Auto-Sync');
+    expect(posPwa.text).toContain('Business Hub');
 
     // 1. RBAC & Prompt-Injection Shield on Owner AI Co-Pilot
     expect((await req('GET', '/v1/erp/ai/cockpit', { token: cashier.accessToken })).status).toBe(403);
@@ -6923,6 +6924,60 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
       },
     });
     expect(rebookPrado.status).toBe(201);
+  });
+
+  it('48. validates 100% inline <script> syntax + DOM IDs across all client & staff pages, supports friendly business-name/copy-paste login, and hides internal architecture jargon', async () => {
+    const pages = ['/pos', '/ops', '/', '/join', '/card/VIP-84F2A1', '/pay', '/reserve'];
+    const forbiddenArchitectureJargon = [
+      'AES-256-GCM',
+      'PBKDF2',
+      'RFC 6238',
+      'Outbox Processor',
+      'dead-letter',
+      'Tenant-isolated staff portal',
+      'Google Wallet Issuer secrets',
+      '7 sub-ledgers',
+    ];
+
+    for (const path of pages) {
+      const res = await app.request(`https://tribe.7starlabs.com${path}`, {
+        headers: { host: 'tribe.7starlabs.com' },
+      }, env);
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+      const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? '');
+      expect(scripts.length).toBeGreaterThan(0);
+
+      for (const sc of scripts) {
+        // Every inline <script> MUST parse cleanly with zero SyntaxError
+        expect(() => new vm.Script(sc)).not.toThrow();
+
+        // Every static getElementById('...') in the script MUST match an actual element id in that page's HTML
+        const refIds = [...sc.matchAll(/getElementById\(['"]([^'"]+)['"]\)/g)].map((m) => m[1] ?? '');
+        for (const refId of refIds) {
+          expect(ids.has(refId)).toBe(true);
+        }
+      }
+
+      const lowerHtml = html.toLowerCase();
+      for (const jargon of forbiddenArchitectureJargon) {
+        expect(lowerHtml).not.toContain(jargon.toLowerCase());
+      }
+    }
+
+    // Friendly subdomain/business-name login + accidental mobile copy-paste spaces around password MUST succeed
+    for (const friendlyVenue of ['tribe', 'tribe.7starlabs.com', 'https://tribe.7starlabs.com/pos', 'The Tribe Lounge']) {
+      const loginRes = await req('POST', '/v1/auth/login', {
+        body: {
+          tenantSlug: friendlyVenue,
+          username: '  OWNER  ',
+          password: '  OwnerPass#2026  ',
+        },
+      });
+      expect(loginRes.status).toBe(200);
+      expect((loginRes.json.data as { accessToken: string }).accessToken).toBeTruthy();
+    }
   });
 });
 

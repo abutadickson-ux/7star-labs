@@ -45,9 +45,9 @@ export function renderPosManifestJson(tenant: PublicTenantRow): string {
   return JSON.stringify(
     {
       id: '/pos',
-      name: `${tenant.business_name} — Staff Tap-POS & Blind Stock`,
+      name: `${tenant.business_name} — Business Hub`,
       short_name: shortName,
-      description: `Zero-hardware Pay-First Staff Tap-POS, Station KDS & Anti-Theft Blind Stock PWA for ${tenant.business_name}.`,
+      description: `Orders, Stock, Team & Business Assistant for ${tenant.business_name}.`,
       start_url: '/pos',
       scope: '/',
       display: 'standalone',
@@ -75,8 +75,8 @@ export function renderPosManifestJson(tenant: PublicTenantRow): string {
 }
 
 export function renderPosServiceWorkerJs(): string {
-  return `// 7Star Zero-Hardware Staff Tap-POS Service Worker (Network-First, Zero Stale Financial/Auth Cache)
-const SHELL_CACHE = '7star-pos-shell-v1';
+  return `// 7Star Business App Service Worker (Network-First, Always Fresh)
+const SHELL_CACHE = '7star-pos-shell-v4';
 const SHELL_URLS = ['/pos', '/pos-manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -137,7 +137,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
   <link rel="manifest" href="/pos-manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="${esc(icon192)}" />
   <link rel="apple-touch-icon" href="${esc(icon192)}" />
-  <title>Staff Tap-POS &amp; Blind Stock — ${name}</title>
+  <title>${name} — Business Hub</title>
   <style>
     :root {
       --bg: #07080C;
@@ -323,8 +323,8 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <h1>✨ ${name} — Simple Venue Hub &amp; AI Assistant</h1>
-        <p>${esc(hostLabel)} &bull; WhatsApp &amp; QR Orders &bull; Offline Auto-Sync &bull; Smart Stock &amp; KRA Tax</p>
+        <h1>✨ ${name} — Business Hub</h1>
+        <p>${esc(hostLabel)} &bull; Orders &bull; Stock &bull; Team &bull; Profit &amp; Tax</p>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <span id="industryModeBadge" class="badge">🍸 Hospitality OS</span>
@@ -353,7 +353,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
         <button type="button" class="role-chip" data-pick-user="gate">🛡 Gate</button>
       </div>
 
-      <form id="loginForm" style="margin-top:8px;">
+      <form id="loginForm" action="javascript:void(0)" style="margin-top:8px;">
         <label for="loginUser">Username</label>
         <input id="loginUser" value="owner" autocomplete="username" placeholder="owner / cashier / bar / kitchen" required />
 
@@ -376,7 +376,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
         </button>
       </form>
 
-      <form id="mfaForm" style="margin-top:12px;display:none;">
+      <form id="mfaForm" action="javascript:void(0)" style="margin-top:12px;display:none;">
         <label for="mfaCode">6-Digit Authenticator Code</label>
         <input id="mfaCode" inputmode="numeric" placeholder="Enter 6-digit code" required />
         <button class="btn btn-gold" type="submit" style="width:100%;margin-top:12px;">Verify &amp; Open App</button>
@@ -407,20 +407,20 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
     <main id="workspace" style="display:none;">
       <div id="navTabs">
         <div class="tabs">
-          <button type="button" class="tab-btn" data-tab="copilot" id="tabBtnCopilot" style="display:none;">🧠 AI Owner Co-Pilot</button>
+          <button type="button" class="tab-btn" data-tab="copilot" id="tabBtnCopilot" style="display:none;">🧠 Owner Home</button>
           <button type="button" class="tab-btn active" data-tab="pos" id="tabBtnPos">🍹 Take Order</button>
-          <button type="button" class="tab-btn" data-tab="kds" id="tabBtnKds">🍳 Kitchen &amp; Bar Orders</button>
-          <button type="button" class="tab-btn" data-tab="vertical" id="tabBtnVertical" style="display:none;">🏢 Vertical Studio</button>
+          <button type="button" class="tab-btn" data-tab="kds" id="tabBtnKds">🍳 Active Orders</button>
+          <button type="button" class="tab-btn" data-tab="vertical" id="tabBtnVertical" style="display:none;">🏢 Bookings &amp; Batches</button>
           <button type="button" class="tab-btn" data-tab="blind" id="tabBtnBlind">🔒 Closing Stock Count</button>
           <button type="button" class="tab-btn" data-tab="payroll" id="tabBtnPayroll">⏱ Shift &amp; Payroll</button>
           <button type="button" class="tab-btn" id="toggleMoreTabsBtn" style="display:none;background:var(--card2);color:var(--gold);border-color:rgba(229,192,123,0.4);">⚙️ Back-Office &amp; Setup ▾</button>
         </div>
         <div id="moreTabsDrawer" class="sub-tabs-drawer">
           <button type="button" class="tab-btn" data-tab="launch" id="tabBtnLaunch" style="display:none;">🚀 5-Min Switch, QRs &amp; Printers</button>
-          <button type="button" class="tab-btn" data-tab="erp" id="tabBtnErp" style="display:none;">📦 Stock &amp; Recipes</button>
+          <button type="button" class="tab-btn" data-tab="erp" id="tabBtnErp" style="display:none;">📦 Stock &amp; Portions</button>
           <button type="button" class="tab-btn" data-tab="receiving" id="tabBtnReceiving" style="display:none;">🚚 Supplier Deliveries</button>
-          <button type="button" class="tab-btn" data-tab="pnl" id="tabBtnPnl" style="display:none;">📈 OPEX &amp; P&amp;L</button>
-          <button type="button" class="tab-btn" data-tab="etims" id="tabBtnEtims" style="display:none;">🧾 KRA Tax (eTIMS)</button>
+          <button type="button" class="tab-btn" data-tab="pnl" id="tabBtnPnl" style="display:none;">📈 Expenses &amp; Profit</button>
+          <button type="button" class="tab-btn" data-tab="etims" id="tabBtnEtims" style="display:none;">🧾 KRA Tax</button>
         </div>
       </div>
 
@@ -460,23 +460,23 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
         <div class="pos-split">
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <h3>🎙 Ask Your AI CFO or Paste Any M-Pesa SMS / Command</h3>
+              <h3>🎙 Ask Your Business Assistant or Paste Any Expense SMS</h3>
               <button id="copilotMicBtn" type="button" class="btn btn-ghost btn-sm">🎙 Voice Command</button>
             </div>
-            <p class="muted" style="margin-top:4px;">Ask profit/theft/tax questions, speak a menu command (e.g. <em>"Mark Nyama Platter sold out"</em>), or paste any Safaricom M-Pesa confirmation SMS to auto-stage the ledger entry with zero form typing.</p>
+            <p class="muted" style="margin-top:4px;">Ask about sales, profit, missing stock, or tax, speak a quick update (e.g. <em>"Mark Nyama Platter sold out"</em>), or paste any M-Pesa payment SMS to record an expense in one tap.</p>
 
             <div class="pill-row" id="copilotQuickPrompts" style="margin-top:10px;">
-              <button type="button" class="pill" data-ai-prompt="Give me a full 30-day CFO briefing on revenue, net EBITDA, and top margin drivers.">📊 30-Day CFO Briefing</button>
-              <button type="button" class="pill" data-ai-prompt="Audit bar and kitchen theft, blind count shrinkage, and missing stock.">🕵️ Anti-Theft Audit</button>
-              <button type="button" class="pill" data-ai-prompt="How much KRA VAT and statutory payroll tax do I owe, and where can I save tax?">🇰🇪 KRA VAT &amp; Tax Position</button>
-              <button type="button" class="pill" data-ai-prompt="Auto-draft restock Purchase Orders for all below-par low stock items.">🚚 Auto-Draft Restock POs</button>
-              <button type="button" class="pill" data-ai-prompt="Auto-build raw stock and Recipe BOMs from my menu items.">⚡ Auto-Build Stock &amp; Recipes</button>
+              <button type="button" class="pill" data-ai-prompt="Give me a 30-day summary of sales, net profit, and best-selling items.">📊 30-Day Profit Summary</button>
+              <button type="button" class="pill" data-ai-prompt="Check for any missing stock or closing stock shortages.">🕵️ Stock Loss Check</button>
+              <button type="button" class="pill" data-ai-prompt="How much KRA VAT and payroll tax do I owe, and where can I save tax?">🇰🇪 KRA Tax Summary</button>
+              <button type="button" class="pill" data-ai-prompt="Prepare supplier restock orders for all low-stock items.">🚚 Restock Low Items</button>
+              <button type="button" class="pill" data-ai-prompt="Auto-build stock items and automatic portion tracking from my menu.">⚡ Auto-Setup Stock Tracking</button>
             </div>
 
             <form id="copilotForm" style="margin-top:10px;">
               <textarea id="copilotPromptInput" rows="3" placeholder="Ask anything or paste an M-Pesa SMS (e.g. 'SJC84KPLC1 Confirmed. Ksh18,500.00 paid to KENYA POWER...')"></textarea>
               <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
-                <button id="copilotAskBtn" type="submit" class="btn btn-gold" style="flex:1;">✨ Run AI CFO Analysis / Parse Command</button>
+                <button id="copilotAskBtn" type="submit" class="btn btn-gold" style="flex:1;">✨ Ask Assistant</button>
                 <button id="refreshCockpitBtn" type="button" class="btn btn-ghost">↻ Refresh</button>
               </div>
             </form>
@@ -487,10 +487,10 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
           </div>
 
           <div class="card">
-            <h3>⚡ Exception-Only Inbox (Needs Human Decision)</h3>
-            <p class="muted">Zero noise when systems are healthy. One tap executes staged restocks, recipe setups, or KRA syncs.</p>
+            <h3>⚡ Action Items (1-Tap Approval)</h3>
+            <p class="muted">Everything runs automatically in the background. Only items needing your decision appear here.</p>
             <div id="copilotExceptionsBox" class="grid" style="margin-top:12px;">
-              <div class="muted">Scanning 7 live ledgers...</div>
+              <div class="muted">Loading business summary...</div>
             </div>
           </div>
         </div>
@@ -544,31 +544,31 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
             <div id="cartList" class="grid" style="margin-top:12px;"></div>
 
             <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
-              <span style="font-weight:800;color:var(--muted);">Pay-First Total</span>
+              <span style="font-weight:800;color:var(--muted);">Order Total</span>
               <span id="cartTotalLabel" style="font-size:1.45rem;font-weight:900;color:var(--gold);">KES 0</span>
             </div>
 
             <div style="margin-top:12px;display:grid;gap:8px;">
               <button id="stkCheckoutBtn" type="button" class="btn btn-green" style="width:100%;padding:13px;">
-                📲 Prompt Customer M-Pesa STK Push
+                📲 Send M-Pesa Payment Prompt
               </button>
               <button id="cardPayTableBtn" type="button" class="btn" style="width:100%;background:linear-gradient(135deg,#2563EB,#1D4ED8);">
-                💳 Show Pay@Table QR / Visa &amp; Mastercard
+                💳 Show Customer QR / Card Payment
               </button>
               <button id="toggleImmediateBtn" type="button" class="btn btn-gold" style="width:100%;display:none;">
-                💵 Settle Cash / 💳 Card PDQ / 🧾 Verified Till
+                💵 Record Cash / 💳 Card Machine / 🧾 Till Payment
               </button>
             </div>
 
             <div id="immediatePayBox" class="card" style="margin-top:10px;display:none;background:var(--bg2);margin-bottom:0;">
-              <h4 style="font-size:0.9rem;margin-bottom:6px;">Counter Immediate Settlement (Pay-First)</h4>
+              <h4 style="font-size:0.9rem;margin-bottom:6px;">Record Counter Payment</h4>
               <div class="grid grid-2">
                 <div>
                   <label for="immMethod">Payment Method</label>
                   <select id="immMethod">
-                    <option value="cash">Cash Drawer (KES)</option>
-                    <option value="card_pdq">Visa / Mastercard PDQ</option>
-                    <option value="manual_till">Verified M-Pesa Till SMS</option>
+                    <option value="cash">Cash (KES)</option>
+                    <option value="card_pdq">Card Machine (Visa / Mastercard)</option>
+                    <option value="manual_till">Confirmed M-Pesa Till Code</option>
                   </select>
                 </div>
                 <div>
@@ -578,9 +578,9 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
               </div>
               <div id="cashChangeHint" class="muted" style="margin-top:6px;color:#86EFAC;font-weight:700;"></div>
               <label for="immReceipt">Receipt / Reference Code</label>
-              <input id="immReceipt" placeholder="Auto-filled for Cash or enter PDQ / M-Pesa code" />
+              <input id="immReceipt" placeholder="Auto-filled for Cash or enter M-Pesa / Card ref" />
               <button id="confirmImmediateBtn" type="button" class="btn btn-gold" style="width:100%;margin-top:10px;">
-                ✅ Confirm Full Payment &amp; Dispatch KDS
+                ✅ Confirm Payment &amp; Send Order
               </button>
             </div>
 
@@ -608,8 +608,8 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
             <div>
-              <h2>🔒 Anti-Theft Blind Physical Stock Count</h2>
-              <p class="muted">System expected quantities are hidden to prevent count manipulation. Enter physical sealed packs/bottles plus open loose <code>ml</code> / <code>g</code> / <code>units</code>.</p>
+              <h2>🔒 Closing Physical Stock Count</h2>
+              <p class="muted">Enter physical sealed bottles/packs and open units on the shelf at close of shift.</p>
             </div>
             <button id="reloadBlindBtn" type="button" class="btn btn-ghost btn-sm">↻ Reload Sheet</button>
           </div>
@@ -639,7 +639,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
 
           <div style="margin-top:16px;display:flex;justify-content:flex-end;">
             <button id="submitBlindBtn" type="button" class="btn btn-gold" style="padding:13px 22px;">
-              🔒 Lock &amp; Transmit Blind Count to Z-Report
+              🔒 Save Closing Stock Count
             </button>
           </div>
           <div id="blindMsg" class="msg"></div>
@@ -651,15 +651,15 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div>
-              <h2>🍳 Live Paid Station KDS Queue &amp; 80mm KOT Auto-Printer</h2>
-              <p class="muted">Only server-verified PAID orders appear here in strict FIFO sequence. Pair an 80mm/58mm USB or Bluetooth thermal printer for hands-free paper chits.</p>
+              <h2>🍳 Active Paid Orders</h2>
+              <p class="muted">Confirmed paid orders appear here automatically in the order received. Connect a receipt printer for hands-free paper tickets.</p>
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <label style="margin:0;display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:var(--gold);font-size:0.8rem;">
-                <input id="autoPrintKdsToggle" type="checkbox" style="width:auto;" /> 🖨 Auto-Print New KDS Chits
+                <input id="autoPrintKdsToggle" type="checkbox" style="width:auto;" /> 🖨 Auto-Print New Order Tickets
               </label>
-              <button id="kdsPairPrinterBtn" type="button" class="btn btn-ghost btn-sm">🔌 Pair USB/BLE Printer</button>
-              <button id="reloadKdsBtn" type="button" class="btn btn-ghost btn-sm">↻ Refresh Tickets</button>
+              <button id="kdsPairPrinterBtn" type="button" class="btn btn-ghost btn-sm">🔌 Connect Printer</button>
+              <button id="reloadKdsBtn" type="button" class="btn btn-ghost btn-sm">↻ Refresh Orders</button>
             </div>
           </div>
           <div id="kdsList" class="grid" style="margin-top:12px;"></div>
@@ -674,8 +674,8 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
         <div class="grid grid-2">
           <!-- Raw Stock Upsert -->
           <div class="card">
-            <h3>1. Raw Stock Ledger Item (Bottle / Kg / Unit)</h3>
-            <p class="muted">Track spirits in <code>ml</code> (e.g. 750 ml bottle), kitchen cuts in <code>g</code> (e.g. 1000 g kg), and cans/water in <code>unit</code>.</p>
+            <h3>1. Stock Items (Bottles, Packs &amp; Ingredients)</h3>
+            <p class="muted">Track drinks in <code>ml</code> (e.g. 750 ml bottle), food portions in <code>g</code> (e.g. 1000 g per kg), and packaged items in <code>unit</code>.</p>
             <form id="upsertStockForm" style="margin-top:8px;">
               <div class="grid grid-3">
                 <div>
@@ -740,8 +740,8 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
 
           <!-- Recipe BOM Builder -->
           <div class="card">
-            <h3>2. Menu Recipe BOM (Auto-Deplete per Sale)</h3>
-            <p class="muted">Link menu items to raw stock (e.g. Double Tot = <code>60 ml</code>, Bottle Service = <code>750 ml</code>, Nyama Platter = <code>600 g</code>).</p>
+            <h3>2. Automatic Stock Deduction per Sale</h3>
+            <p class="muted">Set how much stock is used per sale (e.g. Double Shot = <code>60 ml</code>, Bottle = <code>750 ml</code>, Platter = <code>600 g</code>).</p>
             <form id="bomForm" style="margin-top:8px;">
               <label for="bomMenuSelect">Menu Item</label>
               <select id="bomMenuSelect" required></select>
@@ -760,7 +760,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
                 <button id="clearBomDraftBtn" type="button" class="btn btn-ghost btn-sm">Clear Recipe Lines</button>
               </div>
               <div id="bomDraftList" class="grid" style="margin-top:10px;"></div>
-              <button class="btn btn-gold" type="submit" style="margin-top:12px;width:100%;">Save Recipe BOM &amp; Margin</button>
+              <button class="btn btn-gold" type="submit" style="margin-top:12px;width:100%;">Save Portion &amp; Margin</button>
             </form>
             <div id="bomMsg" class="msg"></div>
           </div>
@@ -793,29 +793,29 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
 
         <!-- Menu Recipe Margins Table -->
         <div class="card">
-          <h3>Menu Recipe COGS &amp; Gross Margins</h3>
+          <h3>Item Cost &amp; Profit Margins</h3>
           <div style="overflow-x:auto;margin-top:10px;">
             <table>
               <thead>
                 <tr>
-                  <th>Menu Item</th>
-                  <th>Price</th>
-                  <th>Recipe BOM</th>
-                  <th>Unit COGS</th>
-                  <th>Gross Margin</th>
+                  <th>Item</th>
+                  <th>Selling Price</th>
+                  <th>Stock Used per Sale</th>
+                  <th>Unit Cost</th>
+                  <th>Profit Margin</th>
                 </tr>
               </thead>
               <tbody id="erpRecipesTbody">
-                <tr><td colspan="5" class="muted">Loading menu margins...</td></tr>
+                <tr><td colspan="5" class="muted">Loading item margins...</td></tr>
               </tbody>
             </table>
           </div>
         </div>
 
-        <!-- 4:00 AM Blind Count Shrinkage Forensics -->
+        <!-- Closing Stock Variance -->
         <div class="card">
-          <h3>🔍 4:00 AM Blind Shift Count Shrinkage Forensics</h3>
-          <p class="muted">Line-by-line variance comparing system expected stock against blind staff physical counts.</p>
+          <h3>🔍 Closing Stock Variance Report</h3>
+          <p class="muted">Comparison of expected stock versus physical closing counts submitted by staff.</p>
           <div id="erpBlindForensics" class="grid" style="margin-top:10px;"></div>
         </div>
       </section>
@@ -853,8 +853,8 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
           </div>
 
           <div class="card">
-            <h3>2. Post Barcode Goods Received Note (GRN)</h3>
-            <p class="muted">Scan case/bottle EAN barcodes or pick raw stock items. Automatically updates weighted-average cost &amp; flags supplier price creep.</p>
+            <h3>2. Record Supplier Delivery</h3>
+            <p class="muted">Scan barcodes or select delivered items. Updates your stock automatically and flags any supplier price increases.</p>
             <form id="grnForm" style="margin-top:8px;">
               <div class="grid grid-2">
                 <div>
@@ -901,7 +901,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
 
               <div id="grnDraftList" class="grid" style="margin-top:10px;"></div>
               <button class="btn btn-green" type="submit" style="margin-top:12px;width:100%;">
-                🚚 Post Verified GRN &amp; Restock Ledger
+                🚚 Save Delivery &amp; Update Stock
               </button>
             </form>
             <div id="grnMsg" class="msg"></div>
@@ -968,8 +968,8 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
           </div>
 
           <div class="card" id="etimsConfigCard" style="display:none;">
-            <h3>🔐 Venue KRA eTIMS OSCU Configuration (Owner)</h3>
-            <p class="muted">Communication Key (<code>cmcKey</code>) is sealed with AES-256-GCM inside the tenant vault and never exposed to browsers.</p>
+            <h3>🔐 KRA eTIMS Tax Setup (Owner)</h3>
+            <p class="muted">Connect your business KRA PIN and branch details to issue official tax invoices automatically.</p>
             <form id="etimsConfigForm" style="margin-top:8px;">
               <div class="grid grid-3">
                 <div>
@@ -1003,10 +1003,10 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
                   </select>
                 </div>
               </div>
-              <label for="cfgOscuUrl">KRA OSCU HTTPS Endpoint (Optional until CMC activated)</label>
+              <label for="cfgOscuUrl">KRA eTIMS Service URL (Optional)</label>
               <input id="cfgOscuUrl" placeholder="https://etims-api.kra.go.ke/etims-api" />
-              <label for="cfgCmcKey">OSCU Communication Key (Leave blank to keep existing vaulted key)</label>
-              <input id="cfgCmcKey" type="password" placeholder="Paste KRA OSCU cmcKey to seal in AES-256-GCM vault" />
+              <label for="cfgCmcKey">KRA Communication Key (Leave blank to keep saved key)</label>
+              <input id="cfgCmcKey" type="password" placeholder="Enter your KRA communication key" />
               <button class="btn btn-gold" type="submit" style="margin-top:12px;width:100%;">Save KRA eTIMS Configuration</button>
             </form>
             <div id="etimsCfgMsg" class="msg"></div>
@@ -1048,8 +1048,8 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
             <div>
-              <h2>⏱ Anti-Buddy-Punch Geofenced Shift Clock</h2>
-              <p class="muted">Authenticated to your personal staff login with live venue GPS geofence verification.</p>
+              <h2>⏱ Staff Shift Clock</h2>
+              <p class="muted">Tap Clock In when arriving on site and Clock Out when finishing your shift.</p>
             </div>
             <span id="myShiftBadge" class="badge warn">Checking Shift...</span>
           </div>
@@ -1179,7 +1179,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
             <div style="overflow-x:auto;margin-top:10px;">
               <table>
                 <tbody id="pnlStatementTbody">
-                  <tr><td class="muted">Calculating live P&amp;L across 7 sub-ledgers...</td></tr>
+                  <tr><td class="muted">Loading 30-day profit &amp; loss summary...</td></tr>
                 </tbody>
               </table>
             </div>
@@ -1269,30 +1269,30 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
         <div class="card" style="background:linear-gradient(135deg, rgba(37,99,235,0.14), rgba(21,25,38,0.96));border-color:rgba(229,192,123,0.45);">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
             <div>
-              <h3>🌍 Universal Multi-Industry Operating Mode</h3>
-              <p class="muted">Run Hospitality (Lounge/Restaurant), Retail &amp; Pharmacy (Barcode + FEFO Expiry), Salon/Spa &amp; Medical Clinic (Appointments + Rooms), or Car Hire, Safari &amp; Real Estate (Fleet/Units + Date-Range Bookings) on one Pay-First &amp; KRA eTIMS stack.</p>
+              <h3>🌍 Business Type</h3>
+              <p class="muted">Choose your business category so order screens, bookings, and stock tools match your daily workflow.</p>
             </div>
-            <span id="launchCurrentIndustryBadge" class="badge ok">🍸 Hospitality OS</span>
+            <span id="launchCurrentIndustryBadge" class="badge ok">🍸 Hospitality</span>
           </div>
           <div class="grid grid-3" style="margin-top:12px;align-items:end;">
             <div>
-              <label for="industryModeSelect">Active Business Industry Mode</label>
+              <label for="industryModeSelect">Business Category</label>
               <select id="industryModeSelect">
                 <option value="hospitality">🍸 Hospitality (Lounge, Bar, Club, Restaurant &amp; Café)</option>
-                <option value="retail_pharmacy">🛒 Retail, Supermarket, Boutique &amp; Pharmacy (Barcode + FEFO Expiry)</option>
-                <option value="salon_clinic">💈 Salon, Barbershop, Spa &amp; Medical / Dental Clinic (Appointments)</option>
-                <option value="fleet_property">🚗 Car Hire, Safari Tours, Equipment &amp; Real Estate / BnB (Assets)</option>
+                <option value="retail_pharmacy">🛒 Retail, Supermarket, Boutique &amp; Pharmacy</option>
+                <option value="salon_clinic">💈 Salon, Barbershop, Spa &amp; Medical / Dental Clinic</option>
+                <option value="fleet_property">🚗 Car Hire, Safari Tours, Equipment &amp; Real Estate / BnB</option>
               </select>
             </div>
             <div>
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--text);padding-bottom:10px;">
                 <input id="seedIndustryBlueprintChk" type="checkbox" style="width:auto;" />
-                Load sample Kenyan KES starter catalog / assets for chosen industry
+                Add sample Kenyan KES starter items for this business type
               </label>
             </div>
             <div>
               <button id="saveIndustryModeBtn" type="button" class="btn btn-gold" style="width:100%;">
-                ⚡ Switch Operating Mode
+                ⚡ Save Business Type
               </button>
             </div>
           </div>
@@ -1304,19 +1304,19 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div>
-              <h3>✅ 7-Pillar Zero-Installer Go-Live Readiness</h3>
-              <p class="muted">Switch from SimbaPOS, Uzapoint, Loyverse, or Micros in under 5 minutes without waiting for a field installer.</p>
+              <h3>✅ Business Go-Live Checklist</h3>
+              <p class="muted">Everything needed to start serving customers in minutes.</p>
             </div>
-            <button id="reloadLaunchBtn" type="button" class="btn btn-ghost btn-sm">↻ Re-Scan Readiness</button>
+            <button id="reloadLaunchBtn" type="button" class="btn btn-ghost btn-sm">↻ Refresh Checklist</button>
           </div>
           <div id="launchPillarsGrid" class="grid grid-2" style="margin-top:12px;"></div>
         </div>
 
         <div class="grid grid-2">
-          <!-- 1-Click Competitor POS CSV/Paste Importer -->
+          <!-- 1-Click Price List Importer -->
           <div class="card">
-            <h3>⚡ 1. Competitor POS Menu &amp; BOM Importer (60-Second Migration)</h3>
-            <p class="muted">Drop a CSV exported from <strong>SimbaPOS, Uzapoint, Loyverse, Cute Profit, Micros, or Excel</strong> (or paste rows below). Automatically provisions menu items, raw stock, and <code>ml</code>/<code>g</code> Recipe BOMs.</p>
+            <h3>⚡ 1. Quick Menu &amp; Price List Import</h3>
+            <p class="muted">Upload a CSV/Excel export from your old POS or paste rows below (Item Name, Category, Selling Price, Buying Cost).</p>
             <form id="importCatalogForm" style="margin-top:10px;">
               <div class="grid grid-2">
                 <div>
@@ -1341,25 +1341,25 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
               <textarea id="importRawTextarea" rows="5" style="margin-top:6px;font-family:monospace;font-size:0.82rem;" placeholder="Item Name, Category, Selling Price, Buying Cost&#10;Jameson 750ml, Whiskey, 6500, 2800&#10;Tusker Malt, Beers, 400, 190&#10;Mbuzi Choma Platter 1Kg, Grill, 2800, 1050"></textarea>
               <label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer;color:var(--text);">
                 <input id="importAutoBomChk" type="checkbox" checked style="width:auto;" />
-                Automatically generate Raw Stock &amp; Bottle/Cut Recipe BOMs for imported items
+                Automatically track stock levels for imported items
               </label>
               <button id="importSubmitBtn" class="btn btn-gold" type="submit" style="width:100%;margin-top:10px;">
-                ⚡ Import Catalog &amp; Auto-Build Recipe BOMs
+                ⚡ Import Items &amp; Prices
               </button>
             </form>
             <div id="importMsg" class="msg"></div>
           </div>
 
-          <!-- 80mm / 58mm Direct ESC/POS Hardware Thermal Printer Hub -->
+          <!-- Thermal Receipt & Ticket Printer -->
           <div class="card">
-            <h3>🖨 2. 80mm / 58mm Thermal KOT &amp; Fiscal Receipt Hardware Hub</h3>
-            <p class="muted">Connect any Epson, Xprinter, Rongta, Star, or Sunmi thermal printer directly via <strong>WebUSB</strong> or <strong>Web Bluetooth</strong> (ESC/POS binary + auto-cutter + RJ11 cash drawer), or use universal 80mm OS/AirPrint fallback.</p>
+            <h3>🖨 2. Receipt &amp; Order Ticket Printer</h3>
+            <p class="muted">Connect any USB or Bluetooth 80mm/58mm receipt printer for instant paper tickets, or print from any phone or computer.</p>
             <div class="pill-row" style="margin-top:10px;">
-              <span id="printerConnStatus" class="badge warn">Mode: Universal 80mm Browser / AirPrint</span>
+              <span id="printerConnStatus" class="badge warn">Printer: Standard Phone / Computer Print</span>
             </div>
             <div class="grid grid-2" style="margin-top:10px;">
-              <button id="pairUsbPrinterBtn" type="button" class="btn btn-gold">🔌 Pair USB Thermal Printer</button>
-              <button id="pairBlePrinterBtn" type="button" class="btn btn-ghost">📶 Pair Bluetooth Printer</button>
+              <button id="pairUsbPrinterBtn" type="button" class="btn btn-gold">🔌 Connect USB Printer</button>
+              <button id="pairBlePrinterBtn" type="button" class="btn btn-ghost">📶 Connect Bluetooth Printer</button>
             </div>
             <div class="grid grid-2" style="margin-top:10px;">
               <div>
@@ -1380,17 +1380,17 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
               </div>
             </div>
             <button id="testThermalChitBtn" type="button" class="btn btn-green" style="width:100%;margin-top:12px;">
-              🖨 Print Test 80mm KOT &amp; KRA eTIMS Fiscal Chit
+              🖨 Print Test Receipt
             </button>
             <div id="printerHubMsg" class="msg"></div>
           </div>
         </div>
 
         <div class="grid grid-2">
-          <!-- Multi-Rail Card Pay@Table Vault -->
+          <!-- Card Payments Setup -->
           <div class="card">
-            <h3>💳 3. Visa / Mastercard / Apple Pay Pay@Table Vault</h3>
-            <p class="muted">Eliminate expensive PDQ rentals. Guests scan the waiter's Pay@Table QR or table tent and pay in KES via <strong>Paystack</strong> or <strong>Pesapal v3</strong>. Keys are sealed with AES-256-GCM.</p>
+            <h3>💳 3. Visa, Mastercard &amp; Apple Pay Setup</h3>
+            <p class="muted">Let customers pay by card directly from their phone in KES using your Paystack or Pesapal merchant account.</p>
             <form id="cardGatewayForm" style="margin-top:10px;">
               <div class="grid grid-2">
                 <div>
@@ -1414,34 +1414,34 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
                   <input id="cgPaystackPub" placeholder="pk_live_..." />
                 </div>
                 <div>
-                  <label for="cgPaystackSec">Paystack Secret Key (AES-256 Sealed)</label>
+                  <label for="cgPaystackSec">Paystack Secret Key</label>
                   <input id="cgPaystackSec" type="password" placeholder="sk_live_... (leave blank to keep)" />
                 </div>
               </div>
               <div class="grid grid-2">
                 <div>
                   <label for="cgPesapalKey">Pesapal Consumer Key</label>
-                  <input id="cgPesapalKey" placeholder="Pesapal v3 Consumer Key" />
+                  <input id="cgPesapalKey" placeholder="Pesapal Consumer Key" />
                 </div>
                 <div>
-                  <label for="cgPesapalSec">Pesapal Consumer Secret (AES-256 Sealed)</label>
+                  <label for="cgPesapalSec">Pesapal Consumer Secret</label>
                   <input id="cgPesapalSec" type="password" placeholder="Pesapal Secret (leave blank to keep)" />
                 </div>
               </div>
               <div id="cgWebhooksHint" class="muted" style="margin-top:8px;font-size:0.76rem;word-break:break-all;"></div>
-              <button class="btn btn-gold" type="submit" style="width:100%;margin-top:10px;">🔒 Seal &amp; Activate Card Pay@Table Gateway</button>
+              <button class="btn btn-gold" type="submit" style="width:100%;margin-top:10px;">🔒 Save Card Payment Settings</button>
             </form>
             <div id="cgMsg" class="msg"></div>
           </div>
 
-          <!-- Print-Ready Table QR Tent Studio -->
+          <!-- Printable Customer QR Cards -->
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
               <div>
-                <h3>🏷 4. Zero-RAM Print-Ready Table QR Tent Studio</h3>
-                <p class="muted">Guests scan to order &amp; pay via M-Pesa or Visa/Mastercard with zero app download.</p>
+                <h3>🏷 4. Printable Customer QR Cards</h3>
+                <p class="muted">Customers scan to browse and pay via M-Pesa or Visa/Mastercard with no app download.</p>
               </div>
-              <button id="printAllTentsBtn" type="button" class="btn btn-gold btn-sm">🖨 Print All Table Tents (A4)</button>
+              <button id="printAllTentsBtn" type="button" class="btn btn-gold btn-sm">🖨 Print All QR Cards (A4)</button>
             </div>
             <div style="display:flex;gap:8px;margin-top:10px;">
               <input id="customTablesInput" placeholder="Add tables e.g. VIP-3, VIP-4, Patio-1, Patio-2" />
@@ -1459,8 +1459,8 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
           <div class="grid grid-4" id="lotBatchKpis"></div>
           <div class="pos-split">
             <div class="card">
-              <h3>💊 Receive Batch / Lot &amp; Expiry Date (FEFO Ledger)</h3>
-              <p class="muted">Track pharmaceutical &amp; FMCG batch numbers and expiry dates. Expired batches are automatically blocked at the Barcode Till and flagged in the Owner AI CFO Cockpit.</p>
+              <h3>💊 Receive Product Batch &amp; Expiry Date</h3>
+              <p class="muted">Record batch numbers and expiry dates on deliveries. Expired batches are automatically blocked from sale at the counter.</p>
               <form id="lotBatchForm" style="margin-top:10px;">
                 <label for="lotStockSelect">Barcoded / Raw Stock Item</label>
                 <select id="lotStockSelect" required></select>
@@ -2352,7 +2352,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
           badge.className = 'badge ok';
           detail.textContent =
             'Receipt ' + (ord.mpesa_receipt || 'VERIFIED') +
-            ' settled! ' + ((d.tickets || []).length) + ' station KDS ticket(s) active & Recipe BOM stock depleted.';
+            ' confirmed! Sent to ' + ((d.tickets || []).length) + ' preparation screen(s) & stock updated.';
           document.getElementById('monQrContainer').style.display = 'none';
           lastSettledReceiptOrder = { order: ord, items: d.items || [], tickets: d.tickets || [] };
           resetCartForNextGuest();
@@ -2377,7 +2377,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
     document.getElementById('stkCheckoutBtn').addEventListener('click', async () => {
       if (!cart.length) return showMsg('posMsg', 'Add at least one item before prompting M-Pesa.', 'warn');
       const phone = document.getElementById('posGuestPhone').value.trim();
-      if (phone.replace(/\D/g, '').length < 9) {
+      if (phone.replace(/\\D/g, '').length < 9) {
         document.getElementById('posGuestPhone').focus();
         return showMsg('posMsg', 'Enter the customer M-Pesa phone number (e.g. 0712 345 678).', 'err');
       }
@@ -2419,7 +2419,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
     document.getElementById('monResendStkBtn').addEventListener('click', async () => {
       if (!monitoredOrderId) return;
       const phone = document.getElementById('posGuestPhone').value.trim();
-      if (phone.replace(/\D/g, '').length < 9) {
+      if (phone.replace(/\\D/g, '').length < 9) {
         return showMsg('posMsg', 'Enter a valid M-Pesa number in Customer M-Pesa Phone first.', 'err');
       }
       try {
@@ -2590,7 +2590,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
         if (out.queuedOffline) {
           showMsg(
             'posMsg',
-            '⚡ Saved Offline (' + fmtKes(total) + ' • Ref ' + providerReceipt + ') — queued in Offline Sync Outbox (' + out.pendingCount + ' pending) and will auto-settle & deplete BOM the second connection returns!',
+            '⚡ Saved on this device (' + fmtKes(total) + ' • Ref ' + providerReceipt + ') — will sync automatically as soon as internet reconnects.',
             'warn'
           );
         } else {
@@ -2598,8 +2598,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
           lastSettledReceiptOrder = { order: res.order, items: res.items || [], tickets: res.tickets || [] };
           showMsg(
             'posMsg',
-            '✅ Settled ' + res.order.order_ref + ' (' + fmtKes(res.order.total_kes) + ') — ' +
-              (res.tickets || []).length + ' KDS station ticket(s) dispatched & Recipe BOM depleted!',
+            '✅ Paid ' + res.order.order_ref + ' (' + fmtKes(res.order.total_kes) + ') — sent to preparation & stock updated!',
             'ok'
           );
           if (localStorage.getItem(AUTO_RECEIPT_KEY) === '1' || (paymentMethod === 'cash' && (usbPrinterDevice || blePrinterChar))) {
@@ -3697,26 +3696,26 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
       const r = pnl.revenue || {};
       const t = pnl.taxAndBalancePosition || {};
 
-      document.getElementById('pnlKpis').innerHTML =
-        '<div class="card" style="margin-bottom:14px;"><div class="muted">Net Revenue (Ex-VAT)</div><div class="kpi-val" style="color:var(--gold);">' + fmtKes(r.netRevenueExVatKes) + '</div></div>' +
+        document.getElementById('pnlKpis').innerHTML =
+        '<div class="card" style="margin-bottom:14px;"><div class="muted">Net Sales (Ex-VAT)</div><div class="kpi-val" style="color:var(--gold);">' + fmtKes(r.netRevenueExVatKes) + '</div></div>' +
         '<div class="card" style="margin-bottom:14px;"><div class="muted">Gross Profit (' + (p.grossMarginPct || 0) + '%)</div><div class="kpi-val">' + fmtKes(p.grossProfitKes) + '</div></div>' +
-        '<div class="card" style="margin-bottom:14px;"><div class="muted">OPEX + Payroll Burden</div><div class="kpi-val">' + fmtKes((p.opexNetExVatKes || 0) + (p.payrollEmployerCostKes || 0)) + '</div></div>' +
-        '<div class="card" style="margin-bottom:14px;"><div class="muted">Net Profit / EBITDA (' + (p.netMarginPct || 0) + '%)</div><div class="kpi-val" style="color:' + (p.netOperatingProfitKes >= 0 ? 'var(--green)' : 'var(--red)') + ';">' + fmtKes(p.netOperatingProfitKes) + '</div></div>';
+        '<div class="card" style="margin-bottom:14px;"><div class="muted">Expenses + Payroll</div><div class="kpi-val">' + fmtKes((p.opexNetExVatKes || 0) + (p.payrollEmployerCostKes || 0)) + '</div></div>' +
+        '<div class="card" style="margin-bottom:14px;"><div class="muted">30-Day Net Profit (' + (p.netMarginPct || 0) + '%)</div><div class="kpi-val" style="color:' + (p.netOperatingProfitKes >= 0 ? 'var(--green)' : 'var(--red)') + ';">' + fmtKes(p.netOperatingProfitKes) + '</div></div>';
 
       const rows = [
-        ['Gross Settled Sales (M-Pesa + Cash + Card + Till)', fmtKes(r.grossSalesKes), 'var(--gold)'],
-        ['Less: Output VAT (16% eTIMS)', '-' + fmtKes(r.fiscalOutputVatKes), 'var(--muted)'],
-        ['Net Operating Revenue (Ex-VAT)', fmtKes(r.netRevenueExVatKes), 'var(--text)'],
-        ['Less: Recipe BOM COGS', '-' + fmtKes(pnl.cogsAndShrinkage.recipeCogsKes), 'var(--muted)'],
-        ['Less: 4:00 AM Blind Stock Shrinkage (Wholesale Cost)', '-' + fmtKes(pnl.cogsAndShrinkage.shrinkageCostKes), pnl.cogsAndShrinkage.shrinkageCostKes > 0 ? 'var(--red)' : 'var(--muted)'],
-        ['Gross Profit After COGS & Shrinkage', fmtKes(p.grossProfitKes) + ' (' + p.grossMarginPct + '%)', 'var(--gold)'],
-        ['Less: Operating Expenses (Ex-Input VAT)', '-' + fmtKes(p.opexNetExVatKes), 'var(--muted)'],
-        ['Less: Staff Payroll & Statutory Employer Match (NSSF + AHL)', '-' + fmtKes(p.payrollEmployerCostKes), 'var(--muted)'],
-        ['Bottom-Line Net Operating Profit / EBITDA', fmtKes(p.netOperatingProfitKes) + ' (' + p.netMarginPct + '%)', p.netOperatingProfitKes >= 0 ? 'var(--green)' : 'var(--red)'],
-        ['Net KRA VAT Payable (Output VAT minus GRN & OPEX Input VAT)', fmtKes(t.netKraVatPayableKes), 'var(--amber)'],
-        ['Statutory Payroll Payable (PAYE + SHIF + NSSF + AHL)', fmtKes(pnl.payrollSummary.totalStatutoryRemittanceKes), 'var(--amber)'],
-        ['Live Raw Stock Inventory Asset Value (At Cost)', fmtKes(t.inventoryAssetCostValueKes), 'var(--green)'],
-        ['Outstanding Supplier GRN Payables', fmtKes(t.supplierPayablesOutstandingKes), t.supplierPayablesOutstandingKes > 0 ? 'var(--amber)' : 'var(--muted)'],
+        ['Total Paid Sales (M-Pesa + Cash + Card + Till)', fmtKes(r.grossSalesKes), 'var(--gold)'],
+        ['Less: Output VAT (16% KRA)', '-' + fmtKes(r.fiscalOutputVatKes), 'var(--muted)'],
+        ['Net Sales (Ex-VAT)', fmtKes(r.netRevenueExVatKes), 'var(--text)'],
+        ['Less: Cost of Stock Sold', '-' + fmtKes(pnl.cogsAndShrinkage.recipeCogsKes), 'var(--muted)'],
+        ['Less: Closing Stock Shortages (Cost)', '-' + fmtKes(pnl.cogsAndShrinkage.shrinkageCostKes), pnl.cogsAndShrinkage.shrinkageCostKes > 0 ? 'var(--red)' : 'var(--muted)'],
+        ['Gross Profit After Stock Costs', fmtKes(p.grossProfitKes) + ' (' + p.grossMarginPct + '%)', 'var(--gold)'],
+        ['Less: Business Expenses (Ex-VAT)', '-' + fmtKes(p.opexNetExVatKes), 'var(--muted)'],
+        ['Less: Staff Payroll & Statutory Contributions', '-' + fmtKes(p.payrollEmployerCostKes), 'var(--muted)'],
+        ['Net Business Profit', fmtKes(p.netOperatingProfitKes) + ' (' + p.netMarginPct + '%)', p.netOperatingProfitKes >= 0 ? 'var(--green)' : 'var(--red)'],
+        ['Net KRA VAT Payable (After Supplier & Expense VAT)', fmtKes(t.netKraVatPayableKes), 'var(--amber)'],
+        ['Statutory Payroll Taxes (PAYE + SHIF + NSSF + Housing)', fmtKes(pnl.payrollSummary.totalStatutoryRemittanceKes), 'var(--amber)'],
+        ['Current Stock Value on Shelf (At Cost)', fmtKes(t.inventoryAssetCostValueKes), 'var(--green)'],
+        ['Unpaid Supplier Bills', fmtKes(t.supplierPayablesOutstandingKes), t.supplierPayablesOutstandingKes > 0 ? 'var(--amber)' : 'var(--muted)'],
       ];
 
       document.getElementById('pnlStatementTbody').innerHTML = rows
@@ -3806,17 +3805,17 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
             : 'badge ok';
 
         document.getElementById('copilotKpis').innerHTML =
-          '<div class="card" style="margin-bottom:14px;"><div class="muted">Zero-Touch Commerce Rate</div><div class="kpi-val" style="color:var(--green);">' + Number(a.zeroTouchRatePct ?? 100) + '% <span class="muted" style="font-size:0.76rem;">(' + Number(a.paidOrders30d || 0) + ' orders)</span></div></div>' +
-          '<div class="card" style="margin-bottom:14px;"><div class="muted">30-Day Real-Time Net EBITDA</div><div class="kpi-val" style="color:' + (Number(k.netOperatingProfit30dKes || 0) >= 0 ? 'var(--gold)' : 'var(--red)') + ';">' + fmtKes(k.netOperatingProfit30dKes) + '</div></div>' +
-          '<div class="card" style="margin-bottom:14px;"><div class="muted">30-Day Shrinkage / Theft Watch</div><div class="kpi-val" style="color:' + (Number(k.shrinkageRetail30dKes || 0) > 0 ? 'var(--red)' : 'var(--green)') + ';">' + (Number(k.shrinkageRetail30dKes || 0) > 0 ? '-' + fmtKes(k.shrinkageRetail30dKes) : 'KES 0 Leakage') + '</div></div>' +
-          '<div class="card" style="margin-bottom:14px;"><div class="muted">Human Decisions Needed</div><div class="kpi-val" style="color:' + (ex.length > 0 ? 'var(--amber)' : 'var(--green)') + ';">' + ex.length + (ex.length === 0 ? ' — All Clear' : ' Pending') + '</div></div>';
+          '<div class="card" style="margin-bottom:14px;"><div class="muted">Customer Self-Orders</div><div class="kpi-val" style="color:var(--green);">' + Number(a.zeroTouchRatePct ?? 100) + '% <span class="muted" style="font-size:0.76rem;">(' + Number(a.paidOrders30d || 0) + ' orders)</span></div></div>' +
+          '<div class="card" style="margin-bottom:14px;"><div class="muted">30-Day Net Profit</div><div class="kpi-val" style="color:' + (Number(k.netOperatingProfit30dKes || 0) >= 0 ? 'var(--gold)' : 'var(--red)') + ';">' + fmtKes(k.netOperatingProfit30dKes) + '</div></div>' +
+          '<div class="card" style="margin-bottom:14px;"><div class="muted">30-Day Stock Loss Watch</div><div class="kpi-val" style="color:' + (Number(k.shrinkageRetail30dKes || 0) > 0 ? 'var(--red)' : 'var(--green)') + ';">' + (Number(k.shrinkageRetail30dKes || 0) > 0 ? '-' + fmtKes(k.shrinkageRetail30dKes) : 'KES 0 Loss') + '</div></div>' +
+          '<div class="card" style="margin-bottom:14px;"><div class="muted">Approvals Needed</div><div class="kpi-val" style="color:' + (ex.length > 0 ? 'var(--amber)' : 'var(--green)') + ';">' + ex.length + (ex.length === 0 ? ' — All Clear' : ' Pending') + '</div></div>';
 
         const exBox = document.getElementById('copilotExceptionsBox');
         if (!ex.length) {
           exBox.innerHTML =
             '<div class="card" style="background:var(--bg2);border-color:rgba(34,197,94,0.4);margin-bottom:0;">' +
-              '<strong style="color:#86EFAC;">✅ 100% Autonomous — Zero Human Intervention Needed</strong>' +
-              '<p class="muted" style="margin-top:4px;">Stock levels, Recipe BOMs, blind counts, geofenced shifts, and KRA eTIMS sync are all healthy.</p>' +
+              '<strong style="color:#86EFAC;">✅ Everything Is Running Smoothly</strong>' +
+              '<p class="muted" style="margin-top:4px;">Stock levels, closing counts, staff shifts, and KRA tax receipts are all up to date.</p>' +
             '</div>';
         } else {
           exBox.innerHTML = ex
@@ -4005,13 +4004,13 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
       const mm = localStorage.getItem(PRINTER_WIDTH_KEY) === '58' ? '58mm' : '80mm';
       if (usbPrinterDevice && usbPrinterEndpoint !== null) {
         if (topBtn) { topBtn.textContent = '🖨 USB ' + mm + ' Ready'; topBtn.className = 'btn btn-green btn-sm'; }
-        if (hubBadge) { hubBadge.textContent = 'Connected: Direct USB ESC/POS (' + mm + ')'; hubBadge.className = 'badge ok'; }
+        if (hubBadge) { hubBadge.textContent = 'Connected: USB Receipt Printer (' + mm + ')'; hubBadge.className = 'badge ok'; }
       } else if (blePrinterChar) {
-        if (topBtn) { topBtn.textContent = '🖨 BLE ' + mm + ' Ready'; topBtn.className = 'btn btn-green btn-sm'; }
-        if (hubBadge) { hubBadge.textContent = 'Connected: Wireless Bluetooth ESC/POS (' + mm + ')'; hubBadge.className = 'badge ok'; }
+        if (topBtn) { topBtn.textContent = '🖨 Bluetooth ' + mm + ' Ready'; topBtn.className = 'btn btn-green btn-sm'; }
+        if (hubBadge) { hubBadge.textContent = 'Connected: Bluetooth Receipt Printer (' + mm + ')'; hubBadge.className = 'badge ok'; }
       } else {
         if (topBtn) { topBtn.textContent = '🖨 ' + mm + ' Printer'; topBtn.className = 'btn btn-ghost btn-sm'; }
-        if (hubBadge) { hubBadge.textContent = 'Mode: Universal ' + mm + ' Browser / AirPrint (Pair USB or BLE for silent chits)'; hubBadge.className = 'badge warn'; }
+        if (hubBadge) { hubBadge.textContent = 'Printer: Standard ' + mm + ' Phone / Computer Print'; hubBadge.className = 'badge warn'; }
       }
     }
 
@@ -4102,7 +4101,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
     }
 
     function asciiSafe(str) {
-      return String(str || '').replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim();
+      return String(str || '').replace(/[^\\x20-\\x7E]/g, ' ').replace(/\\s+/g, ' ').trim();
     }
 
     function padCols(left, right, width) {
@@ -4409,15 +4408,16 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
     });
 
     document.getElementById('loadSampleCsvBtn').addEventListener('click', () => {
-      document.getElementById('importRawTextarea').value =
-        'Item Name, Category, Selling Price, Buying Cost, Barcode\n' +
-        'Jameson Irish Whiskey 750ml, Whiskey, 6500, 2800, 5011007003234\n' +
-        'Hennessy VS 700ml, Cognac, 9500, 4400, 3245990001218\n' +
-        'Tanqueray London Dry Gin 750ml, Gin, 5500, 2400, 5000281015248\n' +
-        'Tusker Malt Lager, Beers, 400, 190, 6161101600124\n' +
-        'House Dawa Cocktail, Signature Cocktails, 850, 210,\n' +
-        'Mbuzi Choma Platter (1Kg), Grill & Platters, 2800, 1050,\n' +
-        'Peri-Peri Chicken Wings, Kitchen & Bitings, 950, 340,';
+      document.getElementById('importRawTextarea').value = [
+        'Item Name, Category, Selling Price, Buying Cost, Barcode',
+        'Jameson Irish Whiskey 750ml, Whiskey, 6500, 2800, 5011007003234',
+        'Hennessy VS 700ml, Cognac, 9500, 4400, 3245990001218',
+        'Tanqueray London Dry Gin 750ml, Gin, 5500, 2400, 5000281015248',
+        'Tusker Malt Lager, Beers, 400, 190, 6161101600124',
+        'House Dawa Cocktail, Signature Cocktails, 850, 210,',
+        'Mbuzi Choma Platter (1Kg), Grill & Platters, 2800, 1050,',
+        'Peri-Peri Chicken Wings, Kitchen & Bitings, 950, 340,',
+      ].join('\\n');
     });
 
     document.getElementById('importCatalogForm').addEventListener('submit', async (e) => {
@@ -4506,7 +4506,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
               (t.orderQrSvg || '<img width="150" height="150" src="/v1/public/qr.svg?data=' + encodeURIComponent(t.orderUrl) + '" alt="QR" />') +
               '<div style="font-size:13px;font-weight:900;margin-top:4px;">SCAN TO ORDER &amp; PAY AT TABLE</div>' +
               '<div style="font-size:11px;margin-top:2px;">M-Pesa STK &bull; Visa &bull; Mastercard &bull; Apple Pay</div>' +
-              '<div style="font-size:10px;margin-top:6px;padding-top:4px;border-top:1px dashed #666;">Camera off? Visit <strong>' + escHtml(CLIENT_ORIGIN.replace(/^https:\/\//, '')) + '</strong> &rarr; Table ' + escHtml(t.tableLabel) + '</div>' +
+              '<div style="font-size:10px;margin-top:6px;padding-top:4px;border-top:1px dashed #666;">Camera off? Visit <strong>' + escHtml(CLIENT_ORIGIN.replace(/^https:\\/\\//, '')) + '</strong> &rarr; ' + escHtml(t.tableLabel) + '</div>' +
             '</div>'
         )
         .join('');
@@ -5143,31 +5143,35 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
       e.preventDefault();
       hideMsg('loginMsg');
       const btn = document.getElementById('loginBtn');
+      const origLabel = btn.innerHTML;
       btn.disabled = true;
+      btn.textContent = 'Signing in...';
       try {
+        const rawPass = document.getElementById('loginPass').value;
         const data = await api('/v1/auth/login', {
           method: 'POST',
           body: {
             tenantSlug: TENANT_SLUG,
             username: document.getElementById('loginUser').value.trim(),
-            password: document.getElementById('loginPass').value,
-            deviceLabel: 'Staff-Tap-POS-PWA',
+            password: rawPass.trim() || rawPass,
+            deviceLabel: 'Business-Hub-App',
           },
         });
-        if (data.requires2fa && data.mfaChallengeToken) {
+        if ((data.mfaRequired || data.requires2fa) && data.mfaChallengeToken) {
           pendingMfaChallenge = data.mfaChallengeToken;
           document.getElementById('loginForm').style.display = 'none';
           document.getElementById('mfaForm').style.display = 'block';
-          showMsg('loginMsg', 'Enter your 6-digit Authenticator code to unlock POS.', 'warn');
+          showMsg('loginMsg', 'Enter your 6-digit verification code to continue.', 'warn');
           return;
         }
         rememberDevice = document.getElementById('rememberDeviceChk').checked;
         persistAuthTokens(data.accessToken, data.refreshToken);
         await bootAuthenticatedWorkspace();
       } catch (err) {
-        showMsg('loginMsg', err.message || 'Invalid staff credentials.', 'err');
+        showMsg('loginMsg', err.message || 'Incorrect username or password.', 'err');
       } finally {
         btn.disabled = false;
+        btn.innerHTML = origLabel;
       }
     });
 
@@ -5196,6 +5200,9 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
     });
 
     applyIndustryUiProfile(INITIAL_INDUSTRY_MODE);
+    if (new URLSearchParams(location.search).get('forgot') === '1') {
+      document.getElementById('forgotPassBox').style.display = 'block';
+    }
     if (token) {
       bootAuthenticatedWorkspace().catch(() => {
         clearAuthTokens();

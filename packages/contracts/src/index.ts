@@ -211,7 +211,7 @@ export type VipTier = z.infer<typeof VipTierEnum>;
 // Auth & Staff Contracts
 // ---------------------------------------------------------------------------
 export const LoginRequestSchema = z.object({
-  tenantSlug: z.string().trim().min(2).max(64).regex(/^[a-z0-9_-]+$/i),
+  tenantSlug: z.string().trim().min(2).max(96).regex(/^[a-z0-9.:/_ -]+$/i),
   username: z.string().trim().min(2).max(80),
   password: z.string().min(4).max(128),
   deviceLabel: z.string().trim().max(80).optional(),
@@ -252,12 +252,12 @@ export const UpdateRecoveryContactSchema = z.object({
 });
 
 export const RequestPasswordResetSchema = z.object({
-  tenantSlug: z.string().trim().min(2).max(64).regex(/^[a-z0-9_-]+$/i),
+  tenantSlug: z.string().trim().min(2).max(96).regex(/^[a-z0-9.:/_ -]+$/i),
   identifier: z.string().trim().min(2).max(120),
 });
 
 export const ConfirmPasswordResetSchema = z.object({
-  tenantSlug: z.string().trim().min(2).max(64).regex(/^[a-z0-9_-]+$/i),
+  tenantSlug: z.string().trim().min(2).max(96).regex(/^[a-z0-9.:/_ -]+$/i),
   identifier: z.string().trim().min(2).max(120),
   code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit password reset code.'),
   newPassword: z.string().min(10).max(128),
