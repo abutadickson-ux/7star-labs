@@ -77,7 +77,7 @@ export function renderPosManifestJson(tenant: PublicTenantRow): string {
 
 export function renderPosServiceWorkerJs(): string {
   return `// 7Star Business App Service Worker (Network-First, Always Fresh)
-const SHELL_CACHE = '7star-pos-shell-v6';
+const SHELL_CACHE = '7star-pos-shell-v7';
 const SHELL_URLS = ['/pos', '/pos-manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -1573,22 +1573,37 @@ function renderStaffPosPwaHtmlBase(tenant: PublicTenantRow): string {
           <!-- Card Payments Setup -->
           <div class="card">
             <h3>💳 3. Visa, Mastercard &amp; Apple Pay Setup</h3>
-            <p class="muted">Let customers pay by card directly from their phone in KES using your Paystack or Pesapal merchant account.</p>
+            <p class="muted">Let customers pay by card directly from their phone in your local currency using your own Stripe, Paystack, or Pesapal merchant account.</p>
             <form id="cardGatewayForm" style="margin-top:10px;">
               <div class="grid grid-2">
                 <div>
                   <label for="cgProvider">Active Card Gateway</label>
                   <select id="cgProvider">
-                    <option value="paystack">Paystack Kenya (Card + Apple Pay + M-Pesa)</option>
-                    <option value="pesapal">Pesapal API 3.0 (Visa + Mastercard + Amex)</option>
+                    <option value="stripe">Stripe (Global — Europe, North America, UAE)</option>
+                    <option value="paystack">Paystack (Africa — Card + Apple Pay + Mobile Money)</option>
+                    <option value="pesapal">Pesapal API 3.0 (East Africa — Visa + Mastercard + Amex)</option>
                   </select>
                 </div>
                 <div>
                   <label for="cgEnv">Environment</label>
                   <select id="cgEnv">
-                    <option value="production">Production (Live KES)</option>
+                    <option value="production">Production (Live)</option>
                     <option value="sandbox">Sandbox / Test</option>
                   </select>
+                </div>
+              </div>
+              <div class="grid grid-3">
+                <div>
+                  <label for="cgStripePub">Stripe Publishable Key</label>
+                  <input id="cgStripePub" placeholder="pk_live_..." />
+                </div>
+                <div>
+                  <label for="cgStripeSec">Stripe Secret Key</label>
+                  <input id="cgStripeSec" type="password" placeholder="sk_live_... (leave blank to keep)" />
+                </div>
+                <div>
+                  <label for="cgStripeWhSec">Stripe Webhook Secret</label>
+                  <input id="cgStripeWhSec" type="password" placeholder="whsec_... (leave blank to keep)" />
                 </div>
               </div>
               <div class="grid grid-2">
@@ -4982,11 +4997,13 @@ function renderStaffPosPwaHtmlBase(tenant: PublicTenantRow): string {
           .join('');
 
         const cg = d.cardGateway || {};
-        document.getElementById('cgProvider').value = cg.activeProvider || 'paystack';
+        document.getElementById('cgProvider').value = cg.activeProvider || (TENANT_MONEY.countryCode === 'KE' ? 'paystack' : 'stripe');
         document.getElementById('cgEnv').value = cg.environment || 'production';
+        document.getElementById('cgStripePub').value = cg.stripePublishableKey || '';
         document.getElementById('cgPaystackPub').value = cg.paystackPublicKey || '';
         if (cg.webhooks) {
           document.getElementById('cgWebhooksHint').innerHTML =
+            '<strong>Stripe Webhook:</strong> <code>' + escHtml(cg.webhooks.stripeWebhookUrl || '') + '</code><br/>' +
             '<strong>Paystack Webhook:</strong> <code>' + escHtml(cg.webhooks.paystackWebhookUrl) + '</code><br/>' +
             '<strong>Pesapal IPN URL:</strong> <code>' + escHtml(cg.webhooks.pesapalIpnUrl) + '</code>';
         }
@@ -5107,6 +5124,9 @@ function renderStaffPosPwaHtmlBase(tenant: PublicTenantRow): string {
           activeProvider: document.getElementById('cgProvider').value,
           environment: document.getElementById('cgEnv').value,
           cardEnabled: true,
+          stripePublishableKey: document.getElementById('cgStripePub').value.trim(),
+          stripeSecretKey: document.getElementById('cgStripeSec').value.trim() || undefined,
+          stripeWebhookSecret: document.getElementById('cgStripeWhSec').value.trim() || undefined,
           paystackPublicKey: document.getElementById('cgPaystackPub').value.trim(),
           paystackSecretKey: document.getElementById('cgPaystackSec').value.trim() || undefined,
           pesapalConsumerKey: document.getElementById('cgPesapalKey').value.trim(),
@@ -5114,6 +5134,8 @@ function renderStaffPosPwaHtmlBase(tenant: PublicTenantRow): string {
           pesapalIpnId: '',
         };
         const res = await api('/v1/erp/payments/card-config', { method: 'PUT', body });
+        document.getElementById('cgStripeSec').value = '';
+        document.getElementById('cgStripeWhSec').value = '';
         document.getElementById('cgPaystackSec').value = '';
         document.getElementById('cgPesapalSec').value = '';
         showMsg(

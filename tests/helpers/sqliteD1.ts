@@ -221,6 +221,7 @@ function loadCombinedSchemaSql(): string {
     'migrations/0018_phase17_central_agency_ads_and_command.sql',
     'migrations/0019_phase18_revenue_and_visibility_superpowers.sql',
     'migrations/0020_phase19_global_tenant_config.sql',
+    'migrations/0021_phase19_stripe_card_rail.sql',
   ];
   CACHED_COMBINED_SCHEMA_SQL = files.map((f) => readFileSync(resolve(f), 'utf8')).join('\n');
   return CACHED_COMBINED_SCHEMA_SQL;

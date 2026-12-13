@@ -8,9 +8,9 @@ import {
   type TenantId,
 } from '../../../../packages/contracts/src/index.ts';
 import type { AppEnv } from '../env.ts';
-import { hmacSha512Hex, randomHex, timingSafeEqualStr } from '../lib/crypto.ts';
+import { hmacSha256Hex, hmacSha512Hex, randomHex, timingSafeEqualStr } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
-import { moneyConfigFromTenant } from '../lib/countryProfiles.ts';
+import { formatMoneyMinor, moneyConfigFromTenant } from '../lib/countryProfiles.ts';
 import { sealTenantSecret, unsealTenantSecret } from '../lib/vault.ts';
 import { buildAuditStatement, buildOutboxStatement } from './audit.ts';
 import type { RequestMeta } from './authService.ts';
@@ -31,6 +31,9 @@ interface CardGatewayRow {
   webhook_token: string;
   updated_by_staff_id: string | null;
   updated_at: string;
+  stripe_publishable_key: string;
+  stripe_secret_sealed: string;
+  stripe_webhook_secret_sealed: string;
 }
 
 interface OrderRow {
@@ -141,6 +144,9 @@ async function resolveResolvedCredentials(
   pesapalConsumerSecret: string;
   pesapalIpnId: string;
   webhookToken: string;
+  stripePublishableKey: string;
+  stripeSecretKey: string;
+  stripeWebhookSecret: string;
 }> {
   const row = await env.DB.prepare(`SELECT * FROM tenant_card_gateways WHERE tenant_id = ? LIMIT 1`)
     .bind(tenantId)
@@ -160,11 +166,24 @@ async function resolveResolvedCredentials(
     pesapalConsumerSecret = await unsealTenantSecret(env, row.pesapal_secret_sealed, `card_pesapal:${tenantId}`);
   }
 
+  // Stripe is merchant-owned only: there is deliberately no platform-wide fallback key.
+  let stripeSecretKey = '';
+  if (row?.stripe_secret_sealed) {
+    stripeSecretKey = await unsealTenantSecret(env, row.stripe_secret_sealed, `card_stripe:${tenantId}`);
+  }
+  let stripeWebhookSecret = '';
+  if (row?.stripe_webhook_secret_sealed) {
+    stripeWebhookSecret = await unsealTenantSecret(env, row.stripe_webhook_secret_sealed, `card_stripe_wh:${tenantId}`);
+  }
+
   return {
     row: row ?? null,
     activeProvider,
     environment,
     cardEnabled,
+    stripePublishableKey: (row?.stripe_publishable_key || '').trim(),
+    stripeSecretKey,
+    stripeWebhookSecret,
     paystackPublicKey: (row?.paystack_public_key || env.PAYSTACK_PUBLIC_KEY || '').trim(),
     paystackSecretKey,
     pesapalConsumerKey: (row?.pesapal_consumer_key || env.PESAPAL_CONSUMER_KEY || '').trim(),
@@ -179,12 +198,17 @@ export async function getCardGatewayConfig(env: AppEnv, tenantId: TenantId, tena
   const apiOrigin = (env.PLATFORM_API_ORIGIN ?? 'https://api.7starlabs.com').replace(/\/+$/, '');
   const paystackReady = Boolean(creds.paystackSecretKey);
   const pesapalReady = Boolean(creds.pesapalConsumerKey && creds.pesapalConsumerSecret);
+  const stripeReady = Boolean(creds.stripeSecretKey);
 
   return {
-    configured: paystackReady || pesapalReady,
+    configured: paystackReady || pesapalReady || stripeReady,
     activeProvider: creds.activeProvider,
     environment: creds.environment,
     cardEnabled: creds.cardEnabled,
+    stripeReady,
+    stripeWebhookConfigured: Boolean(creds.stripeWebhookSecret),
+    stripePublishableKey: creds.stripePublishableKey,
+    stripeSecretMasked: creds.stripeSecretKey ? maskKey(creds.stripeSecretKey) : '',
     paystackReady,
     paystackPublicKey: creds.paystackPublicKey,
     paystackSecretMasked: creds.paystackSecretKey ? maskKey(creds.paystackSecretKey) : '',
@@ -193,6 +217,7 @@ export async function getCardGatewayConfig(env: AppEnv, tenantId: TenantId, tena
     pesapalSecretMasked: creds.pesapalConsumerSecret ? maskKey(creds.pesapalConsumerSecret) : '',
     pesapalIpnId: creds.pesapalIpnId,
     webhooks: {
+      stripeWebhookUrl: `${apiOrigin}/v1/webhooks/stripe/${encodeURIComponent(tenantSlug)}`,
       paystackWebhookUrl: `${apiOrigin}/v1/webhooks/paystack/${encodeURIComponent(tenantSlug)}`,
       pesapalIpnUrl: creds.webhookToken
         ? `${apiOrigin}/v1/webhooks/pesapal/${encodeURIComponent(tenantSlug)}?token=${encodeURIComponent(creds.webhookToken)}`
@@ -214,12 +239,24 @@ export async function upsertCardGatewayConfig(
     pesapalConsumerKey: string;
     pesapalConsumerSecret?: string;
     pesapalIpnId: string;
+    stripePublishableKey?: string;
+    stripeSecretKey?: string;
+    stripeWebhookSecret?: string;
   },
   meta: RequestMeta
 ) {
   const existing = await env.DB.prepare(`SELECT * FROM tenant_card_gateways WHERE tenant_id = ? LIMIT 1`)
     .bind(principal.tenantId)
     .first<CardGatewayRow>();
+
+  const stripeSecretSealed =
+    input.stripeSecretKey && input.stripeSecretKey.trim()
+      ? await sealTenantSecret(env, input.stripeSecretKey.trim(), `card_stripe:${principal.tenantId}`)
+      : existing?.stripe_secret_sealed ?? '';
+  const stripeWebhookSecretSealed =
+    input.stripeWebhookSecret && input.stripeWebhookSecret.trim()
+      ? await sealTenantSecret(env, input.stripeWebhookSecret.trim(), `card_stripe_wh:${principal.tenantId}`)
+      : existing?.stripe_webhook_secret_sealed ?? '';
 
   const paystackSecretSealed =
     input.paystackSecretKey && input.paystackSecretKey.trim()
@@ -240,8 +277,9 @@ export async function upsertCardGatewayConfig(
         tenant_id, active_provider, environment, card_enabled,
         paystack_public_key, paystack_secret_sealed,
         pesapal_consumer_key, pesapal_secret_sealed, pesapal_ipn_id,
-        webhook_token, updated_by_staff_id, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        webhook_token, updated_by_staff_id, updated_at,
+        stripe_publishable_key, stripe_secret_sealed, stripe_webhook_secret_sealed
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(tenant_id) DO UPDATE SET
         active_provider = excluded.active_provider,
         environment = excluded.environment,
@@ -251,6 +289,9 @@ export async function upsertCardGatewayConfig(
         pesapal_consumer_key = CASE WHEN excluded.pesapal_consumer_key != '' THEN excluded.pesapal_consumer_key ELSE tenant_card_gateways.pesapal_consumer_key END,
         pesapal_secret_sealed = excluded.pesapal_secret_sealed,
         pesapal_ipn_id = CASE WHEN excluded.pesapal_ipn_id != '' THEN excluded.pesapal_ipn_id ELSE tenant_card_gateways.pesapal_ipn_id END,
+        stripe_publishable_key = CASE WHEN excluded.stripe_publishable_key != '' THEN excluded.stripe_publishable_key ELSE tenant_card_gateways.stripe_publishable_key END,
+        stripe_secret_sealed = excluded.stripe_secret_sealed,
+        stripe_webhook_secret_sealed = excluded.stripe_webhook_secret_sealed,
         updated_by_staff_id = excluded.updated_by_staff_id,
         updated_at = excluded.updated_at`
     ).bind(
@@ -265,7 +306,10 @@ export async function upsertCardGatewayConfig(
       input.pesapalIpnId.trim(),
       webhookToken,
       principal.staffId,
-      nowIso
+      nowIso,
+      (input.stripePublishableKey ?? '').trim(),
+      stripeSecretSealed,
+      stripeWebhookSecretSealed
     ),
     buildAuditStatement(env.DB, {
       tenantId: principal.tenantId,
@@ -312,6 +356,26 @@ async function getPesapalToken(
   return data.token;
 }
 
+const STRIPE_ZERO_DECIMAL_CURRENCIES = new Set([
+  'BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF',
+]);
+
+function toStripeUnitAmount(storedMinor: number, tenantExponent: number, currency: string): number {
+  const stripeExp = STRIPE_ZERO_DECIMAL_CURRENCIES.has(currency.toUpperCase()) ? 0 : 2;
+  const diff = stripeExp - tenantExponent;
+  if (diff > 0) return Math.round(storedMinor * Math.pow(10, diff));
+  if (diff < 0) return Math.round(storedMinor / Math.pow(10, -diff));
+  return Math.round(storedMinor);
+}
+
+function fromStripeUnitAmount(stripeAmount: number, tenantExponent: number, currency: string): number {
+  const stripeExp = STRIPE_ZERO_DECIMAL_CURRENCIES.has(currency.toUpperCase()) ? 0 : 2;
+  const diff = stripeExp - tenantExponent;
+  if (diff > 0) return Math.round(stripeAmount / Math.pow(10, diff));
+  if (diff < 0) return Math.round(stripeAmount * Math.pow(10, -diff));
+  return Math.round(stripeAmount);
+}
+
 export async function initiateOrderCardCheckout(
   env: AppEnv,
   tenant: PublicTenantRow,
@@ -349,13 +413,17 @@ export async function initiateOrderCardCheckout(
   const creds = await resolveResolvedCredentials(env, tenantId, input.provider);
   const fetchFn = fetchImpl ?? fetch;
 
-  // Choose active configured provider (auto-fallback if the other one is configured)
+  // Choose active configured provider (auto-fallback if another merchant-owned provider is configured)
   let chosen: CardGatewayProvider | null = null;
   if (creds.cardEnabled) {
-    if (creds.activeProvider === 'paystack' && creds.paystackSecretKey) {
+    if (creds.activeProvider === 'stripe' && creds.stripeSecretKey) {
+      chosen = 'stripe';
+    } else if (creds.activeProvider === 'paystack' && creds.paystackSecretKey) {
       chosen = 'paystack';
     } else if (creds.activeProvider === 'pesapal' && creds.pesapalConsumerKey && creds.pesapalConsumerSecret) {
       chosen = 'pesapal';
+    } else if (creds.stripeSecretKey) {
+      chosen = 'stripe';
     } else if (creds.paystackSecretKey) {
       chosen = 'paystack';
     } else if (creds.pesapalConsumerKey && creds.pesapalConsumerSecret) {
@@ -376,7 +444,7 @@ export async function initiateOrderCardCheckout(
       payAtTableQrSvg,
       cardQrSvg: payAtTableQrSvg,
       message:
-        'Pay@Table QR is ready for instant guest M-Pesa checkout. Link Paystack KES or Pesapal v3 in Setup to unlock direct Visa / Mastercard / Apple Pay.',
+        'Pay@Table QR is ready. Link Stripe, Paystack, or Pesapal in Setup to unlock direct Visa / Mastercard / Apple Pay checkout.',
     };
   }
 
@@ -393,7 +461,52 @@ export async function initiateOrderCardCheckout(
   let checkoutRequestId = reference;
   let merchantRequestId: string = chosen;
 
-  if (chosen === 'paystack') {
+  if (chosen === 'stripe') {
+    const stripeForm = new URLSearchParams();
+    stripeForm.set('mode', 'payment');
+    stripeForm.set('payment_method_types[0]', 'card');
+    stripeForm.set('line_items[0][price_data][currency]', money.currency.toLowerCase());
+    stripeForm.set(
+      'line_items[0][price_data][unit_amount]',
+      String(toStripeUnitAmount(remainingKes, money.exponent, money.currency))
+    );
+    stripeForm.set('line_items[0][price_data][product_data][name]', `${tenant.business_name} Order ${order.order_ref}`);
+    stripeForm.set('line_items[0][price_data][product_data][description]', `Ref: ${order.table_label}`);
+    stripeForm.set('line_items[0][quantity]', '1');
+    stripeForm.set('success_url', `${payAtTableUrl}&session_id={CHECKOUT_SESSION_ID}&provider=stripe`);
+    stripeForm.set('cancel_url', payAtTableUrl);
+    stripeForm.set('client_reference_id', reference);
+    stripeForm.set('customer_email', customerEmail);
+    stripeForm.set('metadata[tenant_id]', tenant.id);
+    stripeForm.set('metadata[tenant_slug]', tenant.slug);
+    stripeForm.set('metadata[order_id]', order.id);
+    stripeForm.set('metadata[order_ref]', order.order_ref);
+
+    const res = await fetchFn('https://api.stripe.com/v1/checkout/sessions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${creds.stripeSecretKey}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: stripeForm.toString(),
+      signal: AbortSignal.timeout(12_000),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      id?: string;
+      url?: string;
+      error?: { message?: string };
+    };
+    if (!res.ok || !json.id || !json.url) {
+      throw new AppError(
+        502,
+        'CARD_CHECKOUT_INIT_FAILED',
+        json.error?.message || 'Stripe card checkout session could not be initialized.'
+      );
+    }
+    checkoutUrl = json.url;
+    checkoutRequestId = json.id;
+    merchantRequestId = `stripe:${reference}`;
+  } else if (chosen === 'paystack') {
     const res = await fetchFn('https://api.paystack.co/transaction/initialize', {
       method: 'POST',
       headers: {
@@ -520,7 +633,7 @@ export async function initiateOrderCardCheckout(
       merchantRequestId,
       order.guest_phone || 'card_guest',
       remainingKes,
-      `${chosen.toUpperCase()} KES card checkout initialized`,
+      `${chosen.toUpperCase()} ${money.currency} card checkout initialized`,
       nowIso,
       nowIso
     ),
@@ -543,6 +656,7 @@ export async function initiateOrderCardCheckout(
     }),
   ]);
 
+  const providerLabel = chosen === 'stripe' ? 'Stripe' : chosen === 'paystack' ? 'Paystack' : 'Pesapal';
   return {
     attemptId,
     orderId: order.id,
@@ -556,7 +670,7 @@ export async function initiateOrderCardCheckout(
     payAtTableUrl,
     payAtTableQrSvg,
     cardQrSvg: renderSafeVenueQrSvg(tenant, `${payAtTableUrl}&autocard=1`),
-    message: `${chosen === 'paystack' ? 'Paystack' : 'Pesapal'} Visa / Mastercard / Apple Pay checkout ready (KES ${remainingKes.toLocaleString()}).`,
+    message: `${providerLabel} Visa / Mastercard / Apple Pay checkout ready (${formatMoneyMinor(remainingKes, money)}).`,
   };
 }
 
@@ -578,10 +692,10 @@ export async function verifyAndSettleCardPayment(
   const attempt = await env.DB.prepare(
     `SELECT * FROM payment_attempts
      WHERE tenant_id = ? AND provider = 'card_gateway'
-       AND (checkout_request_id = ? OR checkout_request_id = ? OR merchant_request_id = ? OR merchant_request_id = ?)
+       AND (checkout_request_id = ? OR checkout_request_id = ? OR merchant_request_id = ? OR merchant_request_id = ? OR merchant_request_id = ?)
      ORDER BY created_at DESC LIMIT 1`
   )
-    .bind(tenantId, lookupKey, altRef, `pesapal:${altRef}`, `paystack:${altRef}`)
+    .bind(tenantId, lookupKey, altRef, `pesapal:${altRef}`, `paystack:${altRef}`, `stripe:${altRef}`)
     .first<PaymentAttemptRow>();
 
   if (!attempt) {
@@ -602,8 +716,10 @@ export async function verifyAndSettleCardPayment(
     };
   }
 
+  const isStripe = attempt.merchant_request_id.startsWith('stripe:');
   const isPesapal = attempt.merchant_request_id.startsWith('pesapal:');
-  const creds = await resolveResolvedCredentials(env, tenantId, isPesapal ? 'pesapal' : 'paystack');
+  const verifiedProvider: CardGatewayProvider = isStripe ? 'stripe' : isPesapal ? 'pesapal' : 'paystack';
+  const creds = await resolveResolvedCredentials(env, tenantId, verifiedProvider);
   const fetchFn = fetchImpl ?? fetch;
 
   let verifiedSuccess = false;
@@ -612,7 +728,38 @@ export async function verifyAndSettleCardPayment(
   let providerReceipt = '';
   let rawVerifyJson = '{}';
 
-  if (!isPesapal) {
+  if (isStripe) {
+    if (!creds.stripeSecretKey) {
+      throw new AppError(503, 'CARD_GATEWAY_UNCONFIGURED', 'Stripe secret key is not configured for verification.');
+    }
+    const res = await fetchFn(
+      `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(attempt.checkout_request_id)}`,
+      {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${creds.stripeSecretKey}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(12_000),
+      }
+    );
+    const json = (await res.json().catch(() => ({}))) as {
+      id?: string;
+      payment_status?: string;
+      status?: string;
+      currency?: string;
+      amount_total?: number;
+      payment_intent?: string | { id?: string } | null;
+    };
+    rawVerifyJson = JSON.stringify(json).slice(0, 4000);
+    verifiedSuccess = Boolean(res.ok && json.payment_status === 'paid');
+    verifiedCurrency = String(json.currency ?? '').toUpperCase();
+    paidAmountKes = fromStripeUnitAmount(Number(json.amount_total ?? 0), verifyMoney.exponent, verifiedCurrency || verifyMoney.currency);
+    const piId =
+      typeof json.payment_intent === 'string'
+        ? json.payment_intent
+        : json.payment_intent && typeof json.payment_intent.id === 'string'
+          ? json.payment_intent.id
+          : attempt.checkout_request_id;
+    providerReceipt = `STR-${String(piId || attempt.checkout_request_id).trim().toUpperCase()}`;
+  } else if (!isPesapal) {
     if (!creds.paystackSecretKey) {
       throw new AppError(503, 'CARD_GATEWAY_UNCONFIGURED', 'Paystack secret key is not configured for verification.');
     }
@@ -692,7 +839,7 @@ export async function verifyAndSettleCardPayment(
     throw new AppError(
       422,
       'INVALID_PAYMENT_CURRENCY',
-      `Pay-first rule requires KES currency; card gateway reported '${verifiedCurrency || 'UNKNOWN'}'.`
+      `Pay-first rule requires ${verifyMoney.currency} currency; card gateway reported '${verifiedCurrency || 'UNKNOWN'}'.`
     );
   }
 
@@ -715,7 +862,7 @@ export async function verifyAndSettleCardPayment(
       ).bind(
         paidAmountKes,
         providerReceipt,
-        `Card underpayment rejected: paid KES ${paidAmountKes} < expected KES ${expectedAttemptKes}`,
+        `Card underpayment rejected: paid ${formatMoneyMinor(paidAmountKes, verifyMoney)} < expected ${formatMoneyMinor(expectedAttemptKes, verifyMoney)}`,
         rawVerifyJson,
         nowIso,
         attempt.id,
@@ -736,7 +883,7 @@ export async function verifyAndSettleCardPayment(
     throw new AppError(
       422,
       'UNDERPAYMENT_REJECTED',
-      `Pay-first rule violated on card checkout: paid KES ${paidAmountKes} < expected KES ${expectedAttemptKes}.`
+      `Pay-first rule violated on card checkout: paid ${formatMoneyMinor(paidAmountKes, verifyMoney)} < expected ${formatMoneyMinor(expectedAttemptKes, verifyMoney)}.`
     );
   }
 
@@ -797,7 +944,7 @@ export async function verifyAndSettleCardPayment(
       paidAmountKes,
       providerReceipt,
       `card_cb:${attempt.checkout_request_id}`,
-      `${isPesapal ? 'Pesapal' : 'Paystack'} Visa/Mastercard Pay@Table verified`,
+      `${isStripe ? 'Stripe' : isPesapal ? 'Pesapal' : 'Paystack'} Visa/Mastercard Pay@Table verified`,
       nowIso
     ),
     env.DB.prepare(
@@ -875,7 +1022,7 @@ export async function verifyAndSettleCardPayment(
       ipHash: meta.ipHash,
       metadata: {
         ledgerId,
-        provider: isPesapal ? 'pesapal' : 'paystack',
+        provider: verifiedProvider,
         providerReceipt,
         paidAmountKes,
         ticketsSpawned: spawnedTickets.length,
@@ -966,6 +1113,98 @@ export async function handlePesapalWebhook(
       reference: merchantReference || orderTrackingId,
       orderTrackingId,
     },
+    meta,
+    fetchImpl
+  );
+}
+
+export async function handleStripeWebhook(
+  env: AppEnv,
+  tenant: PublicTenantRow,
+  rawBodyBytes: Uint8Array,
+  stripeSignatureHeader: string,
+  meta: RequestMeta,
+  fetchImpl?: typeof fetch
+) {
+  const tenantId = asTenantId(tenant.id);
+  const creds = await resolveResolvedCredentials(env, tenantId, 'stripe');
+  if (!creds.stripeWebhookSecret || !creds.stripeSecretKey) {
+    throw new AppError(
+      503,
+      'CARD_GATEWAY_UNCONFIGURED',
+      'Stripe secret key and webhook signing secret must be configured for this business.'
+    );
+  }
+
+  const rawHeader = stripeSignatureHeader.trim();
+  if (!rawHeader) {
+    throw new AppError(401, 'INVALID_CARD_WEBHOOK_SIGNATURE', 'Missing Stripe-Signature header.');
+  }
+
+  let timestampStr = '';
+  const v1Signatures: string[] = [];
+  for (const part of rawHeader.split(',')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key === 't' && /^\d+$/.test(val)) {
+      timestampStr = val;
+    } else if (key === 'v1' && /^[0-9a-fA-F]{64}$/.test(val)) {
+      v1Signatures.push(val.toLowerCase());
+    }
+  }
+
+  if (!timestampStr || v1Signatures.length === 0) {
+    throw new AppError(401, 'INVALID_CARD_WEBHOOK_SIGNATURE', 'Malformed Stripe-Signature header.');
+  }
+
+  const timestampSec = Number(timestampStr);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(timestampSec) || Math.abs(nowSec - timestampSec) > 300) {
+    throw new AppError(
+      401,
+      'INVALID_CARD_WEBHOOK_SIGNATURE',
+      'Stripe webhook timestamp is outside the 5-minute replay protection window.'
+    );
+  }
+
+  const rawBodyText = new TextDecoder().decode(rawBodyBytes);
+  const expectedSig = await hmacSha256Hex(creds.stripeWebhookSecret, `${timestampStr}.${rawBodyText}`);
+  let sigMatched = false;
+  for (const candidate of v1Signatures) {
+    if (await timingSafeEqualStr(candidate, expectedSig)) {
+      sigMatched = true;
+      break;
+    }
+  }
+  if (!sigMatched) {
+    throw new AppError(401, 'INVALID_CARD_WEBHOOK_SIGNATURE', 'Invalid Stripe HMAC-SHA256 webhook signature.');
+  }
+
+  let parsed: {
+    type?: string;
+    data?: { object?: { id?: string; client_reference_id?: string; payment_status?: string } };
+  };
+  try {
+    parsed = JSON.parse(rawBodyText) as typeof parsed;
+  } catch {
+    throw new AppError(400, 'INVALID_JSON', 'Stripe webhook body must be valid JSON.');
+  }
+
+  const eventType = String(parsed.type ?? 'unknown');
+  const sessionId = String(parsed.data?.object?.id ?? '').trim();
+  if (
+    (eventType !== 'checkout.session.completed' && eventType !== 'checkout.session.async_payment_succeeded') ||
+    !sessionId
+  ) {
+    return { ignored: true, event: eventType };
+  }
+
+  return verifyAndSettleCardPayment(
+    env,
+    tenant,
+    { reference: sessionId },
     meta,
     fetchImpl
   );

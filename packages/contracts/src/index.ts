@@ -1262,7 +1262,7 @@ export const ExecuteOwnerAiActionSchema = z.object({
 // ---------------------------------------------------------------------------
 // Phase 14: Multi-Rail Card Pay@Table, Competitor POS Migration & Thermal Hub
 // ---------------------------------------------------------------------------
-export const CardGatewayProviderEnum = z.enum(['paystack', 'pesapal']);
+export const CardGatewayProviderEnum = z.enum(['paystack', 'pesapal', 'stripe']);
 export type CardGatewayProvider = z.infer<typeof CardGatewayProviderEnum>;
 
 export const UpsertCardGatewayConfigSchema = z.object({
@@ -1274,6 +1274,9 @@ export const UpsertCardGatewayConfigSchema = z.object({
   pesapalConsumerKey: z.string().trim().max(180).default(''),
   pesapalConsumerSecret: z.string().trim().max(240).optional(),
   pesapalIpnId: z.string().trim().max(120).default(''),
+  stripePublishableKey: z.string().trim().max(180).default(''),
+  stripeSecretKey: z.string().trim().max(240).optional(),
+  stripeWebhookSecret: z.string().trim().max(240).optional(),
 });
 
 export const InitiateCardCheckoutSchema = z.object({

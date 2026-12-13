@@ -1120,7 +1120,7 @@ export function renderClientPayHtml(tenant: PublicTenantRow): string {
     const qs = new URLSearchParams(location.search);
     const orderId = qs.get('order') || '';
     const presetPhone = qs.get('phone') || '';
-    const callbackCardRef = qs.get('card_ref') || qs.get('reference') || qs.get('trxref') || '';
+    const callbackCardRef = qs.get('session_id') || qs.get('card_ref') || qs.get('reference') || qs.get('trxref') || '';
     const callbackTrackingId = qs.get('OrderTrackingId') || '';
     const autoCard = qs.get('autocard') === '1';
     if (presetPhone) document.getElementById('mpesaPhone').value = presetPhone;

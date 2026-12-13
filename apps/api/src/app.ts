@@ -357,6 +357,7 @@ import {
   getCardGatewayConfig,
   handlePaystackWebhook,
   handlePesapalWebhook,
+  handleStripeWebhook,
   initiateOrderCardCheckout,
   renderSafeVenueQrSvg,
   upsertCardGatewayConfig,
@@ -850,6 +851,36 @@ export function createApp(): Hono<AppContextEnv> {
     const tenant = await resolveTenantBySlugOrHost(c.env, c.req.param('tenantSlug'));
     const sig = c.req.header('x-paystack-signature') ?? '';
     const data = await handlePaystackWebhook(c.env, tenant, new Uint8Array(rawBuf), sig, getMeta(c));
+    if ('settled' in data && data.settled && !data.idempotentReplay) {
+      const tenantId = asTenantId(tenant.id);
+      if (data.tickets.length > 0 && 'orderRef' in data && data.orderRef) {
+        runBackground(
+          c,
+          notifyStaffKdsTickets(c.env, {
+            tenantId,
+            orderRef: data.orderRef,
+            tableLabel: data.tableLabel ?? 'Table',
+            tickets: data.tickets.map((t) => ({ id: t.id, station: t.station, itemsSummary: t.itemsSummary })),
+          })
+        );
+      }
+      const workerCtx = getOptionalCtx(c);
+      if (workerCtx) {
+        workerCtx.waitUntil(tryAutoFiscalizeSettledOrder(c.env, tenantId, data.orderId, getMeta(c)));
+      }
+      flushTenantOutboxIfWorker(c, tenantId);
+    }
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/webhooks/stripe/:tenantSlug', async (c) => {
+    const rawBuf = await c.req.arrayBuffer();
+    if (rawBuf.byteLength > 262_144) {
+      throw new AppError(413, 'PAYLOAD_TOO_LARGE', 'Stripe webhook payload exceeds 256 KB safety limit.');
+    }
+    const tenant = await resolveTenantBySlugOrHost(c.env, c.req.param('tenantSlug'));
+    const sig = c.req.header('stripe-signature') ?? '';
+    const data = await handleStripeWebhook(c.env, tenant, new Uint8Array(rawBuf), sig, getMeta(c));
     if ('settled' in data && data.settled && !data.idempotentReplay) {
       const tenantId = asTenantId(tenant.id);
       if (data.tickets.length > 0 && 'orderRef' in data && data.orderRef) {

@@ -7999,6 +7999,264 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     expect(formatMoneyMinor(150, { currency: 'KES', exponent: 0, locale: 'en-KE' })).toBe('KES 150');
     expect(formatMoneyMinor(1999, { currency: 'USD', exponent: 2, locale: 'en-US' })).toBe('$19.99');
   });
+
+  it('53. Phase 19 (A2): Stripe global merchant-owned card rail, HMAC-SHA256 replay guard & GBP settlement', async () => {
+    const founder = await login('the_tribe_lounge', '7star_founder', 'FounderPass#2026');
+
+    // 1. Provision UK (GBP, europe) tenant
+    const createUk = await req('POST', '/v1/admin/tenants', {
+      token: founder.accessToken,
+      body: {
+        slug: 'sohoroasters',
+        businessName: 'Soho Specialty Roasters',
+        location: 'Soho, London',
+        countryCode: 'GB',
+        ownerUsername: 'owner',
+        ownerFullName: 'Oliver Bennett',
+        ownerPassword: 'OwnerPass#2026!x',
+      },
+    });
+    expect(createUk.status).toBe(201);
+
+    const ukOwner = await login('sohoroasters', 'owner', 'OwnerPass#2026!x');
+    const mkCashier = await req('POST', '/v1/staff', {
+      token: ukOwner.accessToken,
+      body: {
+        username: 'barista',
+        fullName: 'Emma Clarke',
+        role: 'cashier',
+        password: 'CashierPass#2026',
+        recoveryPhone: '+447700900456',
+      },
+    });
+    expect(mkCashier.status).toBe(201);
+    const ukCashier = await login('sohoroasters', 'barista', 'CashierPass#2026');
+
+    // 2. RBAC blocks cashier from configuring Stripe vault; owner seals own Stripe keys cleanly
+    const cashierSave = await req('PUT', '/v1/erp/payments/card-config', {
+      token: ukCashier.accessToken,
+      body: { activeProvider: 'stripe', stripeSecretKey: 'sk_test_blocked' },
+    });
+    expect(cashierSave.status).toBe(403);
+
+    const stripeSecret = 'sk_live_soho_roasters_vault_secret_2026';
+    const stripeWhSecret = 'whsec_soho_roasters_signing_secret_2026';
+    const saveStripe = await req('PUT', '/v1/erp/payments/card-config', {
+      token: ukOwner.accessToken,
+      body: {
+        activeProvider: 'stripe',
+        environment: 'production',
+        cardEnabled: true,
+        stripePublishableKey: 'pk_live_soho_roasters_1234',
+        stripeSecretKey: stripeSecret,
+        stripeWebhookSecret: stripeWhSecret,
+      },
+    });
+    expect(saveStripe.status).toBe(200);
+    const cfg = saveStripe.json.data as {
+      activeProvider: string;
+      configured: boolean;
+      stripeReady: boolean;
+      stripeWebhookConfigured: boolean;
+      stripePublishableKey: string;
+      stripeSecretMasked: string;
+      webhooks: { stripeWebhookUrl: string };
+    };
+    expect(cfg.activeProvider).toBe('stripe');
+    expect(cfg.configured).toBe(true);
+    expect(cfg.stripeReady).toBe(true);
+    expect(cfg.stripeWebhookConfigured).toBe(true);
+    expect(cfg.stripePublishableKey).toBe('pk_live_soho_roasters_1234');
+    expect(cfg.stripeSecretMasked).not.toContain('vault_secret');
+    expect(JSON.stringify(saveStripe.json)).not.toContain(stripeSecret);
+    expect(JSON.stringify(saveStripe.json)).not.toContain(stripeWhSecret);
+    expect(cfg.webhooks.stripeWebhookUrl).toContain('/v1/webhooks/stripe/sohoroasters');
+
+    // 3. Create a £24.50 item (2450 pence) and guest order
+    const mkItem = await req('POST', '/v1/menu', {
+      token: ukOwner.accessToken,
+      body: {
+        sku: 'SOHO-FLIGHT-01',
+        name: 'Single Origin Tasting Flight',
+        category: 'Coffee',
+        station: 'bar',
+        priceKes: 2450,
+        available: true,
+      },
+    });
+    expect(mkItem.status).toBe(201);
+    const itemRow = await env.DB.prepare(
+      `SELECT id FROM menu_items WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'sohoroasters') AND sku = 'SOHO-FLIGHT-01'`
+    ).first<{ id: string }>();
+    expect(itemRow?.id).toBeTruthy();
+
+    const ordRes = await req('POST', '/v1/public/orders', {
+      host: 'sohoroasters.7starlabs.com',
+      body: {
+        idempotencyKey: 'phase19-a2-soho-001',
+        tableLabel: 'Bar-4',
+        guestName: 'Charlotte Taylor',
+        guestPhone: '447700900789',
+        items: [{ menuItemId: itemRow!.id, quantity: 1 }],
+      },
+    });
+    expect(ordRes.status).toBe(201);
+    const sohoOrder = (ordRes.json.data as { order: { id: string; total_kes: number } }).order;
+    expect(sohoOrder.total_kes).toBe(2450);
+
+    // 4. Initialize Stripe Checkout Session and verify exact GBP pence payload
+    const origFetch = globalThis.fetch;
+    let capturedForm = '';
+    let mockStripeSession = {
+      id: 'cs_test_soho_001',
+      payment_status: 'paid',
+      currency: 'gbp',
+      amount_total: 2450,
+      payment_intent: 'pi_soho_991',
+    };
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://api.stripe.com/v1/checkout/sessions' && init?.method === 'POST') {
+        capturedForm = String(init.body ?? '');
+        return new Response(
+          JSON.stringify({ id: 'cs_test_soho_001', url: 'https://checkout.stripe.com/c/pay/cs_test_soho_001' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url === 'https://api.stripe.com/v1/checkout/sessions/cs_test_soho_001') {
+        return new Response(JSON.stringify(mockStripeSession), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return origFetch(input as RequestInfo, init);
+    }) as typeof fetch;
+
+    try {
+      const initCard = await req('POST', `/v1/public/orders/${sohoOrder.id}/card-checkout`, {
+        host: 'sohoroasters.7starlabs.com',
+        body: { customerEmail: 'charlotte@example.co.uk' },
+      });
+      expect(initCard.status).toBe(201);
+      const initData = initCard.json.data as {
+        mode: string;
+        provider: string;
+        reference: string;
+        checkoutUrl: string;
+        message: string;
+      };
+      expect(initData.mode).toBe('card_live');
+      expect(initData.provider).toBe('stripe');
+      expect(initData.reference).toBe('cs_test_soho_001');
+      expect(initData.checkoutUrl).toBe('https://checkout.stripe.com/c/pay/cs_test_soho_001');
+      expect(initData.message).toContain('Stripe');
+
+      const sentParams = new URLSearchParams(capturedForm);
+      expect(sentParams.get('line_items[0][price_data][currency]')).toBe('gbp');
+      expect(sentParams.get('line_items[0][price_data][unit_amount]')).toBe('2450');
+      expect(sentParams.get('success_url')).toContain('session_id={CHECKOUT_SESSION_ID}');
+
+      // 5. Webhook signature & replay verification
+      const { hmacSha256Hex } = await import('../apps/api/src/lib/crypto.ts');
+      const webhookPayload = JSON.stringify({
+        id: 'evt_soho_001',
+        type: 'checkout.session.completed',
+        data: { object: { id: 'cs_test_soho_001', payment_status: 'paid' } },
+      });
+
+      const sendStripeWh = async (sigHeader: string) => {
+        const res = await app.request(
+          'https://api.7starlabs.com/v1/webhooks/stripe/sohoroasters',
+          {
+            method: 'POST',
+            headers: {
+              host: 'api.7starlabs.com',
+              'Content-Type': 'application/json',
+              ...(sigHeader ? { 'Stripe-Signature': sigHeader } : {}),
+            },
+            body: webhookPayload,
+          },
+          env
+        );
+        return { status: res.status, json: (await res.json()) as Record<string, unknown> };
+      };
+
+      // Missing signature -> 401
+      expect((await sendStripeWh('')).status).toBe(401);
+
+      // Forged signature -> 401
+      const nowSec = Math.floor(Date.now() / 1000);
+      expect((await sendStripeWh(`t=${nowSec},v1=${'a'.repeat(64)}`)).status).toBe(401);
+
+      // Stale timestamp (> 5 min replay window) -> 401
+      const staleTs = nowSec - 600;
+      const staleSig = await hmacSha256Hex(stripeWhSecret, `${staleTs}.${webhookPayload}`);
+      expect((await sendStripeWh(`t=${staleTs},v1=${staleSig}`)).status).toBe(401);
+
+      // Valid signature + underpayment -> 422 rejected
+      const freshSig = await hmacSha256Hex(stripeWhSecret, `${nowSec}.${webhookPayload}`);
+      const validHeader = `t=${nowSec},v1=${freshSig}`;
+      mockStripeSession = {
+        id: 'cs_test_soho_001',
+        payment_status: 'paid',
+        currency: 'gbp',
+        amount_total: 1200,
+        payment_intent: 'pi_soho_underpaid',
+      };
+      const underpayRes = await sendStripeWh(validHeader);
+      expect(underpayRes.status).toBe(422);
+
+      // Valid signature + wrong currency -> 422 rejected
+      mockStripeSession = {
+        id: 'cs_test_soho_001',
+        payment_status: 'paid',
+        currency: 'usd',
+        amount_total: 2450,
+        payment_intent: 'pi_soho_usd',
+      };
+      const wrongCurRes = await sendStripeWh(validHeader);
+      expect(wrongCurRes.status).toBe(422);
+
+      // Valid signature + exact GBP amount -> 200 settled + ticket spawned
+      mockStripeSession = {
+        id: 'cs_test_soho_001',
+        payment_status: 'paid',
+        currency: 'gbp',
+        amount_total: 2450,
+        payment_intent: 'pi_soho_991',
+      };
+      const settledRes = await sendStripeWh(validHeader);
+      expect(settledRes.status).toBe(200);
+      const settledData = settledRes.json.data as {
+        settled: boolean;
+        idempotentReplay: boolean;
+        providerReceipt: string;
+        paidAmountKes: number;
+        tickets: unknown[];
+      };
+      expect(settledData.settled).toBe(true);
+      expect(settledData.idempotentReplay).toBe(false);
+      expect(settledData.providerReceipt).toBe('STR-PI_SOHO_991');
+      expect(settledData.paidAmountKes).toBe(2450);
+      expect(settledData.tickets.length).toBe(1);
+
+      // Idempotent replay -> 200 with idempotentReplay: true
+      const replayRes = await sendStripeWh(validHeader);
+      expect(replayRes.status).toBe(200);
+      expect((replayRes.json.data as { idempotentReplay: boolean }).idempotentReplay).toBe(true);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    // 6. Verify /pos & /pay render Stripe UI hooks cleanly
+    const ukPos = await app.request('https://sohoroasters.7starlabs.com/pos', { headers: { host: 'sohoroasters.7starlabs.com' } }, env);
+    const ukPosHtml = await ukPos.text();
+    expect(ukPosHtml).toContain('cgStripePub');
+    expect(ukPosHtml).toContain('cgStripeWhSec');
+    const ukPay = await app.request('https://sohoroasters.7starlabs.com/pay', { headers: { host: 'sohoroasters.7starlabs.com' } }, env);
+    expect(await ukPay.text()).toContain("qs.get('session_id')");
+  });
 });
 
 interface WhatsAppAiFailoverResultLike {
