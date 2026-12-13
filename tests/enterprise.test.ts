@@ -8942,6 +8942,115 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     expect(htmlBAfter).toContain('<model-viewer src="https://cdn.example.com/item-b/reconstructed.glb"');
     expect(htmlBAfter).toContain('AI 3D Preview (Beta, Owner Approved)');
   });
+
+  it('58. Phase 23 (E) AI Marketing Pack: draft copy & 9:16 script, owner approval sync to attribution, paid order tracking & weekly summary', async () => {
+    const owner = await login('the_tribe_lounge', 'owner', 'OwnerPass#2026');
+    const menuRes = await req('GET', '/v1/menu', { token: owner.accessToken });
+    const items = (menuRes.json.data as { items: Array<{ id: string; sku: string; name: string; price_kes: number }> }).items;
+    const item = items[0]!;
+
+    // 1. Generate draft AI Marketing Pack (always draft, never auto-buys ads)
+    const genRes = await req('POST', '/v1/erp/marketing/packs/generate', {
+      token: owner.accessToken,
+      body: {
+        channel: 'meta_ig_fb',
+        objective: 'store_sales',
+        menuItemId: item.id,
+        offerSummary: 'Weekend VIP Bottle & Grill Special',
+        targetAudience: 'Nairobi nightlife & dining regulars',
+        budgetMinor: 5000,
+        tone: 'direct_response',
+      },
+    });
+    expect(genRes.status).toBe(201);
+    const pack = genRes.json.data as {
+      id: string;
+      campaignRef: string;
+      status: string;
+      trackedUrl: string;
+      instantTrackedUrl: string;
+      headlines: string[];
+      primaryCopies: string[];
+      videoScript9x16: string;
+      visualBrief: string;
+      requiresOwnerApproval: boolean;
+      directAdBuyingAvailable: boolean;
+    };
+    expect(pack.status).toBe('draft');
+    expect(pack.requiresOwnerApproval).toBe(true);
+    expect(pack.directAdBuyingAvailable).toBe(false);
+    expect(pack.campaignRef).toMatch(/^MKT-\d{6}$/);
+    expect(pack.headlines.length).toBe(3);
+    expect(pack.primaryCopies.length).toBe(3);
+    expect(pack.videoScript9x16).toContain('[0-3s HOOK');
+    expect(pack.trackedUrl).toContain(`?ad=${pack.campaignRef}`);
+    expect(pack.instantTrackedUrl).toContain(`/t/the_tribe_lounge/p/`);
+
+    // 2. Owner approves pack -> syncs into agency_ad_campaigns for closed-loop attribution
+    const approveRes = await req('POST', `/v1/erp/marketing/packs/${pack.id}/decide`, {
+      token: owner.accessToken,
+      body: {
+        decision: 'approve',
+        budgetMinor: 5000,
+      },
+    });
+    expect(approveRes.status).toBe(200);
+    expect((approveRes.json.data as { status: string }).status).toBe('approved');
+
+    // 3. Place & pay an order carrying the tracked ?ad=MKT-xxxxxx campaignRef
+    const qty = 2;
+    const expectedTotal = item.price_kes * qty;
+    const ordRes = await req('POST', '/v1/orders', {
+      token: owner.accessToken,
+      body: {
+        idempotencyKey: 'idem_mkt_pack_order_001',
+        tableLabel: 'VIP-01',
+        guestName: 'Ad Click Buyer',
+        items: [{ menuItemId: item.id, quantity: qty }],
+        adCampaignRef: pack.campaignRef,
+        attributionChannel: 'paid_ads',
+        immediatePayment: {
+          paymentMethod: 'cash',
+          paidAmountKes: expectedTotal,
+          providerReceipt: 'CASH-MKT-001',
+        },
+      },
+    });
+    expect(ordRes.status).toBe(201);
+
+    // 4. List packs & weekly marketing summary reflect verified paid revenue + honest directAdBuyingAvailable: false
+    const listRes = await req('GET', '/v1/erp/marketing/packs', { token: owner.accessToken });
+    expect(listRes.status).toBe(200);
+    const listed = (listRes.json.data as unknown as Array<{
+      id: string;
+      status: string;
+      paidOrdersAttributed: number;
+      attributedRevenueMinor: number;
+      returnMultiple: number | null;
+    }>).find((p) => p.id === pack.id);
+    expect(listed?.status).toBe('approved');
+    expect(listed?.paidOrdersAttributed).toBe(1);
+    expect(listed?.attributedRevenueMinor).toBe(expectedTotal);
+    expect(listed?.returnMultiple).toBe(Number((expectedTotal / 5000).toFixed(2)));
+
+    const weeklyRes = await req('GET', '/v1/erp/marketing/weekly-summary', { token: owner.accessToken });
+    expect(weeklyRes.status).toBe(200);
+    const weekly = weeklyRes.json.data as {
+      approvedPacksCount: number;
+      selfReportedBudgetMinor: number;
+      last7Days: { paidOrdersAttributed: number; attributedRevenueMinor: number };
+      allTime: { paidOrdersAttributed: number; attributedRevenueMinor: number; verifiedReturnMultiple: number | null };
+      topCampaign: { campaignRef: string; attributedRevenueMinor: number } | null;
+      directAdBuyingAvailable: boolean;
+    };
+    expect(weekly.approvedPacksCount).toBe(1);
+    expect(weekly.selfReportedBudgetMinor).toBe(5000);
+    expect(weekly.last7Days.paidOrdersAttributed).toBe(1);
+    expect(weekly.last7Days.attributedRevenueMinor).toBe(expectedTotal);
+    expect(weekly.allTime.verifiedReturnMultiple).toBe(Number((expectedTotal / 5000).toFixed(2)));
+    expect(weekly.topCampaign?.campaignRef).toBe(pack.campaignRef);
+    expect(weekly.directAdBuyingAvailable).toBe(false);
+  });
 });
 
 interface WhatsAppAiFailoverResultLike {

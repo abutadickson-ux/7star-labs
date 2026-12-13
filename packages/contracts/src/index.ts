@@ -1881,6 +1881,29 @@ export const DecideProductVisualSchema = z.object({
 });
 
 // ---------------------------------------------------------------------------
+// Phase 23 (E): AI Marketing Pack (Owner-Approved Copy, 9:16 Scripts,
+//   Tracked Attribution Links & Weekly Performance Summary)
+// ---------------------------------------------------------------------------
+export const GenerateAiMarketingPackSchema = z.object({
+  channel: z.enum(['meta_ig_fb', 'tiktok_ads', 'google_search_maps', 'whatsapp_broadcast']).default('meta_ig_fb'),
+  objective: z.enum(['store_sales', 'bookings_leads', 'slow_day_offer', 'new_product_launch']).default('store_sales'),
+  offerSummary: z.string().trim().min(5).max(200),
+  targetAudience: z.string().trim().max(140).default('Local buyers within 10km'),
+  menuItemId: z.string().trim().max(64).optional().or(z.literal('')),
+  budgetMinor: z.number().int().min(0).max(500_000_000).default(0),
+  tone: z.enum(['direct_response', 'warm_local', 'premium_minimal']).default('direct_response'),
+});
+
+export const DecideAiMarketingPackSchema = z.object({
+  decision: z.enum(['approve', 'pause', 'archive']),
+  headlines: z.array(z.string().trim().min(3).max(120)).min(1).max(5).optional(),
+  primaryCopies: z.array(z.string().trim().min(10).max(600)).min(1).max(5).optional(),
+  videoScript9x16: z.string().trim().max(3000).optional(),
+  visualBrief: z.string().trim().max(1500).optional(),
+  budgetMinor: z.number().int().min(0).max(500_000_000).optional(),
+});
+
+// ---------------------------------------------------------------------------
 // Structured Error Contract
 // ---------------------------------------------------------------------------
 export interface ApiErrorEnvelope {

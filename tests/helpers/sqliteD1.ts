@@ -226,6 +226,7 @@ function loadCombinedSchemaSql(): string {
     'migrations/0023_phase20_practical_odoo_gaps.sql',
     'migrations/0024_phase21_ai_seo_foundations.sql',
     'migrations/0025_phase22_product_visuals_360_3d.sql',
+    'migrations/0026_phase23_ai_marketing_packs.sql',
   ];
   CACHED_COMBINED_SCHEMA_SQL = files.map((f) => readFileSync(resolve(f), 'utf8')).join('\n');
   return CACHED_COMBINED_SCHEMA_SQL;

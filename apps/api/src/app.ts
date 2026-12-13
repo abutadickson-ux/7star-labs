@@ -144,6 +144,8 @@ import {
   UpsertModel3dSchema,
   RequestAi3dBetaJobSchema,
   DecideProductVisualSchema,
+  GenerateAiMarketingPackSchema,
+  DecideAiMarketingPackSchema,
 } from '../../../packages/contracts/src/index.ts';
 import { sha256Hex } from './lib/crypto.ts';
 import { listCountryProfiles } from './lib/countryProfiles.ts';
@@ -231,6 +233,12 @@ import {
   upsertModel3dAsset,
   upsertTurntable360Asset,
 } from './services/productVisualsService.ts';
+import {
+  decideAiMarketingPack,
+  generateAiMarketingPack,
+  getWeeklyMarketingSummary,
+  listAiMarketingPacks,
+} from './services/aiMarketingPackService.ts';
 import {
   getExecutiveAnalytics,
   getOpsPulse,
@@ -3581,6 +3589,31 @@ export function createApp(): Hono<AppContextEnv> {
   app.post('/v1/erp/visuals/:id/decide', requireAuth, requirePermission('menu:write'), async (c) => {
     const body = await parseJsonBody(c, DecideProductVisualSchema);
     const data = await decideProductVisualAsset(c.env, getPrincipal(c), c.req.param('id'), body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  // -------------------------------------------------------------------------
+  // Phase 23 (E): AI Marketing Pack — Copy, 9:16 Scripts, Tracked Links & Weekly Attribution
+  // -------------------------------------------------------------------------
+  app.get('/v1/erp/marketing/packs', requireAuth, requirePermission('reports:read'), async (c) => {
+    const data = await listAiMarketingPacks(c.env, getPrincipal(c).tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/marketing/packs/generate', requireAuth, requirePermission('menu:write'), async (c) => {
+    const body = await parseJsonBody(c, GenerateAiMarketingPackSchema);
+    const data = await generateAiMarketingPack(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/marketing/packs/:id/decide', requireAuth, requirePermission('menu:write'), async (c) => {
+    const body = await parseJsonBody(c, DecideAiMarketingPackSchema);
+    const data = await decideAiMarketingPack(c.env, getPrincipal(c), c.req.param('id'), body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  app.get('/v1/erp/marketing/weekly-summary', requireAuth, requirePermission('reports:read'), async (c) => {
+    const data = await getWeeklyMarketingSummary(c.env, getPrincipal(c).tenantId);
     return c.json({ ok: true, data });
   });
 
