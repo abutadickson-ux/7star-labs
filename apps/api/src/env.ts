@@ -61,4 +61,7 @@ export interface AppEnv {
   DARAJA_B2C_INITIATOR_NAME?: string;
   DARAJA_B2C_SECURITY_CREDENTIAL?: string;
   DARAJA_B2C_RESULT_URL?: string;
+  // Phase 19 (A3): Transactional Email OTP Transport (Resend)
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
 }

@@ -1291,7 +1291,17 @@ export const VerifyCardCheckoutSchema = z.object({
   orderTrackingId: z.string().trim().max(140).optional(),
 });
 
-export const CompetitorSourceEnum = z.enum(['auto', 'simbapos', 'uzapoint', 'loyverse', 'micros', 'csv']);
+export const CompetitorSourceEnum = z.enum([
+  'auto',
+  'simbapos',
+  'uzapoint',
+  'loyverse',
+  'micros',
+  'shopify',
+  'woocommerce',
+  'square',
+  'csv',
+]);
 export type CompetitorSource = z.infer<typeof CompetitorSourceEnum>;
 
 export const CompetitorCatalogImportSchema = z.object({
@@ -1622,6 +1632,53 @@ export const UpdateVisibilitySettingsSchema = z.object({
 
 export const OwnerQuickCommandSchema = z.object({
   commandText: z.string().trim().min(2).max(160),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 19 (A3): Global Self-Serve Business Signup & AI Product Descriptions
+// ---------------------------------------------------------------------------
+export const SelfServeSignupStartSchema = z.object({
+  email: z.string().trim().email().max(140),
+  phone: z.string().trim().max(32).default(''),
+  businessName: z.string().trim().min(2).max(100),
+  requestedSlug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(3)
+    .max(36)
+    .regex(/^[a-z0-9][a-z0-9_-]{1,34}[a-z0-9]$/, 'Business handle must use lowercase letters, numbers, hyphens, or underscores.'),
+  countryCode: z.string().trim().toUpperCase().length(2),
+  industryMode: IndustryModeEnum.default('hospitality'),
+  ownerFullName: z.string().trim().min(2).max(100),
+  ownerUsername: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(3)
+    .max(40)
+    .regex(/^[a-z0-9._-]+$/)
+    .default('owner'),
+  location: z.string().trim().max(120).default(''),
+});
+
+export const SelfServeSignupCompleteSchema = z.object({
+  signupId: z.string().trim().min(6).max(64),
+  otpCode: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit verification code.'),
+  ownerPassword: z.string().min(10).max(128),
+  seedStarterCatalog: z.boolean().default(true),
+});
+
+export const GenerateAiCatalogDescriptionsSchema = z.object({
+  menuItemIds: z.array(z.string().trim().min(3).max(64)).max(25).optional(),
+  onlyMissing: z.boolean().default(true),
+  tone: z.enum(['clear_and_direct', 'warm_hospitality', 'luxury_boutique']).default('clear_and_direct'),
+  limit: z.number().int().min(1).max(25).default(15),
+});
+
+export const DecideAiCatalogDescriptionSchema = z.object({
+  decision: z.enum(['approve', 'reject']),
+  editedDescription: z.string().trim().max(500).optional(),
 });
 
 // ---------------------------------------------------------------------------

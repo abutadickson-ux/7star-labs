@@ -118,6 +118,10 @@ import {
   ResolvePrivateReviewSchema,
   SubmitPublicReviewSchema,
   UpdateVisibilitySettingsSchema,
+  SelfServeSignupStartSchema,
+  SelfServeSignupCompleteSchema,
+  GenerateAiCatalogDescriptionsSchema,
+  DecideAiCatalogDescriptionSchema,
 } from '../../../packages/contracts/src/index.ts';
 import { sha256Hex } from './lib/crypto.ts';
 import { listCountryProfiles } from './lib/countryProfiles.ts';
@@ -368,6 +372,15 @@ import {
   importCompetitorCatalogAndBom,
 } from './services/onboardingMigrationService.ts';
 import {
+  checkSlugAvailability,
+  completeSelfServeSignup,
+  decideAiCatalogDescriptionDraft,
+  draftAiCatalogDescriptions,
+  listAiCatalogDescriptionDrafts,
+  startSelfServeSignup,
+} from './services/selfServeOnboardingService.ts';
+import { renderSelfServeStartHtml } from './web/selfServeStartRenderer.ts';
+import {
   listOutboxDeliveries,
   processDueOutboxEvents,
   retryOutboxEvent,
@@ -590,6 +603,37 @@ export function createApp(): Hono<AppContextEnv> {
     return c.html(renderClientOpsHtml(hostTenant));
   });
 
+  app.get('/start', (c) => {
+    const apiOrigin = c.env.PLATFORM_API_ORIGIN ?? 'https://api.7starlabs.com';
+    return c.html(renderSelfServeStartHtml(apiOrigin));
+  });
+
+  // Path-scoped instant access for newly signed-up global tenants before custom subdomain DNS propagates
+  app.get('/t/:slug', async (c) => {
+    const tenant = await resolveTenantBySlugOrHost(c.env, c.req.param('slug'));
+    return c.html(renderClientHubHtml(tenant));
+  });
+
+  app.get('/t/:slug/pos', async (c) => {
+    const tenant = await resolveTenantBySlugOrHost(c.env, c.req.param('slug'));
+    return c.html(renderStaffPosPwaHtml(tenant));
+  });
+
+  app.get('/t/:slug/pay', async (c) => {
+    const tenant = await resolveTenantBySlugOrHost(c.env, c.req.param('slug'));
+    return c.html(renderClientPayHtml(tenant));
+  });
+
+  app.get('/t/:slug/join', async (c) => {
+    const tenant = await resolveTenantBySlugOrHost(c.env, c.req.param('slug'));
+    return c.html(renderClientJoinHtml(tenant));
+  });
+
+  app.get('/t/:slug/review', async (c) => {
+    const tenant = await resolveTenantBySlugOrHost(c.env, c.req.param('slug'));
+    return c.html(renderClientReviewHtml(tenant));
+  });
+
   app.get('/pos', async (c) => {
     const hostTenant = await resolveTenantByHost(c.env, c.req.header('host'));
     if (!hostTenant) {
@@ -674,6 +718,24 @@ export function createApp(): Hono<AppContextEnv> {
         countries: listCountryProfiles(),
       },
     });
+  });
+
+  app.get('/v1/public/signup/check-slug', async (c) => {
+    const data = await checkSlugAvailability(c.env, c.req.query('slug') ?? '');
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/public/signup/start', async (c) => {
+    const body = await parseJsonBody(c, SelfServeSignupStartSchema);
+    const data = await startSelfServeSignup(c.env, body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/public/signup/complete', async (c) => {
+    const body = await parseJsonBody(c, SelfServeSignupCompleteSchema);
+    const data = await completeSelfServeSignup(c.env, body, getMeta(c));
+    flushTenantOutboxIfWorker(c, asTenantId(data.tenant.id));
+    return c.json({ ok: true, data }, 201);
   });
 
   app.get('/v1/public/venue', async (c) => {
@@ -1727,6 +1789,23 @@ export function createApp(): Hono<AppContextEnv> {
     const body = await parseJsonBody(c, CompetitorCatalogImportSchema);
     const data = await importCompetitorCatalogAndBom(c.env, getPrincipal(c), body, getMeta(c));
     return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/onboarding/ai-descriptions/draft', requireAuth, requirePermission('menu:write'), async (c) => {
+    const body = await parseJsonBody(c, GenerateAiCatalogDescriptionsSchema);
+    const data = await draftAiCatalogDescriptions(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.get('/v1/erp/onboarding/ai-descriptions', requireAuth, requirePermission('menu:write'), async (c) => {
+    const data = await listAiCatalogDescriptionDrafts(c.env, getPrincipal(c), c.req.query('status'));
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/onboarding/ai-descriptions/:id/decide', requireAuth, requirePermission('menu:write'), async (c) => {
+    const body = await parseJsonBody(c, DecideAiCatalogDescriptionSchema);
+    const data = await decideAiCatalogDescriptionDraft(c.env, getPrincipal(c), c.req.param('id'), body, getMeta(c));
+    return c.json({ ok: true, data });
   });
 
   // -------------------------------------------------------------------------

@@ -199,17 +199,17 @@ export async function importCompetitorCatalogAndBom(
 
   if (hasHeader) {
     firstCols.forEach((col, idx) => {
-      if (colIdx.sku === -1 && /\b(sku|item\s*code|product\s*code|plu|code)\b/.test(col) && !col.includes('barcode')) {
+      if (colIdx.sku === -1 && /\b(sku|variant\s*sku|item\s*code|product\s*code|plu|code)\b/.test(col) && !col.includes('barcode')) {
         colIdx.sku = idx;
-      } else if (colIdx.barcode === -1 && /\b(barcode|ean|upc)\b/.test(col)) {
+      } else if (colIdx.barcode === -1 && /\b(barcode|variant\s*barcode|ean|upc|gtin)\b/.test(col)) {
         colIdx.barcode = idx;
-      } else if (colIdx.name === -1 && /\b(item\s*name|product\s*name|menu\s*item|name|item|product|description|title)\b/.test(col)) {
+      } else if (colIdx.name === -1 && /\b(item\s*name|product\s*name|menu\s*item|title|name|item|product|description)\b/.test(col) && !col.includes('body')) {
         colIdx.name = idx;
-      } else if (colIdx.category === -1 && /\b(category|cat|group|department|dept|section|family)\b/.test(col)) {
+      } else if (colIdx.category === -1 && /\b(product\s*category|categories|category|type|cat|group|department|dept|section|family)\b/.test(col)) {
         colIdx.category = idx;
-      } else if (colIdx.price === -1 && /\b(selling\s*price|unit\s*price|retail\s*price|price\s*kes|price|selling|retail|amount|rate)\b/.test(col)) {
+      } else if (colIdx.price === -1 && /\b(variant\s*price|regular\s*price|sale\s*price|selling\s*price|unit\s*price|retail\s*price|price\s*kes|price|selling|retail|amount|rate)\b/.test(col)) {
         colIdx.price = idx;
-      } else if (colIdx.cost === -1 && /\b(buying\s*price|cost\s*price|unit\s*cost|wholesale|cost|buying)\b/.test(col)) {
+      } else if (colIdx.cost === -1 && /\b(cost\s*per\s*item|buying\s*price|cost\s*price|unit\s*cost|wholesale|cost|buying)\b/.test(col)) {
         colIdx.cost = idx;
       } else if (colIdx.station === -1 && /\b(station|printer|kot|prep|location)\b/.test(col)) {
         colIdx.station = idx;

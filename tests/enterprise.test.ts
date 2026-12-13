@@ -6927,7 +6927,7 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
   });
 
   it('48. validates 100% inline <script> syntax + DOM IDs across all client & staff pages, supports friendly business-name/copy-paste login, and hides internal architecture jargon', async () => {
-    const pages = ['/pos', '/ops', '/', '/join', '/card/VIP-84F2A1', '/pay', '/reserve', '/review'];
+    const pages = ['/pos', '/ops', '/', '/join', '/card/VIP-84F2A1', '/pay', '/reserve', '/review', '/start'];
     const forbiddenArchitectureJargon = [
       'AES-256-GCM',
       'PBKDF2',
@@ -8256,6 +8256,176 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     expect(ukPosHtml).toContain('cgStripeWhSec');
     const ukPay = await app.request('https://sohoroasters.7starlabs.com/pay', { headers: { host: 'sohoroasters.7starlabs.com' } }, env);
     expect(await ukPay.text()).toContain("qs.get('session_id')");
+  });
+
+  it('54. Phase 19 (A3): Global self-serve business signup, Resend email OTP, Shopify/WooCommerce CSV import & owner-approved AI product descriptions', async () => {
+    // 1. Live slug check rejects reserved & existing handles, approves available handle
+    const reserved = await req('GET', '/v1/public/signup/check-slug?slug=api');
+    expect(reserved.status).toBe(200);
+    expect((reserved.json.data as { available: boolean }).available).toBe(false);
+
+    const taken = await req('GET', '/v1/public/signup/check-slug?slug=the_tribe_lounge');
+    expect((taken.json.data as { available: boolean }).available).toBe(false);
+
+    const free = await req('GET', '/v1/public/signup/check-slug?slug=dubai-bloom');
+    expect((free.json.data as { available: boolean; instantPortalUrl: string }).available).toBe(true);
+    expect((free.json.data as { instantPortalUrl: string }).instantPortalUrl).toContain('/t/dubai-bloom/pos');
+
+    // 2. Start self-serve signup for a UAE (AED, Stripe) boutique with mocked Resend email transport
+    let capturedOtp = '';
+    const origFetch = globalThis.fetch;
+    env.RESEND_API_KEY = 're_test_7star_mock_key';
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://api.resend.com/emails') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { subject?: string; text?: string };
+        const m = String(body.text || '').match(/(\d{6})/);
+        if (m) capturedOtp = m[1]!;
+        return new Response(JSON.stringify({ id: 'em_mock_001' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return origFetch(input as RequestInfo, init);
+    }) as typeof fetch;
+
+    let signupId = '';
+    try {
+      const startRes = await req('POST', '/v1/public/signup/start', {
+        body: {
+          email: 'layla@dubaibloom.ae',
+          phone: '+971501234567',
+          businessName: 'Dubai Bloom Boutique',
+          requestedSlug: 'dubai-bloom',
+          countryCode: 'AE',
+          industryMode: 'retail_pharmacy',
+          ownerFullName: 'Layla Al Mansoori',
+          ownerUsername: 'owner',
+          location: 'Downtown Dubai',
+        },
+      });
+      expect(startRes.status).toBe(201);
+      const sd = startRes.json.data as {
+        signupId: string;
+        deliveryChannel: string;
+        emailTransportConfigured: boolean;
+        country: { currency: string; taxRateBps: number };
+      };
+      signupId = sd.signupId;
+      expect(sd.deliveryChannel).toBe('resend_email');
+      expect(sd.emailTransportConfigured).toBe(true);
+      expect(sd.country.currency).toBe('AED');
+      expect(sd.country.taxRateBps).toBe(500);
+      expect(capturedOtp).toMatch(/^\d{6}$/);
+      // Never leak plaintext OTP in HTTP response
+      expect(JSON.stringify(startRes.json)).not.toContain(capturedOtp);
+    } finally {
+      globalThis.fetch = origFetch;
+      delete env.RESEND_API_KEY;
+    }
+
+    // 3. Wrong OTP is rejected cleanly; valid OTP provisions live UAE tenant + issues JWT
+    const badOtp = await req('POST', '/v1/public/signup/complete', {
+      body: {
+        signupId,
+        otpCode: capturedOtp === '000000' ? '111111' : '000000',
+        ownerPassword: 'DubaiBloom#2026!x',
+        seedStarterCatalog: false,
+      },
+    });
+    expect(badOtp.status).toBe(400);
+
+    const completeRes = await req('POST', '/v1/public/signup/complete', {
+      body: {
+        signupId,
+        otpCode: capturedOtp,
+        ownerPassword: 'DubaiBloom#2026!x',
+        seedStarterCatalog: false,
+      },
+    });
+    expect(completeRes.status).toBe(201);
+    const cd = completeRes.json.data as {
+      tenant: {
+        id: string;
+        slug: string;
+        currency: string;
+        moneyExponent: number;
+        recommendedCardProvider: string;
+        instantPosUrl: string;
+      };
+      auth: { accessToken: string };
+    };
+    expect(cd.tenant.slug).toBe('dubai-bloom');
+    expect(cd.tenant.currency).toBe('AED');
+    expect(cd.tenant.moneyExponent).toBe(2);
+    expect(cd.tenant.recommendedCardProvider).toBe('stripe');
+    expect(cd.auth.accessToken).toBeTruthy();
+
+    // Instant path-scoped POS works immediately on api.7starlabs.com without waiting for DNS
+    const instantPos = await app.request('https://api.7starlabs.com/t/dubai-bloom/pos', {
+      headers: { host: 'api.7starlabs.com' },
+    }, env);
+    expect(instantPos.status).toBe(200);
+    expect(await instantPos.text()).toContain('"currency":"AED"');
+
+    // 4. Import Shopify Products CSV with decimal AED prices
+    const shopifyCsv = [
+      'Handle,Title,Body (HTML),Vendor,Product Category,Type,Variant SKU,Variant Price,Cost per item,Variant Barcode',
+      'oud-elixir,Royal Oud Elixir 100ml,<p>Oud</p>,Dubai Bloom,Fragrance,Perfume,OUD-100,245.50,82.00,6291100012345',
+      'silk-scarf,Desert Silk Scarf,<p>Silk</p>,Dubai Bloom,Accessories,Scarves,SLK-01,120.00,38.50,6291100012352',
+    ].join('\n');
+
+    const shopifyImp = await req('POST', '/v1/erp/onboarding/import-catalog', {
+      token: cd.auth.accessToken,
+      body: {
+        rawText: shopifyCsv,
+        sourceSystem: 'shopify',
+        autoBuildBom: false,
+        defaultOpeningPacks: 5,
+        defaultParPacks: 2,
+      },
+    });
+    expect(shopifyImp.status).toBe(201);
+    const oudItem = await env.DB.prepare(
+      `SELECT id, price_kes, description FROM menu_items WHERE tenant_id = ? AND sku = 'OUD-100'`
+    ).bind(cd.tenant.id).first<{ id: string; price_kes: number; description: string }>();
+    expect(oudItem?.price_kes).toBe(24550); // 245.50 AED in fils
+    expect(oudItem?.description).toBe(''); // Not auto-overwritten yet
+
+    // 5. Draft AI product descriptions (pending owner approval — live catalog still untouched!)
+    const draftRes = await req('POST', '/v1/erp/onboarding/ai-descriptions/draft', {
+      token: cd.auth.accessToken,
+      body: { onlyMissing: true, tone: 'luxury_boutique', limit: 10 },
+    });
+    expect(draftRes.status).toBe(201);
+    const drafts = (draftRes.json.data as { drafts: Array<{ id: string; menuItemId: string; draftDescription: string }> }).drafts;
+    expect(drafts.length).toBe(2);
+
+    // Still empty on live menu_items before owner approves!
+    const beforeApprove = await env.DB.prepare(`SELECT description FROM menu_items WHERE id = ?`)
+      .bind(oudItem!.id)
+      .first<{ description: string }>();
+    expect(beforeApprove?.description).toBe('');
+
+    // Owner approves Oud draft with custom polish -> published to live menu_items!
+    const oudDraft = drafts.find((d) => d.menuItemId === oudItem!.id)!;
+    const approveRes = await req('POST', `/v1/erp/onboarding/ai-descriptions/${oudDraft.id}/decide`, {
+      token: cd.auth.accessToken,
+      body: {
+        decision: 'approve',
+        editedDescription: 'Royal Oud Elixir 100ml — handcrafted in Dubai, available in store and online.',
+      },
+    });
+    expect(approveRes.status).toBe(200);
+    const afterApprove = await env.DB.prepare(`SELECT description FROM menu_items WHERE id = ?`)
+      .bind(oudItem!.id)
+      .first<{ description: string }>();
+    expect(afterApprove?.description).toBe('Royal Oud Elixir 100ml — handcrafted in Dubai, available in store and online.');
+
+    // 6. Public /start self-serve wizard renders cleanly on api.7starlabs.com
+    const startPage = await app.request('https://api.7starlabs.com/start', { headers: { host: 'api.7starlabs.com' } }, env);
+    expect(startPage.status).toBe(200);
+    expect(await startPage.text()).toContain('Launch Your Business Hub in 5 Minutes');
   });
 });
 
