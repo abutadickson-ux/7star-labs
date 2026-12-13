@@ -5,6 +5,7 @@ import { AppError } from '../lib/errors.ts';
 import { buildAuditStatement } from './audit.ts';
 import type { RequestMeta } from './authService.ts';
 import { getTenantClientOrigin, type PublicTenantRow } from './domainService.ts';
+import { buildApprovedProductVisualViewerHtml } from './productVisualsService.ts';
 
 function genId(prefix: string): string {
   return `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
@@ -729,8 +730,12 @@ export async function renderProductSeoPage(
     },
   };
 
+  const approvedVisualHtml =
+    options?.visualViewerHtml ??
+    (await buildApprovedProductVisualViewerHtml(env, tenant.id, item.id, item.name, imageUrl));
+
   const visualBlock =
-    options?.visualViewerHtml ||
+    approvedVisualHtml ||
     `<div class="media-box"><img src="${escHtml(imageUrl)}" alt="${escHtml(item.name)}" loading="eager" /></div>`;
 
   return `<!DOCTYPE html>

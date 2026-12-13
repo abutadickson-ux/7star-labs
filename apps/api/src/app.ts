@@ -140,6 +140,10 @@ import {
   UpsertTenantSeoProfileSchema,
   GenerateAiSeoDraftsSchema,
   DecideAiSeoDraftSchema,
+  UpsertTurntable360Schema,
+  UpsertModel3dSchema,
+  RequestAi3dBetaJobSchema,
+  DecideProductVisualSchema,
 } from '../../../packages/contracts/src/index.ts';
 import { sha256Hex } from './lib/crypto.ts';
 import { listCountryProfiles } from './lib/countryProfiles.ts';
@@ -220,6 +224,13 @@ import {
   renderTenantSitemapXml,
   upsertTenantSeoProfile,
 } from './services/seoEngineService.ts';
+import {
+  decideProductVisualAsset,
+  listProductVisualAssets,
+  requestAi3dBetaAsset,
+  upsertModel3dAsset,
+  upsertTurntable360Asset,
+} from './services/productVisualsService.ts';
 import {
   getExecutiveAnalytics,
   getOpsPulse,
@@ -3536,6 +3547,40 @@ export function createApp(): Hono<AppContextEnv> {
   app.post('/v1/erp/seo/drafts/:id/decide', requireAuth, requirePermission('menu:write'), async (c) => {
     const body = await parseJsonBody(c, DecideAiSeoDraftSchema);
     const data = await decideAiSeoDraft(c.env, getPrincipal(c), c.req.param('id'), body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  // -------------------------------------------------------------------------
+  // Phase 22 (D): Product Visuals — 360° Turntable, .glb/.usdz 3D/AR & AI 3D (Beta)
+  // -------------------------------------------------------------------------
+  app.get('/v1/erp/visuals', requireAuth, requirePermission('orders:create'), async (c) => {
+    const data = await listProductVisualAssets(c.env, getPrincipal(c).tenantId, c.req.query('menuItemId') || undefined);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/visuals/turntable-360', requireAuth, requirePermission('menu:write'), async (c) => {
+    const body = await parseJsonBody(c, UpsertTurntable360Schema);
+    const data = await upsertTurntable360Asset(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/visuals/model-3d', requireAuth, requirePermission('menu:write'), async (c) => {
+    const body = await parseJsonBody(c, UpsertModel3dSchema);
+    const data = await upsertModel3dAsset(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/visuals/ai-3d-beta', requireAuth, requirePermission('menu:write'), async (c) => {
+    const body = await parseJsonBody(c, RequestAi3dBetaJobSchema);
+    const principal = getPrincipal(c);
+    const data = await requestAi3dBetaAsset(c.env, principal, body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/visuals/:id/decide', requireAuth, requirePermission('menu:write'), async (c) => {
+    const body = await parseJsonBody(c, DecideProductVisualSchema);
+    const data = await decideProductVisualAsset(c.env, getPrincipal(c), c.req.param('id'), body, getMeta(c));
     return c.json({ ok: true, data });
   });
 

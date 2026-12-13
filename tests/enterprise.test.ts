@@ -8829,6 +8829,119 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     expect(tsv).toContain('https://tribe.7starlabs.com/p/signature-tribe-platter');
     expect(tsv).toContain(' KES\t');
   });
+
+  it('57. Phase 22 (D) Product Visuals: 360° turntable spin, .glb/.usdz 3D/AR viewer, SSRF URL guard & owner-gated AI 3D (Beta)', async () => {
+    const owner = await login('the_tribe_lounge', 'owner', 'OwnerPass#2026');
+    const menuRes = await req('GET', '/v1/menu', { token: owner.accessToken });
+    const items = (menuRes.json.data as { items: Array<{ id: string; sku: string; name: string }> }).items;
+    const itemA = items[0]!;
+    const itemB = items[1]!;
+
+    // 1. Reject unsafe private/non-HTTPS asset URLs (SSRF / scheme guard)
+    const badScheme = await req('POST', '/v1/erp/visuals/model-3d', {
+      token: owner.accessToken,
+      body: { menuItemId: itemA.id, glbUrl: 'http://127.0.0.1/sneaker.glb' },
+    });
+    expect(badScheme.status).toBe(400);
+
+    const badExt = await req('POST', '/v1/erp/visuals/model-3d', {
+      token: owner.accessToken,
+      body: { menuItemId: itemA.id, glbUrl: 'https://cdn.example.com/sneaker.png' },
+    });
+    expect(badExt.status).toBe(400);
+
+    // 2. Upload 360° phone-shot turntable frames (6 angles) + direct .glb/.usdz 3D/AR model on itemA
+    const spinRes = await req('POST', '/v1/erp/visuals/turntable-360', {
+      token: owner.accessToken,
+      body: {
+        menuItemId: itemA.id,
+        frameUrls: [
+          'https://cdn.example.com/item-a/angle-01.jpg',
+          'https://cdn.example.com/item-a/angle-02.jpg',
+          'https://cdn.example.com/item-a/angle-03.jpg',
+          'https://cdn.example.com/item-a/angle-04.jpg',
+          'https://cdn.example.com/item-a/angle-05.jpg',
+          'https://cdn.example.com/item-a/angle-06.jpg',
+        ],
+      },
+    });
+    expect(spinRes.status).toBe(201);
+
+    const glbRes = await req('POST', '/v1/erp/visuals/model-3d', {
+      token: owner.accessToken,
+      body: {
+        menuItemId: itemA.id,
+        glbUrl: 'https://cdn.example.com/item-a/model.glb',
+        usdzUrl: 'https://cdn.example.com/item-a/model.usdz',
+      },
+    });
+    expect(glbRes.status).toBe(201);
+
+    // Public product page for itemA renders BOTH 360° Spin scrubber & <model-viewer> AR widget
+    const pageA = await app.request(
+      `https://tribe.7starlabs.com/p/${encodeURIComponent(itemA.sku)}`,
+      { headers: { host: 'tribe.7starlabs.com' } },
+      env
+    );
+    expect(pageA.status).toBe(200);
+    const htmlA = await pageA.text();
+    expect(htmlA).toContain('Drag to Rotate 360');
+    expect(htmlA).toContain('spinSlider');
+    expect(htmlA).toContain('<model-viewer src="https://cdn.example.com/item-a/model.glb"');
+    expect(htmlA).toContain('ios-src="https://cdn.example.com/item-a/model.usdz"');
+
+    // 3. AI Photo-to-3D (Beta) on itemB MUST stay hidden until owner attaches .glb & approves
+    const betaRes = await req('POST', '/v1/erp/visuals/ai-3d-beta', {
+      token: owner.accessToken,
+      body: {
+        menuItemId: itemB.id,
+        sourcePhotoUrls: ['https://cdn.example.com/item-b/front.jpg', 'https://cdn.example.com/item-b/side.jpg'],
+        notes: 'Clean studio background',
+      },
+    });
+    expect(betaRes.status).toBe(201);
+    const betaData = betaRes.json.data as { id: string; isBeta: boolean; status: string; requiresOwnerApproval: boolean };
+    expect(betaData.isBeta).toBe(true);
+    expect(betaData.status).toBe('pending_review');
+    expect(betaData.requiresOwnerApproval).toBe(true);
+
+    // Before approval: product page for itemB must NOT load <model-viewer>
+    const pageBBefore = await app.request(
+      `https://tribe.7starlabs.com/p/${encodeURIComponent(itemB.sku)}`,
+      { headers: { host: 'tribe.7starlabs.com' } },
+      env
+    );
+    expect(pageBBefore.status).toBe(200);
+    expect(await pageBBefore.text()).not.toContain('<model-viewer');
+
+    // Approving without .glb URL is rejected (400)
+    const approveMissingGlb = await req('POST', `/v1/erp/visuals/${betaData.id}/decide`, {
+      token: owner.accessToken,
+      body: { decision: 'approve', reviewNote: 'Missing mesh' },
+    });
+    expect(approveMissingGlb.status).toBe(400);
+
+    // Owner attaches verified .glb and approves -> now renders with honest Beta label
+    const approveOk = await req('POST', `/v1/erp/visuals/${betaData.id}/decide`, {
+      token: owner.accessToken,
+      body: {
+        decision: 'approve',
+        glbUrl: 'https://cdn.example.com/item-b/reconstructed.glb',
+        reviewNote: 'Checked geometry and textures — looks accurate.',
+      },
+    });
+    expect(approveOk.status).toBe(200);
+
+    const pageBAfter = await app.request(
+      `https://tribe.7starlabs.com/p/${encodeURIComponent(itemB.sku)}`,
+      { headers: { host: 'tribe.7starlabs.com' } },
+      env
+    );
+    expect(pageBAfter.status).toBe(200);
+    const htmlBAfter = await pageBAfter.text();
+    expect(htmlBAfter).toContain('<model-viewer src="https://cdn.example.com/item-b/reconstructed.glb"');
+    expect(htmlBAfter).toContain('AI 3D Preview (Beta, Owner Approved)');
+  });
 });
 
 interface WhatsAppAiFailoverResultLike {

@@ -1851,6 +1851,36 @@ export const DecideAiSeoDraftSchema = z.object({
 });
 
 // ---------------------------------------------------------------------------
+// Phase 22 (D): Product Visuals (360° Turntable, .glb/.usdz 3D/AR, AI 3D Beta)
+// ---------------------------------------------------------------------------
+export const UpsertTurntable360Schema = z.object({
+  menuItemId: z.string().trim().min(3).max(64),
+  frameUrls: z.array(z.string().trim().url().max(500)).min(4, 'Upload at least 4 angle photos for a 360° spin.').max(36),
+  posterUrl: z.string().trim().url().max(500).optional().or(z.literal('')).default(''),
+});
+
+export const UpsertModel3dSchema = z.object({
+  menuItemId: z.string().trim().min(3).max(64),
+  glbUrl: z.string().trim().url().max(500),
+  usdzUrl: z.string().trim().url().max(500).optional().or(z.literal('')).default(''),
+  posterUrl: z.string().trim().url().max(500).optional().or(z.literal('')).default(''),
+});
+
+export const RequestAi3dBetaJobSchema = z.object({
+  menuItemId: z.string().trim().min(3).max(64),
+  sourcePhotoUrls: z.array(z.string().trim().url().max(500)).min(1).max(4),
+  notes: z.string().trim().max(240).default(''),
+});
+
+export const DecideProductVisualSchema = z.object({
+  decision: z.enum(['approve', 'reject']),
+  glbUrl: z.string().trim().url().max(500).optional().or(z.literal('')),
+  usdzUrl: z.string().trim().url().max(500).optional().or(z.literal('')),
+  posterUrl: z.string().trim().url().max(500).optional().or(z.literal('')),
+  reviewNote: z.string().trim().max(240).default(''),
+});
+
+// ---------------------------------------------------------------------------
 // Structured Error Contract
 // ---------------------------------------------------------------------------
 export interface ApiErrorEnvelope {
