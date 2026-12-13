@@ -66,7 +66,8 @@ async function hashSignupOtp(secret: string, signupId: string, email: string, ot
 }
 
 const RESERVED_SIGNUP_SLUGS = new Set([
-  'api', 'app', 'www', 'hq', 'admin', 'auth', 'start', 'signup', 'login', 'mail', 'n8n',
+  'api', 'app', 'www', 'hq', 'kadi', 'vip', 'marketing', 'studio', 'tribe',
+  'admin', 'auth', 'start', 'signup', 'login', 'mail', 'n8n',
   'docs', 'status', 'support', 'billing', 'pay', 'pos', 'ops', 'cdn', 'static', 'assets',
   'root', 'system', '7star', '7starlabs', 'command',
 ]);
