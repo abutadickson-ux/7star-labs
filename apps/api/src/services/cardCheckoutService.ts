@@ -10,6 +10,7 @@ import {
 import type { AppEnv } from '../env.ts';
 import { hmacSha512Hex, randomHex, timingSafeEqualStr } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
+import { moneyConfigFromTenant } from '../lib/countryProfiles.ts';
 import { sealTenantSecret, unsealTenantSecret } from '../lib/vault.ts';
 import { buildAuditStatement, buildOutboxStatement } from './audit.ts';
 import type { RequestMeta } from './authService.ts';
@@ -380,6 +381,7 @@ export async function initiateOrderCardCheckout(
   }
 
   const reference = `CRD-${order.order_ref}-${randomHex(4).toUpperCase()}`;
+  const money = moneyConfigFromTenant(tenant);
   const safeHost = clientOrigin.replace(/^https?:\/\//i, '').split('/')[0] || `${tenant.slug}.7starlabs.com`;
   const customerEmail =
     input.customerEmail && input.customerEmail.includes('@')
@@ -400,8 +402,8 @@ export async function initiateOrderCardCheckout(
       },
       body: JSON.stringify({
         email: customerEmail,
-        amount: remainingKes * 100, // KES subunits (cents)
-        currency: 'KES',
+        amount: remainingKes * (money.exponent === 0 ? 100 : 1), // provider subunits (KES has no stored decimals; 2-decimal currencies are already in minor units)
+        currency: money.currency,
         reference,
         callback_url: callbackUrl,
         channels: ['card', 'apple_pay', 'mobile_money'],
@@ -469,8 +471,8 @@ export async function initiateOrderCardCheckout(
       },
       body: JSON.stringify({
         id: reference,
-        currency: 'KES',
-        amount: remainingKes,
+        currency: money.currency,
+        amount: remainingKes / Math.pow(10, money.exponent),
         description: `${tenant.business_name} Order ${order.order_ref} (${order.table_label})`,
         callback_url: callbackUrl,
         notification_id: ipnId,
@@ -570,8 +572,8 @@ export async function verifyAndSettleCardPayment(
   fetchImpl?: typeof fetch
 ) {
   const tenantId = asTenantId(tenant.id);
-  const lookupKey = (params.orderTrackingId || params.reference).trim();
-  const altRef = params.reference.trim();
+  const lookupKey = (params.orderTrackingId || params.reference).trim();  const altRef = params.reference.trim();
+  const verifyMoney = moneyConfigFromTenant(tenant);
 
   const attempt = await env.DB.prepare(
     `SELECT * FROM payment_attempts
@@ -636,7 +638,7 @@ export async function verifyAndSettleCardPayment(
     rawVerifyJson = JSON.stringify(json).slice(0, 4000);
     verifiedSuccess = Boolean(res.ok && json.status && json.data?.status === 'success');
     verifiedCurrency = String(json.data?.currency ?? '').toUpperCase();
-    paidAmountKes = Math.round(Number(json.data?.amount ?? 0) / 100);
+    paidAmountKes = Math.round(Number(json.data?.amount ?? 0) / (verifyMoney.exponent === 0 ? 100 : 1));
     providerReceipt = `PSK-${String(json.data?.reference || attempt.checkout_request_id).trim().toUpperCase()}`;
   } else {
     if (!creds.pesapalConsumerKey || !creds.pesapalConsumerSecret) {
@@ -664,7 +666,7 @@ export async function verifyAndSettleCardPayment(
     const desc = String(json.payment_status_description ?? '').toLowerCase();
     verifiedSuccess = Boolean(res.ok && (json.status_code === 1 || desc === 'completed'));
     verifiedCurrency = String(json.currency ?? '').toUpperCase();
-    paidAmountKes = Math.round(Number(json.amount ?? 0));
+    paidAmountKes = Math.round(Number(json.amount ?? 0) * Math.pow(10, verifyMoney.exponent));
     providerReceipt = `PSP-${String(json.confirmation_code || attempt.checkout_request_id).trim().toUpperCase()}`;
   }
 
@@ -686,7 +688,7 @@ export async function verifyAndSettleCardPayment(
     };
   }
 
-  if (verifiedCurrency !== 'KES') {
+  if (verifiedCurrency !== verifyMoney.currency) {
     throw new AppError(
       422,
       'INVALID_PAYMENT_CURRENCY',

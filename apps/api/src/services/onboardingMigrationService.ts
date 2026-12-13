@@ -66,17 +66,23 @@ function detectDelimiter(sampleLines: string[]): string {
   return best;
 }
 
+// Minor-unit exponent for the import currently being parsed. It is assigned synchronously right before the
+// (fully synchronous) parse loop in importCompetitorCatalogAndBom, so concurrent imports can never see a stale value.
+let activeImportExponent = 0;
+
 function parseKesNumber(raw: string | undefined): number | null {
   if (!raw) return null;
   const cleaned = raw
-    .replace(/\b(kes|ksh|kshs|shs)\b/gi, '')
-    .replace(/[,/\s]/g, '')
+    .replace(/\b(kes|ksh|kshs|shs|usd|eur|gbp|aed|sar|cad|ngn|ghs|zar)\b/gi, '')
+    .replace(/[$€£]/g, '')
+    .replace(/,(?=\d{3}\b)/g, '')
+    .replace(/[/\s]/g, '')
     .replace(/=-$/g, '')
     .trim();
   if (!cleaned) return null;
   const val = Number(cleaned);
   if (!Number.isFinite(val) || val < 0) return null;
-  return Math.round(val);
+  return Math.round(val * Math.pow(10, activeImportExponent));
 }
 
 function inferStationAndCategory(name: string, rawCategory: string, rawStation: string): {
@@ -231,6 +237,11 @@ export async function importCompetitorCatalogAndBom(
 
   const parsedRows: ParsedImportRow[] = [];
   const skippedRows: Array<{ line: number; reason: string }> = [];
+
+  const importTenant = await env.DB.prepare(`SELECT money_exponent FROM tenants WHERE id = ? LIMIT 1`)
+    .bind(principal.tenantId)
+    .first<{ money_exponent: number }>();
+  activeImportExponent = Math.max(0, Math.min(3, Number(importTenant?.money_exponent ?? 0)));
 
   for (let i = 0; i < dataLines.length; i++) {
     const lineNo = hasHeader ? i + 2 : i + 1;

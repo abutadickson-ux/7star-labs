@@ -1,5 +1,6 @@
 import type { PublicTenantRow } from '../services/domainService.ts';
 import { getTenantClientOrigin } from '../services/domainService.ts';
+import { moneyConfigFromTenant } from '../lib/countryProfiles.ts';
 
 function esc(value: string): string {
   return value
@@ -117,7 +118,20 @@ self.addEventListener('fetch', (event) => {
 `;
 }
 
+/**
+ * Staff app HTML. Non-Kenyan tenants see their own currency, and the Kenya-only back-office modules
+ * (statutory payroll, KRA eTIMS, stock costing in KES, B2B VAT 16%) are hidden until local packs exist.
+ */
 export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
+  let html = renderStaffPosPwaHtmlBase(tenant);
+  const money = moneyConfigFromTenant(tenant);
+  if (money.currency !== 'KES') {
+    html = html.split('(KES)').join('(' + money.currency + ')').split('>KES 0<').join('>' + money.currency + ' 0<');
+  }
+  return html;
+}
+
+function renderStaffPosPwaHtmlBase(tenant: PublicTenantRow): string {
   const accent = safeAccent(tenant.brand_accent);
   const origin = getTenantClientOrigin(tenant);
   const hostLabel = origin.replace(/^https:\/\//, '');
@@ -2192,6 +2206,8 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
     const VENUE_NAME = ${JSON.stringify(tenant.business_name)};
     const INITIAL_INDUSTRY_MODE = ${JSON.stringify(initialIndustryMode)};
     const CLIENT_ORIGIN = ${JSON.stringify(origin)};
+    const MONEY = ${JSON.stringify(moneyConfigFromTenant(tenant))};
+    const KENYA_PACK = ${JSON.stringify((tenant.country_code ?? 'KE') === 'KE')};
     const PRINTER_WIDTH_KEY = '7star_printer_width_' + TENANT_SLUG;
     const AUTO_KDS_PRINT_KEY = '7star_autoprint_kds_' + TENANT_SLUG;
     const AUTO_RECEIPT_KEY = '7star_autoreceipt_' + TENANT_SLUG;
@@ -2357,7 +2373,14 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
     }
 
     function fmtKes(n) {
-      return 'KES ' + Math.round(Number(n || 0)).toLocaleString();
+      const v = Number(n || 0);
+      if (MONEY.currency === 'KES' && MONEY.exponent === 0) return 'KES ' + Math.round(v).toLocaleString();
+      const major = v / Math.pow(10, MONEY.exponent);
+      try {
+        return new Intl.NumberFormat(MONEY.locale, { style: 'currency', currency: MONEY.currency, minimumFractionDigits: MONEY.exponent, maximumFractionDigits: MONEY.exponent }).format(major);
+      } catch (_e) {
+        return MONEY.currency + ' ' + major.toFixed(MONEY.exponent);
+      }
     }
 
     function newIdem(prefix) {
@@ -4578,7 +4601,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
     // Topbar 1-Tap Quick Shift Clock
     async function refreshTopQuickClock() {
       const btn = document.getElementById('topQuickClockBtn');
-      if (!btn || !token) return;
+      if (!btn || !token || !KENYA_PACK) return;
       btn.style.display = 'inline-flex';
       try {
         const my = await api('/v1/erp/hr/my-status');
@@ -6279,6 +6302,12 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
       document.getElementById('tabBtnBranches').style.display = canErp ? 'inline-flex' : 'none';
       document.getElementById('tabBtnEtims').style.display = canReports ? 'inline-flex' : 'none';
       document.getElementById('tabBtnPnl').style.display = canErp ? 'inline-flex' : 'none';
+      if (!KENYA_PACK) {
+        ['tabBtnPayroll', 'tabBtnErp', 'tabBtnReceiving', 'tabBtnB2b', 'tabBtnBranches', 'tabBtnEtims', 'tabBtnPnl', 'tabBtnBlind'].forEach((tid) => {
+          const el = document.getElementById(tid);
+          if (el) el.style.display = 'none';
+        });
+      }
       document.getElementById('tabBtnLaunch').style.display = canErp ? 'inline-flex' : 'none';
       document.getElementById('topPrinterBtn').style.display = (canCreateOrder || canKds || canErp) ? 'inline-flex' : 'none';
       applyIndustryUiProfile((me.tenant && me.tenant.industry_mode) ? me.tenant.industry_mode : INITIAL_INDUSTRY_MODE);

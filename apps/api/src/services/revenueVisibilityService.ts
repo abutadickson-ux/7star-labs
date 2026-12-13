@@ -8,6 +8,7 @@ import {
 import type { AppEnv } from '../env.ts';
 import { AppError } from '../lib/errors.ts';
 import { checkRateLimit } from '../lib/rateLimit.ts';
+import { formatMoneyMinor, moneyConfigFromTenant } from '../lib/countryProfiles.ts';
 import { unsealTenantSecret } from '../lib/vault.ts';
 import { buildAuditStatement, buildOutboxStatement } from './audit.ts';
 import type { RequestMeta } from './authService.ts';
@@ -179,7 +180,8 @@ export async function getExtraRevenueAndVisibilityScoreboard(env: AppEnv, tenant
     recentPulsesRes,
   ] = await Promise.all([
     env.DB.prepare(
-      `SELECT id, slug, business_name, location, custom_hostname, COALESCE(plan_tier, 'growth') AS plan_tier
+      `SELECT id, slug, business_name, location, custom_hostname, COALESCE(plan_tier, 'growth') AS plan_tier,
+              country_code, currency, money_exponent, locale
        FROM tenants WHERE id = ? LIMIT 1`
     )
       .bind(tenantId)
@@ -190,6 +192,10 @@ export async function getExtraRevenueAndVisibilityScoreboard(env: AppEnv, tenant
         location: string;
         custom_hostname: string | null;
         plan_tier: string;
+        country_code: string;
+        currency: string;
+        money_exponent: number;
+        locale: string;
       }>(),
     env.DB.prepare(`SELECT * FROM tenant_visibility_configs WHERE tenant_id = ? LIMIT 1`)
       .bind(tenantId)
@@ -343,8 +349,16 @@ export async function getExtraRevenueAndVisibilityScoreboard(env: AppEnv, tenant
     claimedInputVatKes;
 
   const tier = (tenantRow?.plan_tier ?? 'growth').toLowerCase();
-  const monthlyPlanCostKes = tier === 'enterprise' ? 65_000 : tier === 'starter' ? 15_000 : 30_000;
-  const returnMultiple = Number((totalExtraRevenueAndSavingsKes / Math.max(1, monthlyPlanCostKes)).toFixed(1));
+  const monthlyPlanCostKes =
+    (tenantRow?.country_code ?? 'KE') !== 'KE'
+      ? 0
+      : tier === 'enterprise'
+        ? 65_000
+        : tier === 'starter'
+          ? 15_000
+          : 30_000;
+  const returnMultiple =
+    monthlyPlanCostKes > 0 ? Number((totalExtraRevenueAndSavingsKes / monthlyPlanCostKes).toFixed(1)) : 0;
   const adRoasMultiple =
     linkedAdsSpendKes > 0 ? Number((adsToMpesaSalesKes / linkedAdsSpendKes).toFixed(1)) : 0;
 
@@ -362,7 +376,8 @@ export async function getExtraRevenueAndVisibilityScoreboard(env: AppEnv, tenant
 
   return {
     asOf: now.toISOString(),
-    currency: 'KES',
+    currency: tenantRow?.currency ?? 'KES',
+    money: moneyConfigFromTenant(tenantRow ?? {}),
     scoreboard30d: {
       totalExtraRevenueAndSavingsKes,
       monthlyPlanCostKes,
@@ -777,6 +792,7 @@ export async function dispatchOwnerWhatsAppMoneyBrief(
   }
 
   const sb = scoreboard.scoreboard30d;
+  const fm = (n: number) => formatMoneyMinor(n, scoreboard.money);
   const pace = scoreboard.dailyPace;
   const gv = scoreboard.googleVisibility;
   const lowCnt = Number(lowStockAgg?.low_cnt ?? 0);
@@ -784,12 +800,12 @@ export async function dispatchOwnerWhatsAppMoneyBrief(
 
   const summaryText = [
     `*${tenantRow.business_name} — Daily Owner Money Brief*`,
-    `• *24h Verified Cash In:* KES ${pace.last24hSalesKes.toLocaleString('en-KE')} (7d daily avg: KES ${pace.dailyAverage7dKes.toLocaleString('en-KE')})`,
-    `• *30-Day Extra Sales Made by 7Star:* KES ${sb.totalExtraRevenueAndSavingsKes.toLocaleString('en-KE')} (${sb.returnMultiple}x plan return)`,
-    `  - Ads → WhatsApp Sales: KES ${sb.adsToMpesaSalesKes.toLocaleString('en-KE')}`,
-    `  - 24/7 AI & Self-Serve Sales: KES ${sb.aiAndSelfServeSalesKes.toLocaleString('en-KE')}`,
-    `  - Repeat Loyalty & Boosters: KES ${(sb.repeatLoyaltySalesKes + sb.flashBoosterSalesKes).toLocaleString('en-KE')}`,
-    `• *Stock & Invoices:* ${lowCnt} low-stock item(s) • Overdue Client Invoices: KES ${overdueKes.toLocaleString('en-KE')}`,
+    `• *24h Verified Cash In:* ${fm(pace.last24hSalesKes)} (7d daily avg: ${fm(pace.dailyAverage7dKes)})`,
+    `• *30-Day Extra Sales Made by 7Star:* ${fm(sb.totalExtraRevenueAndSavingsKes)}${sb.returnMultiple > 0 ? ` (${sb.returnMultiple}x plan return)` : ''}`,
+    `  - Ads → WhatsApp Sales: ${fm(sb.adsToMpesaSalesKes)}`,
+    `  - 24/7 AI & Self-Serve Sales: ${fm(sb.aiAndSelfServeSalesKes)}`,
+    `  - Repeat Loyalty & Boosters: ${fm(sb.repeatLoyaltySalesKes + sb.flashBoosterSalesKes)}`,
+    `• *Stock & Invoices:* ${lowCnt} low-stock item(s) • Overdue Client Invoices: ${fm(overdueKes)}`,
     `• *Google Visibility:* ${gv.averageRating > 0 ? `${gv.averageRating}★` : 'Ready'} (${gv.google5StarRedirects} 5-Star Google redirects)`,
     `Quick Actions: Reply *RESTOCK* (draft supplier POs), *REMIND* (chase overdue invoices), or *BOOST* (send 3h VIP flash offer).`,
   ].join('\n');

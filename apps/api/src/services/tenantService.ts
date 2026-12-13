@@ -16,6 +16,7 @@ import type { AppEnv } from '../env.ts';
 import { hashPassword, randomHex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import { assertStrongPassword } from '../lib/passwordPolicy.ts';
+import { getCountryProfile } from '../lib/countryProfiles.ts';
 import { checkRateLimit } from '../lib/rateLimit.ts';
 import { buildAuditStatement, buildOutboxStatement } from './audit.ts';
 import type { RequestMeta } from './authService.ts';
@@ -177,6 +178,7 @@ export async function provisionTenant(
     googleReviewUrl?: string;
     planTier?: 'starter' | 'growth' | 'enterprise';
     industryMode?: IndustryMode;
+    countryCode?: string;
   },
   meta: RequestMeta
 ) {
@@ -219,6 +221,13 @@ export async function provisionTenant(
   const industryMode: IndustryMode = input.industryMode ?? 'hospitality';
   const planDefaults = PLAN_TIER_DEFAULTS[planTier];
 
+  // Country profile (when a countryCode is supplied it decides currency, timezone, tax and money precision).
+  const countryProfile = input.countryCode ? getCountryProfile(input.countryCode) : null;
+  if (input.countryCode && !countryProfile) {
+    throw new AppError(422, 'COUNTRY_NOT_SUPPORTED', `Country '${input.countryCode}' is not available for self-serve setup yet.`);
+  }
+  const cfgCurrency = countryProfile ? countryProfile.currency : input.currency;
+  const cfgTimezone = countryProfile ? countryProfile.timezone : input.timezone;
   if (whatsappPhoneNumberId) {
     const waCollision = await env.DB.prepare(
       `SELECT id, slug FROM tenants WHERE whatsapp_phone_number_id = ? LIMIT 1`
@@ -267,8 +276,8 @@ export async function provisionTenant(
       input.latitude,
       input.longitude,
       input.geofenceRadiusM,
-      input.timezone,
-      input.currency,
+      cfgTimezone,
+      cfgCurrency,
       input.walletClassId,
       doorQrSecret,
       resolvedHost,
@@ -284,6 +293,20 @@ export async function provisionTenant(
       planDefaults.maxAiTurnsPerDay,
       planDefaults.dailyBroadcastLimit,
       industryMode
+    ),
+    env.DB.prepare(
+      `UPDATE tenants
+       SET country_code = ?, region = ?, money_exponent = ?, locale = ?, tax_label = ?, tax_rate_bps = ?, tax_inclusive = ?
+       WHERE id = ?`
+    ).bind(
+      countryProfile ? countryProfile.code : 'KE',
+      countryProfile ? countryProfile.region : 'africa',
+      countryProfile ? countryProfile.exponent : 0,
+      countryProfile ? countryProfile.locale : 'en-KE',
+      countryProfile ? countryProfile.taxLabel : 'VAT',
+      countryProfile ? countryProfile.taxRateBps : 1600,
+      countryProfile ? (countryProfile.taxInclusive ? 1 : 0) : 1,
+      newTenantId
     ),
     env.DB.prepare(
       `INSERT INTO staff_users (id, tenant_id, username, full_name, role, station_scope, password_hash, active)

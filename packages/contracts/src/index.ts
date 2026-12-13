@@ -300,6 +300,7 @@ export const CreateTenantSchema = z.object({
   geofenceRadiusM: z.number().int().min(30).max(500).default(120),
   timezone: z.string().trim().min(3).max(64).default('Africa/Nairobi'),
   currency: z.string().trim().length(3).default('KES'),
+  countryCode: z.string().trim().toUpperCase().length(2).optional(),
   walletClassId: z.string().trim().max(128).default(''),
   ownerUsername: z.string().trim().min(2).max(64).default('owner'),
   ownerFullName: z.string().trim().min(2).max(100).default('Venue Owner'),

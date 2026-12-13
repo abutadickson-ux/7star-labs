@@ -9,6 +9,7 @@ import {
 } from '../../../../packages/contracts/src/index.ts';
 import type { AppEnv } from '../env.ts';
 import { AppError } from '../lib/errors.ts';
+import { moneyConfigFromTenant } from '../lib/countryProfiles.ts';
 import { signRotatingDoorToken } from './doorService.ts';
 
 export interface PublicTenantRow {
@@ -32,6 +33,12 @@ export interface PublicTenantRow {
   domain_status: string;
   mpesa_shortcode: string;
   industry_mode?: IndustryMode;
+  country_code?: string;
+  money_exponent?: number;
+  locale?: string;
+  tax_label?: string;
+  tax_rate_bps?: number;
+  tax_inclusive?: number;
 }
 
 const ROTATION_WINDOW_MS = 120_000;
@@ -57,7 +64,8 @@ export async function resolveTenantByHost(env: AppEnv, rawHost: string | undefin
     `SELECT id, slug, business_name, location, motto, brand_accent, latitude, longitude, geofence_radius_m,
             timezone, currency, wallet_class_id, wallet_issuer_id, door_qr_secret, kitchen_open, status,
             custom_hostname, domain_status, mpesa_shortcode,
-            COALESCE(industry_mode, 'hospitality') AS industry_mode
+            COALESCE(industry_mode, 'hospitality') AS industry_mode,
+            country_code, money_exponent, locale, tax_label, tax_rate_bps, tax_inclusive
      FROM tenants
      WHERE custom_hostname = ? AND status = 'active'
      LIMIT 1`
@@ -78,7 +86,8 @@ export async function resolveTenantBySlugOrHost(
       `SELECT id, slug, business_name, location, motto, brand_accent, latitude, longitude, geofence_radius_m,
               timezone, currency, wallet_class_id, wallet_issuer_id, door_qr_secret, kitchen_open, status,
               custom_hostname, domain_status, mpesa_shortcode,
-              COALESCE(industry_mode, 'hospitality') AS industry_mode
+              COALESCE(industry_mode, 'hospitality') AS industry_mode,
+              country_code, money_exponent, locale, tax_label, tax_rate_bps, tax_inclusive
        FROM tenants
        WHERE slug = ? AND status = 'active'
        LIMIT 1`
@@ -139,6 +148,14 @@ export async function getPublicVenueBundle(env: AppEnv, tenant: PublicTenantRow)
       motto: tenant.motto,
       brandAccent: tenant.brand_accent,
       currency: tenant.currency,
+      money: moneyConfigFromTenant(tenant),
+      countryCode: tenant.country_code ?? 'KE',
+      tax: {
+        label: tenant.tax_label ?? 'VAT',
+        rateBps: tenant.tax_rate_bps ?? 1600,
+        inclusive: (tenant.tax_inclusive ?? 1) === 1,
+      },
+      kenyaPack: (tenant.country_code ?? 'KE') === 'KE',
       timezone: tenant.timezone,
       industryMode: tenant.industry_mode ?? 'hospitality',
       kitchenOpen: tenant.kitchen_open === 1,

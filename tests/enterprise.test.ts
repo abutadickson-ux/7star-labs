@@ -5116,7 +5116,7 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     const payHtml = await payHtmlRes.text();
     expect(payHtml).toContain('Confirm &amp; Prompt This Number');
     expect(payHtml).toContain('Type Different Number');
-    expect(payHtml).toContain('Remaining to Pay: KES ');
+    expect(payHtml).toContain("'Remaining to Pay: ' + fmtMoney(remainingKes)");
   });
 
   it('Phase 9: dispatches instant WhatsApp read+typing presence, proxies normalized voice media with anti-SSRF, and serves Web Voice Concierge + first-party uqr VIP QR', async () => {
@@ -7775,6 +7775,229 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     });
     expect(quickCmd.status).toBe(200);
     expect((quickCmd.json.data as { executedCommand: string }).executedCommand).toBe('BOOST');
+  });
+
+  it('52. Phase 19 (A1): global tenant config - country registry, currency with minor units, tax defaults, currency-aware card checkout, decimal catalog import, Kenya-only modules hidden for other countries, Kenyan tenants unchanged', async () => {
+    // 1. Public country registry (Africa, Middle East, Europe, North America) with honest card rails
+    const countriesRes = await req('GET', '/v1/public/onboarding/countries');
+    expect(countriesRes.status).toBe(200);
+    const countries = (countriesRes.json.data as {
+      countries: Array<{ code: string; region: string; currency: string; exponent: number; taxRateBps: number; cardRails: string[]; kenyaPack: boolean }>;
+    }).countries;
+    const byCode = new Map(countries.map((c) => [c.code, c]));
+    expect(byCode.get('KE')).toMatchObject({ currency: 'KES', exponent: 0, kenyaPack: true, region: 'africa' });
+    expect(byCode.get('NG')).toMatchObject({ currency: 'NGN', exponent: 2, cardRails: ['paystack'], kenyaPack: false });
+    expect(byCode.get('GB')).toMatchObject({ currency: 'GBP', exponent: 2, taxRateBps: 2000, region: 'europe' });
+    expect(byCode.get('US')).toMatchObject({ currency: 'USD', region: 'north_america' });
+    expect(byCode.get('AE')).toMatchObject({ currency: 'AED', region: 'middle_east' });
+    expect(new Set(countries.map((c) => c.region))).toEqual(
+      new Set(['africa', 'middle_east', 'europe', 'north_america'])
+    );
+
+    // 2. Founder provisions a Nigerian business: country decides currency, timezone, tax and money precision
+    const founder = await login('the_tribe_lounge', '7star_founder', 'FounderPass#2026');
+    const unsupported = await req('POST', '/v1/admin/tenants', {
+      token: founder.accessToken,
+      body: {
+        slug: 'nowhere',
+        businessName: 'Nowhere Cafe',
+        location: 'Nowhere',
+        countryCode: 'ZZ',
+        ownerPassword: 'NowhereOwner#2026!x',
+      },
+    });
+    expect(unsupported.status).toBe(422);
+    expect(unsupported.json.error?.code).toBe('COUNTRY_NOT_SUPPORTED');
+
+    const lagos = await req('POST', '/v1/admin/tenants', {
+      token: founder.accessToken,
+      body: {
+        slug: 'lagoscafe',
+        businessName: 'Lagos Corner Cafe',
+        location: 'Victoria Island, Lagos',
+        countryCode: 'NG',
+        ownerUsername: 'owner',
+        ownerFullName: 'Ada Okafor',
+        ownerPassword: 'LagosOwner#2026!x',
+      },
+    });
+    expect(lagos.status).toBe(201);
+    const lagosRow = await env.DB.prepare(
+      `SELECT currency, timezone, country_code, region, money_exponent, tax_label, tax_rate_bps, tax_inclusive FROM tenants WHERE slug = 'lagoscafe'`
+    ).first<{
+      currency: string;
+      timezone: string;
+      country_code: string;
+      region: string;
+      money_exponent: number;
+      tax_label: string;
+      tax_rate_bps: number;
+      tax_inclusive: number;
+    }>();
+    expect(lagosRow).toMatchObject({
+      currency: 'NGN',
+      timezone: 'Africa/Lagos',
+      country_code: 'NG',
+      region: 'africa',
+      money_exponent: 2,
+      tax_rate_bps: 750,
+      tax_inclusive: 1,
+    });
+
+    // 3. Public venue bundle exposes money + tax config; Kenyan tenant is unchanged
+    const lagosVenue = await req('GET', '/v1/public/venue', { host: 'lagoscafe.7starlabs.com' });
+    expect(lagosVenue.status).toBe(200);
+    const lv = (lagosVenue.json.data as {
+      venue: { money: { currency: string; exponent: number }; kenyaPack: boolean; countryCode: string; tax: { rateBps: number } };
+    }).venue;
+    expect(lv.money).toMatchObject({ currency: 'NGN', exponent: 2 });
+    expect(lv.kenyaPack).toBe(false);
+    expect(lv.countryCode).toBe('NG');
+    expect(lv.tax.rateBps).toBe(750);
+
+    const tribeVenue = await req('GET', '/v1/public/venue', { host: 'tribe.7starlabs.com' });
+    const tv = (tribeVenue.json.data as { venue: { money: { currency: string; exponent: number }; kenyaPack: boolean } }).venue;
+    expect(tv.money).toMatchObject({ currency: 'KES', exponent: 0 });
+    expect(tv.kenyaPack).toBe(true);
+
+    // 4. Owner logs in, adds a product priced 499.50 NGN (stored as 49950 minor units) and imports decimal prices
+    const lagosOwner = await login('lagoscafe', 'owner', 'LagosOwner#2026!x');
+    const createMenu = await req('POST', '/v1/menu', {
+      token: lagosOwner.accessToken,
+      body: { sku: 'JOLLOF-01', category: 'Mains', name: 'Jollof Rice & Chicken', priceKes: 49950, station: 'kitchen', available: true },
+    });
+    expect(createMenu.status).toBe(201);
+
+    const importRes = await req('POST', '/v1/erp/onboarding/import-catalog', {
+      token: lagosOwner.accessToken,
+      body: {
+        rawText: ['Item Name, Category, Selling Price', 'Suya Platter, Grill, 12.50', 'Chapman Drink, Drinks, 3.99'].join('\n'),
+        sourceSystem: 'auto',
+        autoBuildBom: false,
+        defaultOpeningPacks: 1,
+        defaultParPacks: 1,
+      },
+    });
+    expect(importRes.status).toBe(201);
+    const suya = await env.DB.prepare(
+      `SELECT price_kes FROM menu_items WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'lagoscafe') AND name = 'Suya Platter'`
+    ).first<{ price_kes: number }>();
+    const chapman = await env.DB.prepare(
+      `SELECT price_kes FROM menu_items WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'lagoscafe') AND name = 'Chapman Drink'`
+    ).first<{ price_kes: number }>();
+    expect(suya?.price_kes).toBe(1250);
+    expect(chapman?.price_kes).toBe(399);
+
+    // Kenyan catalog import still means whole shillings (regression guard for the shared parser)
+    const tribeOwner = await login('the_tribe_lounge', 'owner', 'OwnerPass#2026');
+    const kenyaImport = await req('POST', '/v1/erp/onboarding/import-catalog', {
+      token: tribeOwner.accessToken,
+      body: {
+        rawText: ['Item Name, Category, Selling Price', 'Test Samosa, Snacks, 150'].join('\n'),
+        sourceSystem: 'auto',
+        autoBuildBom: false,
+        defaultOpeningPacks: 1,
+        defaultParPacks: 1,
+      },
+    });
+    expect(kenyaImport.status).toBe(201);
+    const samosa = await env.DB.prepare(
+      `SELECT price_kes FROM menu_items WHERE tenant_id = 'tenant_the_tribe' AND name = 'Test Samosa'`
+    ).first<{ price_kes: number }>();
+    expect(samosa?.price_kes).toBe(150);
+
+    // 5. Card checkout uses the tenant currency and sends Paystack amounts in minor units (no x100 for NGN)
+    const saveCardCfg = await req('PUT', '/v1/erp/payments/card-config', {
+      token: lagosOwner.accessToken,
+      body: {
+        activeProvider: 'paystack',
+        environment: 'production',
+        cardEnabled: true,
+        paystackPublicKey: 'pk_live_lagos_998877',
+        paystackSecretKey: 'sk_test_lagos_cafe_vault_secret_2026',
+      },
+    });
+    expect(saveCardCfg.status).toBe(200);
+
+    const jollofRow = await env.DB.prepare(
+      `SELECT id, price_kes FROM menu_items WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'lagoscafe') AND sku = 'JOLLOF-01'`
+    ).first<{ id: string; price_kes: number }>();
+    expect(jollofRow?.price_kes).toBe(49950);
+
+    const pubOrder = await req('POST', '/v1/public/orders', {
+      host: 'lagoscafe.7starlabs.com',
+      body: {
+        idempotencyKey: 'phase19-lagos-ord-001',
+        tableLabel: 'T1',
+        guestName: 'Chidi Eze',
+        guestPhone: '08031234567',
+        items: [{ menuItemId: jollofRow!.id, quantity: 1 }],
+      },
+    });
+    expect(pubOrder.status).toBe(201);
+    const lagosOrder = (pubOrder.json.data as { order: { id: string; total_kes: number } }).order;
+    expect(lagosOrder.total_kes).toBe(49950);
+
+    const origFetch = globalThis.fetch;
+    let sentCurrency = '';
+    let sentAmount = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://api.paystack.co/transaction/initialize') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { amount: number; currency: string; reference: string };
+        sentCurrency = body.currency;
+        sentAmount = body.amount;
+        return new Response(
+          JSON.stringify({
+            status: true,
+            message: 'ok',
+            data: { authorization_url: 'https://checkout.paystack.com/abc', access_code: 'ac_1', reference: body.reference },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return origFetch(input as RequestInfo, init);
+    }) as typeof fetch;
+    try {
+      const initCard = await req('POST', `/v1/public/orders/${lagosOrder.id}/card-checkout`, {
+        host: 'lagoscafe.7starlabs.com',
+        body: { customerEmail: 'chidi@example.com' },
+      });
+      expect(initCard.status).toBe(201);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+    expect(sentCurrency).toBe('NGN');
+    expect(sentAmount).toBe(49950);
+
+    // 6. Staff app + pay page: own currency, Kenya-only modules and M-Pesa hidden for non-Kenyan tenants
+    const posRes = await app.request('https://lagoscafe.7starlabs.com/pos', { headers: { host: 'lagoscafe.7starlabs.com' } }, env);
+    const posHtml = await posRes.text();
+    expect(posHtml).toContain('"currency":"NGN"');
+    expect(posHtml).toContain('const KENYA_PACK = false;');
+    expect(posHtml).not.toContain('(KES)');
+
+    const tribePos = await app.request('https://tribe.7starlabs.com/pos', { headers: { host: 'tribe.7starlabs.com' } }, env);
+    const tribePosHtml = await tribePos.text();
+    expect(tribePosHtml).toContain('const KENYA_PACK = true;');
+    expect(tribePosHtml).toContain('"currency":"KES"');
+
+    const payRes = await app.request('https://lagoscafe.7starlabs.com/pay', { headers: { host: 'lagoscafe.7starlabs.com' } }, env);
+    const payHtml = await payRes.text();
+    expect(payHtml).toContain('Complete Your Payment</h2>');
+    expect(payHtml).toContain('display:none;">\n            <h3>');
+    const tribePay = await app.request('https://tribe.7starlabs.com/pay', { headers: { host: 'tribe.7starlabs.com' } }, env);
+    expect(await tribePay.text()).toContain('Complete Your Payment \u2014 M-Pesa or Card');
+
+    // 7. Money helpers: server-priced tax, inclusive vs exclusive
+    const { computeOrderTotals, formatMoneyMinor, parseMajorToMinor } = await import('../apps/api/src/lib/countryProfiles.ts');
+    expect(computeOrderTotals(11600, { rateBps: 1600, inclusive: true })).toEqual({ subtotalMinor: 11600, taxMinor: 1600, totalMinor: 11600 });
+    expect(computeOrderTotals(10000, { rateBps: 800, inclusive: false })).toEqual({ subtotalMinor: 10000, taxMinor: 800, totalMinor: 10800 });
+    expect(computeOrderTotals(5000, { rateBps: 0, inclusive: false })).toEqual({ subtotalMinor: 5000, taxMinor: 0, totalMinor: 5000 });
+    expect(parseMajorToMinor('4.99', 2)).toBe(499);
+    expect(parseMajorToMinor('1,250', 0)).toBe(1250);
+    expect(formatMoneyMinor(150, { currency: 'KES', exponent: 0, locale: 'en-KE' })).toBe('KES 150');
+    expect(formatMoneyMinor(1999, { currency: 'USD', exponent: 2, locale: 'en-US' })).toBe('$19.99');
   });
 });
 

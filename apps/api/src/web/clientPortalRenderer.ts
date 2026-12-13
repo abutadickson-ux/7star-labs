@@ -1,5 +1,6 @@
 import type { PublicTenantRow } from '../services/domainService.ts';
 import { getTenantClientOrigin } from '../services/domainService.ts';
+import { moneyConfigFromTenant } from '../lib/countryProfiles.ts';
 
 function esc(value: string): string {
   return value
@@ -536,6 +537,19 @@ function baseShell(
   </script>`
       : ''
   }
+  <script>
+    const MONEY = ${JSON.stringify(moneyConfigFromTenant(tenant))};
+    function fmtMoney(n) {
+      const v = Number(n || 0);
+      if (MONEY.currency === 'KES' && MONEY.exponent === 0) return 'KES ' + Math.round(v).toLocaleString();
+      const major = v / Math.pow(10, MONEY.exponent);
+      try {
+        return new Intl.NumberFormat(MONEY.locale, { style: 'currency', currency: MONEY.currency, minimumFractionDigits: MONEY.exponent, maximumFractionDigits: MONEY.exponent }).format(major);
+      } catch (_e) {
+        return MONEY.currency + ' ' + major.toFixed(MONEY.exponent);
+      }
+    }
+  </script>
   ${extraScript}
 </body>
 </html>`;
@@ -685,7 +699,7 @@ export function renderClientHubHtml(tenant: PublicTenantRow): string {
       for (const item of menuItems) {
         total += (cart.get(item.id) || 0) * item.price_kes;
       }
-      document.getElementById('cartTotal').textContent = 'KES ' + total.toLocaleString();
+      document.getElementById('cartTotal').textContent = fmtMoney(total);
     }
 
     function renderGuestCategoryPills() {
@@ -740,7 +754,7 @@ export function renderClientHubHtml(tenant: PublicTenantRow): string {
         row.innerHTML =
           '<div>' +
             '<div style="font-weight:700;">' + item.name.replace(/</g, '&lt;') + '</div>' +
-            '<div class="muted">' + item.category.replace(/</g, '&lt;') + ' &bull; ' + item.station.toUpperCase() + ' &bull; <strong style="color:#E5C07B;">KES ' + item.price_kes.toLocaleString() + '</strong>' + lowBadge + '</div>' +
+            '<div class="muted">' + item.category.replace(/</g, '&lt;') + ' &bull; ' + item.station.toUpperCase() + ' &bull; <strong style="color:#E5C07B;">' + fmtMoney(item.price_kes) + '</strong>' + lowBadge + '</div>' +
           '</div>' +
           '<div class="qty-box">' +
             '<button type="button" class="qty-btn" data-act="dec" data-id="' + item.id + '">-</button>' +
@@ -1051,9 +1065,10 @@ export function renderClientCardHtml(tenant: PublicTenantRow, cardCode: string):
 }
 
 export function renderClientPayHtml(tenant: PublicTenantRow): string {
+  const hasMpesa = (tenant.country_code ?? 'KE') === 'KE';
   const body = `
     <section class="card">
-      <h2>Complete Your Payment — M-Pesa or Card</h2>
+      <h2>${hasMpesa ? 'Complete Your Payment — M-Pesa or Card' : 'Complete Your Payment'}</h2>
       <p class="muted">Your order goes straight to our team as soon as your payment is confirmed.</p>
 
       <div id="orderBox" style="margin-top:14px;">
@@ -1062,7 +1077,7 @@ export function renderClientPayHtml(tenant: PublicTenantRow): string {
 
       <form id="stkForm" style="margin-top:14px;display:none;">
         <div class="grid grid-2">
-          <div class="card" style="background:var(--bg2);margin-bottom:0;">
+          <div class="card" style="background:var(--bg2);margin-bottom:0;${hasMpesa ? '' : 'display:none;'}">
             <h3>📲 Option 1: M-Pesa STK Push</h3>
             <label for="mpesaPhone">M-Pesa Number to Prompt</label>
             <input id="mpesaPhone" inputmode="tel" placeholder="0712 345 678" />
@@ -1081,8 +1096,8 @@ export function renderClientPayHtml(tenant: PublicTenantRow): string {
           </div>
 
           <div class="card" style="background:var(--bg2);margin-bottom:0;">
-            <h3>💳 Option 2: Visa / Mastercard / Apple Pay</h3>
-            <p class="muted">Visiting from abroad or paying on corporate card? Settle securely in KES with instant table dispatch.</p>
+            <h3>💳 ${hasMpesa ? 'Option 2: ' : ''}Visa / Mastercard / Apple Pay</h3>
+            <p class="muted">Visiting from abroad or paying on corporate card? Settle securely in ${esc(moneyConfigFromTenant(tenant).currency)} with instant table dispatch.</p>
             <label for="cardEmail">Receipt Email (Optional)</label>
             <input id="cardEmail" type="email" placeholder="guest@example.com" />
             <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;">
@@ -1133,13 +1148,13 @@ export function renderClientPayHtml(tenant: PublicTenantRow): string {
         const remainingKes = Math.max(0, totalKes - paidKes);
         currentRemainingKes = remainingKes;
         const lines = (items || []).map(i =>
-          '<div class="menu-row"><span>' + i.quantity + 'x ' + i.item_name.replace(/</g, '&lt;') + '</span><strong>KES ' + Number(i.line_total_kes).toLocaleString() + '</strong></div>'
+          '<div class="menu-row"><span>' + i.quantity + 'x ' + i.item_name.replace(/</g, '&lt;') + '</span><strong>' + fmtMoney(Number(i.line_total_kes)) + '</strong></div>'
         ).join('');
         const amountSummary = remainingKes > 0 && paidKes > 0
-          ? 'Remaining to Pay: KES ' + remainingKes.toLocaleString() + ' <span class="muted">(Paid KES ' + paidKes.toLocaleString() + ' of KES ' + totalKes.toLocaleString() + ')</span>'
+          ? 'Remaining to Pay: ' + fmtMoney(remainingKes) + ' <span class="muted">(Paid ' + fmtMoney(paidKes) + ' of ' + fmtMoney(totalKes) + ')</span>'
           : remainingKes > 0
-            ? 'Remaining to Pay: KES ' + remainingKes.toLocaleString()
-            : 'Settled in Full: KES ' + totalKes.toLocaleString();
+            ? 'Remaining to Pay: ' + fmtMoney(remainingKes)
+            : 'Settled in Full: ' + fmtMoney(totalKes);
         document.getElementById('orderBox').innerHTML =
           '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">' +
             '<div><strong>' + order.order_ref + '</strong> &bull; Table ' + order.table_label.replace(/</g, '&lt;') + ' &bull; ' + order.guest_name.replace(/</g, '&lt;') + '</div>' +
@@ -1177,7 +1192,7 @@ export function renderClientPayHtml(tenant: PublicTenantRow): string {
         return showPayMsg('Enter the M-Pesa number to prompt (e.g. 0712 345 678).', false);
       }
       document.getElementById('stkConfirmSummary').innerHTML =
-        'Send M-Pesa STK prompt for <strong>KES ' + Number(currentRemainingKes).toLocaleString() + '</strong> (remaining balance) to <strong>' + phoneVal.replace(/</g, '&lt;') + '</strong>?';
+        'Send M-Pesa STK prompt for <strong>' + fmtMoney(Number(currentRemainingKes)) + '</strong> (remaining balance) to <strong>' + phoneVal.replace(/</g, '&lt;') + '</strong>?';
       document.getElementById('stkStep1').style.display = 'none';
       document.getElementById('stkConfirmBox').style.display = 'block';
     });
@@ -1459,7 +1474,7 @@ export function renderClientOpsHtml(tenant: PublicTenantRow): string {
         try {
           const dash = await api('/v1/dashboard');
           document.getElementById('opsKpis').innerHTML =
-            '<div class="card"><h4>Paid Sales</h4><div style="font-size:1.4rem;font-weight:900;color:var(--gold);">KES ' + Number(dash.revenue?.settled_revenue_kes || 0).toLocaleString() + '</div></div>' +
+            '<div class="card"><h4>Paid Sales</h4><div style="font-size:1.4rem;font-weight:900;color:var(--gold);">' + fmtMoney(Number(dash.revenue?.settled_revenue_kes || 0)) + '</div></div>' +
             '<div class="card"><h4>Active Orders</h4><div style="font-size:1.4rem;font-weight:900;">' + (dash.tickets?.open_tickets || 0) + '</div></div>' +
             '<div class="card"><h4>24h Guest Check-Ins</h4><div style="font-size:1.4rem;font-weight:900;color:var(--green);">' + (dash.door?.admissions_24h || 0) + '</div></div>';
         } catch {}

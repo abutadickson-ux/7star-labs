@@ -120,6 +120,7 @@ import {
   UpdateVisibilitySettingsSchema,
 } from '../../../packages/contracts/src/index.ts';
 import { sha256Hex } from './lib/crypto.ts';
+import { listCountryProfiles } from './lib/countryProfiles.ts';
 import { AppError, toErrorResponse } from './lib/errors.ts';
 import { getPrincipal, requireAuth, requirePermission } from './middleware/auth.ts';
 import { securityAndTelemetryMiddleware, type AppContextEnv } from './middleware/security.ts';
@@ -661,6 +662,19 @@ export function createApp(): Hono<AppContextEnv> {
   // -------------------------------------------------------------------------
   // Public Rate-Limited Client-Subdomain Venue, VIP Card & Pay-First APIs
   // -------------------------------------------------------------------------
+  // Global onboarding: supported countries with currency, tax defaults and the card rails we actually have.
+  app.get('/v1/public/onboarding/countries', (c) => {
+    c.header('Cache-Control', 'public, max-age=3600');
+    return c.json({
+      ok: true,
+      data: {
+        notice:
+          'Tax rates are defaults only - confirm them with your accountant. Card rails shown are the gateways currently connected; an empty list means card checkout for that country is not available yet.',
+        countries: listCountryProfiles(),
+      },
+    });
+  });
+
   app.get('/v1/public/venue', async (c) => {
     const tenant = await resolveTenantBySlugOrHost(c.env, c.req.query('tenant'), c.req.header('host'));
     const data = await getPublicVenueBundle(c.env, tenant);

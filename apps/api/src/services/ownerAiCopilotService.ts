@@ -10,6 +10,7 @@ import {
 import type { AppEnv } from '../env.ts';
 import { AppError } from '../lib/errors.ts';
 import { evaluatePromptInjection } from '../lib/promptShield.ts';
+import { formatMoneyMinor, moneyConfigFromTenant } from '../lib/countryProfiles.ts';
 import { buildAuditStatement } from './audit.ts';
 import type { RequestMeta } from './authService.ts';
 import { getEtimsConfig, retryQueuedEtimsInvoices } from './etimsService.ts';
@@ -535,9 +536,9 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
     )
       .bind(principal.tenantId, principal.tenantId)
       .first<{ non_etims_spend_kes: number }>(),
-    env.DB.prepare(`SELECT COALESCE(industry_mode, 'hospitality') AS industry_mode FROM tenants WHERE id = ? LIMIT 1`)
+    env.DB.prepare(`SELECT COALESCE(industry_mode, 'hospitality') AS industry_mode, country_code, currency, money_exponent, locale FROM tenants WHERE id = ? LIMIT 1`)
       .bind(principal.tenantId)
-      .first<{ industry_mode: string }>(),
+      .first<{ industry_mode: string; country_code: string; currency: string; money_exponent: number; locale: string }>(),
     env.DB.prepare(
       `SELECT
          b.id, b.batch_number, b.expiry_date, b.remaining_qty,
@@ -621,6 +622,8 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
     paidOrdersTotal > 0 ? Math.round((zeroTouchOrders / paidOrdersTotal) * 100) : 100;
 
   const exceptions: AutonomousExceptionCard[] = [];
+  const isKenyaTenant = (tenantModeRow?.country_code ?? 'KE') === 'KE';
+  const moneyCfg = moneyConfigFromTenant(tenantModeRow ?? {});
 
   // 1. Theft / Shrinkage Alerts (Highest Urgency)
   for (const sh of recentShrinkRes.results) {
@@ -738,13 +741,13 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
       id: 'exc_slow_day_cash_booster',
       code: 'SLOW_DAY_CASH_BOOSTER_READY',
       severity: 'info',
-      title: `Today's Sales Pace Trails 7-Day Average by KES ${gapKes.toLocaleString()}`,
-      detail: `Today: KES ${todayPaceKes.toLocaleString()} vs 7-day daily average KES ${dailyAvg7dKes.toLocaleString()}. Tap once to text your top opted-in regulars a 3-hour VIP Flash Offer with live M-Pesa revenue tracking.`,
+      title: `Today's Sales Pace Trails 7-Day Average by ${formatMoneyMinor(gapKes, moneyCfg)}`,
+      detail: `Today: ${formatMoneyMinor(todayPaceKes, moneyCfg)} vs 7-day daily average ${formatMoneyMinor(dailyAvg7dKes, moneyCfg)}. Tap once to text your top opted-in regulars a 3-hour VIP Flash Offer with live revenue tracking.`,
       impactKes: gapKes,
       proposedAction: {
         actionType: 'launch_slow_day_flash_booster',
         title: 'Launch 3-Hour VIP Slow-Day Cash Booster',
-        summary: `Send a 3-hour tracked VIP offer to your top regulars to close today's KES ${gapKes.toLocaleString()} sales gap.`,
+        summary: `Send a 3-hour tracked VIP offer to your top regulars to close today's ${formatMoneyMinor(gapKes, moneyCfg)} sales gap.`,
         buttonLabel: '⚡ 1-Tap Boost Today\'s Sales',
         params: {
           offerHeadline: 'VIP 3-Hour Flash Treat — Order Now for Priority Bonus',
@@ -827,7 +830,7 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
 
   // 6. Queued KRA eTIMS Invoices Ready to Flush
   const queuedEtims = Number(queuedEtimsAgg?.queued_cnt ?? 0);
-  if (queuedEtims > 0 && etimsCfg.configured && etimsCfg.hasCmcKey && etimsCfg.oscuBaseUrl) {
+  if (isKenyaTenant && queuedEtims > 0 && etimsCfg.configured && etimsCfg.hasCmcKey && etimsCfg.oscuBaseUrl) {
     exceptions.push({
       id: 'exc_etims_flush',
       code: 'ETIMS_QUEUE_PENDING',
@@ -847,7 +850,7 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
 
   // 7. Unclaimed 16% Input VAT Opportunity
   const nonEtimsSpend = Number(unclaimedVatAgg?.non_etims_spend_kes ?? 0);
-  if (nonEtimsSpend >= 5000) {
+  if (isKenyaTenant && nonEtimsSpend >= 5000) {
     const recoverableVat = nonEtimsSpend - Math.round((nonEtimsSpend * 100) / 116);
     exceptions.push({
       id: 'exc_unclaimed_vat',
