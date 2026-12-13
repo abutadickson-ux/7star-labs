@@ -1682,6 +1682,145 @@ export const DecideAiCatalogDescriptionSchema = z.object({
 });
 
 // ---------------------------------------------------------------------------
+// Phase 20 (B1-B4): 4 Practical Odoo Gaps
+//   B1: Delivery Zones, Rider Dispatch & 4-Digit Drop-Off PIN
+//   B2: Promo Codes, Scheduled Happy-Hour / Tier Pricing & Gift Vouchers
+//   B3: Owner Purchase Approval Limits (Maker-Checker) & Fixed Asset Register
+//   B4: Staff Leave Requests & Employment Contract / Compliance Documents
+// ---------------------------------------------------------------------------
+export const UpsertDeliveryZoneSchema = z.object({
+  zoneName: z.string().trim().min(2).max(80),
+  deliveryFeeKes: z.number().int().min(0).max(5_000_000),
+  estMinutes: z.number().int().min(5).max(1440).default(35),
+  active: z.boolean().default(true),
+});
+
+export const CreateDeliveryDispatchSchema = z.object({
+  orderId: z.string().trim().min(3).max(64),
+  zoneId: z.string().trim().max(64).optional().or(z.literal('')),
+  customerName: z.string().trim().min(2).max(100),
+  customerPhone: z.string().trim().max(32).default(''),
+  dropoffAddress: z.string().trim().min(4).max(240),
+  riderName: z.string().trim().max(100).default(''),
+  riderPhone: z.string().trim().max(32).default(''),
+});
+
+export const AssignDeliveryRiderSchema = z.object({
+  riderName: z.string().trim().min(2).max(100),
+  riderPhone: z.string().trim().min(6).max(32),
+  status: z.enum(['assigned', 'picked_up']).default('assigned'),
+});
+
+export const CompleteDeliveryDispatchSchema = z.object({
+  dropoffPin: z.string().trim().regex(/^\d{4}$/, 'Drop-off PIN must be 4 digits.').optional(),
+  managerOverride: z.boolean().default(false),
+  overrideReason: z.string().trim().max(240).default(''),
+  markFailed: z.boolean().default(false),
+  failureReason: z.string().trim().max(240).default(''),
+});
+
+export const CreatePromoRuleSchema = z.object({
+  code: z.string().trim().toUpperCase().max(32).default(''),
+  title: z.string().trim().min(2).max(120),
+  ruleType: z.enum(['promo_code', 'happy_hour', 'tier_discount']),
+  discountType: z.enum(['percent_bps', 'fixed_minor']),
+  discountValue: z.number().int().min(1).max(10_000_000),
+  minOrderKes: z.number().int().min(0).max(500_000_000).default(0),
+  maxDiscountKes: z.number().int().min(0).max(500_000_000).default(0),
+  daysOfWeekCsv: z
+    .string()
+    .trim()
+    .regex(/^[0-6](,[0-6])*$/, 'Days of week must be comma-separated digits 0-6 (0=Sun).')
+    .default('0,1,2,3,4,5,6'),
+  startHourUtc: z.number().int().min(0).max(23).default(0),
+  endHourUtc: z.number().int().min(0).max(23).default(23),
+  startsAt: z.string().trim().max(40).optional().or(z.literal('')),
+  endsAt: z.string().trim().max(40).optional().or(z.literal('')),
+  maxUses: z.number().int().min(0).max(1_000_000).default(0),
+  active: z.boolean().default(true),
+});
+
+export const CreateGiftVoucherSchema = z.object({
+  code: z.string().trim().toUpperCase().min(4).max(32).optional(),
+  recipientName: z.string().trim().max(120).default(''),
+  recipientPhone: z.string().trim().max(32).default(''),
+  initialBalanceKes: z.number().int().min(1).max(500_000_000),
+  expiresAt: z.string().trim().max(40).optional().or(z.literal('')),
+});
+
+export const PricingQuoteSchema = z.object({
+  subtotalKes: z.number().int().min(1).max(500_000_000),
+  promoCode: z.string().trim().toUpperCase().max(32).default(''),
+  deliveryZoneId: z.string().trim().max(64).optional().or(z.literal('')),
+  atUtcIso: z.string().trim().max(40).optional(),
+});
+
+export const ApplyVoucherToOrderSchema = z.object({
+  orderId: z.string().trim().min(3).max(64),
+  voucherCode: z.string().trim().toUpperCase().min(4).max(32),
+  amountKes: z.number().int().min(1).max(500_000_000).optional(),
+});
+
+export const UpsertApprovalPolicySchema = z.object({
+  poMakerCheckerThresholdKes: z.number().int().min(0).max(500_000_000),
+  expenseApprovalThresholdKes: z.number().int().min(0).max(500_000_000).default(0),
+});
+
+export const DecidePurchaseApprovalSchema = z.object({
+  decision: z.enum(['approve', 'reject']),
+  decisionNote: z.string().trim().max(240).default(''),
+});
+
+export const CreateFixedAssetSchema = z.object({
+  assetTag: z.string().trim().toUpperCase().min(2).max(40),
+  name: z.string().trim().min(2).max(120),
+  category: z.string().trim().min(2).max(64).default('Equipment'),
+  serialNumber: z.string().trim().max(80).default(''),
+  location: z.string().trim().max(100).default(''),
+  purchaseDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Purchase date must be YYYY-MM-DD.'),
+  purchaseCostKes: z.number().int().min(0).max(5_000_000_000),
+  salvageValueKes: z.number().int().min(0).max(5_000_000_000).default(0),
+  usefulLifeMonths: z.number().int().min(1).max(600).default(60),
+  status: z.enum(['active', 'maintenance', 'disposed']).default('active'),
+  nextMaintenanceDate: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/).default(''),
+  warrantyExpiryDate: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/).default(''),
+  notes: z.string().trim().max(300).default(''),
+});
+
+export const UpdateFixedAssetSchema = z.object({
+  location: z.string().trim().max(100).optional(),
+  status: z.enum(['active', 'maintenance', 'disposed']).optional(),
+  nextMaintenanceDate: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/).optional(),
+  warrantyExpiryDate: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/).optional(),
+  notes: z.string().trim().max(300).optional(),
+});
+
+export const CreateStaffLeaveSchema = z.object({
+  staffId: z.string().trim().max(64).optional(),
+  leaveType: z.enum(['annual', 'sick', 'compassionate', 'maternity', 'paternity', 'unpaid']),
+  startDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Start date must be YYYY-MM-DD.'),
+  endDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'End date must be YYYY-MM-DD.'),
+  daysCount: z.number().int().min(1).max(365),
+  reason: z.string().trim().max(300).default(''),
+});
+
+export const DecideStaffLeaveSchema = z.object({
+  decision: z.enum(['approved', 'rejected', 'cancelled']),
+  reviewNote: z.string().trim().max(240).default(''),
+});
+
+export const CreateStaffDocumentSchema = z.object({
+  staffId: z.string().trim().min(3).max(64),
+  docType: z.enum(['employment_contract', 'national_id', 'tax_pin', 'food_handler_cert', 'license', 'other']),
+  title: z.string().trim().min(2).max(140),
+  documentRef: z.string().trim().max(80).default(''),
+  issuedDate: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/).default(''),
+  expiryDate: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/).default(''),
+  fileUrl: z.string().trim().url().max(400).optional().or(z.literal('')).default(''),
+  notes: z.string().trim().max(300).default(''),
+});
+
+// ---------------------------------------------------------------------------
 // Structured Error Contract
 // ---------------------------------------------------------------------------
 export interface ApiErrorEnvelope {

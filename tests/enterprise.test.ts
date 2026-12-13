@@ -8427,6 +8427,305 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     expect(startPage.status).toBe(200);
     expect(await startPage.text()).toContain('Launch Your Business Hub in 5 Minutes');
   });
+
+  it('55. Phase 20 (B1-B4) delivers rider dispatch + PIN, promo/voucher engine, PO maker-checker + fixed assets, and staff leave/docs', async () => {
+    const owner = await login('the_tribe_lounge', 'owner', 'OwnerPass#2026');
+    const createMgr = await req('POST', '/v1/staff', {
+      token: owner.accessToken,
+      body: {
+        username: 'ops_manager_b',
+        fullName: 'Brian Ops Manager',
+        role: 'manager',
+        password: 'OpsManager#2026!x',
+        recoveryPhone: '254711000222',
+      },
+    });
+    expect(createMgr.status).toBe(201);
+    const managerStaffId = String((createMgr.json.data as { id: string }).id);
+    const manager = await login('the_tribe_lounge', 'ops_manager_b', 'OpsManager#2026!x');
+
+    // --- B1: Delivery zone, rider dispatch, wrong PIN -> 400, valid PIN -> delivered ---
+    const zoneRes = await req('POST', '/v1/erp/delivery/zones', {
+      token: owner.accessToken,
+      body: { zoneName: 'Westlands CBD', deliveryFeeKes: 350, estMinutes: 30, active: true },
+    });
+    expect(zoneRes.status).toBe(201);
+    const zoneId = String((zoneRes.json.data as { id: string }).id);
+
+    const menuRes = await req('GET', '/v1/menu', { token: owner.accessToken });
+    const firstItem = ((menuRes.json.data as { items: Array<{ id: string; price_kes: number }> }).items)[0]!;
+
+    const ordRes = await req('POST', '/v1/orders', {
+      token: manager.accessToken,
+      body: {
+        idempotencyKey: 'b1_delivery_order_001',
+        tableLabel: 'Delivery-1',
+        guestName: 'Wanjiku Kamau',
+        guestPhone: '254722100200',
+        items: [{ menuItemId: firstItem.id, quantity: 2 }],
+      },
+    });
+    expect(ordRes.status).toBe(201);
+    const orderId = String((ordRes.json.data as { order: { id: string } }).order.id);
+
+    const dispRes = await req('POST', '/v1/erp/delivery/dispatches', {
+      token: manager.accessToken,
+      body: {
+        orderId,
+        zoneId,
+        customerName: 'Wanjiku Kamau',
+        customerPhone: '254722100200',
+        dropoffAddress: 'Mpaka Rd, Westlands, 4th Floor',
+      },
+    });
+    expect(dispRes.status).toBe(201);
+    const dispData = dispRes.json.data as { id: string; deliveryFeeKes: number; dropoffPinOnce: string; status: string };
+    expect(dispData.deliveryFeeKes).toBe(350);
+    expect(dispData.status).toBe('awaiting_rider');
+    expect(dispData.dropoffPinOnce).toMatch(/^\d{4}$/);
+
+    const assignRes = await req('PATCH', `/v1/erp/delivery/dispatches/${dispData.id}/assign`, {
+      token: manager.accessToken,
+      body: { riderName: 'Kevin Rider', riderPhone: '254711999888', status: 'picked_up' },
+    });
+    expect(assignRes.status).toBe(200);
+
+    const wrongPinRes = await req('POST', `/v1/erp/delivery/dispatches/${dispData.id}/complete`, {
+      token: manager.accessToken,
+      body: { dropoffPin: dispData.dropoffPinOnce === '1234' ? '5678' : '1234' },
+    });
+    expect(wrongPinRes.status).toBe(400);
+
+    const goodPinRes = await req('POST', `/v1/erp/delivery/dispatches/${dispData.id}/complete`, {
+      token: manager.accessToken,
+      body: { dropoffPin: dispData.dropoffPinOnce },
+    });
+    expect(goodPinRes.status).toBe(200);
+    expect((goodPinRes.json.data as { status: string }).status).toBe('delivered');
+
+    // --- B2: Happy hour + promo code server pricing quote + gift voucher redemption ---
+    const hhRes = await req('POST', '/v1/erp/pricing/promos', {
+      token: owner.accessToken,
+      body: {
+        title: 'Happy Hour 15% Off',
+        ruleType: 'happy_hour',
+        discountType: 'percent_bps',
+        discountValue: 1500,
+        minOrderKes: 1000,
+        maxDiscountKes: 2000,
+        daysOfWeekCsv: '0,1,2,3,4,5,6',
+        startHourUtc: 14,
+        endHourUtc: 18,
+      },
+    });
+    expect(hhRes.status).toBe(201);
+
+    const codeRes = await req('POST', '/v1/erp/pricing/promos', {
+      token: owner.accessToken,
+      body: {
+        code: 'VIP500',
+        title: 'VIP Flat 500 Off',
+        ruleType: 'promo_code',
+        discountType: 'fixed_minor',
+        discountValue: 500,
+        minOrderKes: 1000,
+      },
+    });
+    expect(codeRes.status).toBe(201);
+
+    const quoteRes = await req('POST', '/v1/erp/pricing/quote', {
+      token: manager.accessToken,
+      body: {
+        subtotalKes: 4000,
+        promoCode: 'VIP500',
+        deliveryZoneId: zoneId,
+        atUtcIso: '2026-12-13T16:00:00.000Z',
+      },
+    });
+    expect(quoteRes.status).toBe(200);
+    const quote = quoteRes.json.data as { totalDiscountKes: number; deliveryFeeKes: number; netPayableKes: number };
+    // 15% of 4000 = 600 happy hour -> 3400; minus 500 VIP500 = 2900; plus 350 delivery = 3250
+    expect(quote.totalDiscountKes).toBe(1100);
+    expect(quote.deliveryFeeKes).toBe(350);
+    expect(quote.netPayableKes).toBe(3250);
+
+    const vchRes = await req('POST', '/v1/erp/pricing/vouchers', {
+      token: owner.accessToken,
+      body: { code: 'GIFT-2026', recipientName: 'Wanjiku Kamau', initialBalanceKes: 50_000 },
+    });
+    expect(vchRes.status).toBe(201);
+
+    const redeemRes = await req('POST', '/v1/erp/pricing/vouchers/redeem', {
+      token: manager.accessToken,
+      body: { orderId, voucherCode: 'GIFT-2026' },
+    });
+    expect(redeemRes.status).toBe(200);
+    const rd = redeemRes.json.data as { orderStatus: string; orderBalanceDueKes: number; remainingVoucherBalanceKes: number };
+    expect(rd.orderBalanceDueKes).toBe(0);
+    expect(rd.orderStatus).toBe('paid');
+    expect(rd.remainingVoucherBalanceKes).toBe(50_000 - firstItem.price_kes * 2);
+
+    // --- B3: Owner PO maker-checker limit + Fixed asset depreciation ---
+    const polRes = await req('PUT', '/v1/erp/approvals/policy', {
+      token: owner.accessToken,
+      body: { poMakerCheckerThresholdKes: 10_000, expenseApprovalThresholdKes: 5_000 },
+    });
+    expect(polRes.status).toBe(200);
+
+    const supRes = await req('POST', '/v1/erp/suppliers', {
+      token: manager.accessToken,
+      body: { name: 'Nairobi Spirits Distributors', phone: '254700111222', kraPin: 'P051234567A' },
+    });
+    expect(supRes.status).toBe(201);
+    const supplierId = String((supRes.json.data as { supplier: { id: string } }).supplier.id);
+
+    const stkRes = await req('POST', '/v1/stock/items', {
+      token: manager.accessToken,
+      body: {
+        code: 'B3-WHISKY',
+        name: 'Single Malt Case',
+        station: 'bar',
+        baseUnit: 'ml',
+        packSize: 750,
+        packCostKes: 15_000,
+        retailValuePerPackKes: 30_000,
+        initialQty: 750,
+        parLevelQty: 1500,
+      },
+    });
+    expect(stkRes.status).toBe(201);
+    const stockItemId = String((stkRes.json.data as { item: { id: string } }).item.id);
+
+    // Manager creates PO for 30,000 (> 10,000 limit) -> pending_owner!
+    const poRes = await req('POST', '/v1/erp/purchase-orders', {
+      token: manager.accessToken,
+      body: {
+        supplierId,
+        notes: 'Weekend stock',
+        lines: [{ stockItemId, orderedPacks: 2, agreedPackCostKes: 15_000 }],
+      },
+    });
+    expect(poRes.status).toBe(201);
+    const poData = poRes.json.data as { id: string; approvalStatus: string; approvalRequestId: string };
+    expect(poData.approvalStatus).toBe('pending_owner');
+    expect(poData.approvalRequestId).toBeTruthy();
+
+    // Attempting GRN before owner approval is blocked (409 PO_PENDING_OWNER_APPROVAL)
+    const blockedGrn = await req('POST', '/v1/erp/grns', {
+      token: manager.accessToken,
+      body: {
+        idempotencyKey: 'grn_b3_blocked_001',
+        supplierId,
+        poId: poData.id,
+        supplierInvoiceRef: 'INV-9001',
+        supplierEtimsCuNo: '',
+        paidAmountKes: 0,
+        notes: 'Before approval',
+        lines: [{ stockItemId, receivedPacks: 2, looseUnits: 0, receivedPackCostKes: 15_000 }],
+      },
+    });
+    expect(blockedGrn.status).toBe(409);
+
+    // Manager cannot approve PO (403); Owner approves -> GRN succeeds!
+    const mgrApprove = await req('POST', `/v1/erp/approvals/requests/${poData.approvalRequestId}/decide`, {
+      token: manager.accessToken,
+      body: { decision: 'approve', decisionNote: 'Self try' },
+    });
+    expect(mgrApprove.status).toBe(403);
+
+    const ownerApprove = await req('POST', `/v1/erp/approvals/requests/${poData.approvalRequestId}/decide`, {
+      token: owner.accessToken,
+      body: { decision: 'approve', decisionNote: 'Approved for weekend' },
+    });
+    expect(ownerApprove.status).toBe(200);
+
+    const okGrn = await req('POST', '/v1/erp/grns', {
+      token: manager.accessToken,
+      body: {
+        idempotencyKey: 'grn_b3_ok_001',
+        supplierId,
+        poId: poData.id,
+        supplierInvoiceRef: 'INV-9001',
+        supplierEtimsCuNo: '',
+        paidAmountKes: 0,
+        notes: 'After owner approval',
+        lines: [{ stockItemId, receivedPacks: 2, looseUnits: 0, receivedPackCostKes: 15_000 }],
+      },
+    });
+    expect(okGrn.status).toBe(201);
+
+    // Fixed asset depreciation & upcoming maintenance warning
+    const soonDate = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+    const assetRes = await req('POST', '/v1/erp/assets/fixed', {
+      token: owner.accessToken,
+      body: {
+        assetTag: 'GEN-001',
+        name: 'Perkins 45kVA Standby Generator',
+        category: 'Power',
+        purchaseDate: '2025-12-13',
+        purchaseCostKes: 1_200_000,
+        salvageValueKes: 120_000,
+        usefulLifeMonths: 60,
+        nextMaintenanceDate: soonDate,
+      },
+    });
+    expect(assetRes.status).toBe(201);
+
+    const assetsList = await req('GET', '/v1/erp/assets/fixed', { token: owner.accessToken });
+    expect(assetsList.status).toBe(200);
+    const assetsSummary = (assetsList.json.data as {
+      summary: { totalNetBookValueKes: number; maintenanceDueCount: number };
+      assets: Array<{ monthlyDepreciationKes: number; maintenanceDueSoon: boolean }>;
+    });
+    expect(assetsSummary.assets[0]?.monthlyDepreciationKes).toBe(18_000); // (1.2M - 120k) / 60
+    expect(assetsSummary.assets[0]?.maintenanceDueSoon).toBe(true);
+    expect(assetsSummary.summary.maintenanceDueCount).toBe(1);
+    expect(assetsSummary.summary.totalNetBookValueKes).toBeLessThan(1_200_000);
+
+    // --- B4: Staff leave self-approval blocked + owner approval + expiring compliance doc ---
+    const leaveRes = await req('POST', '/v1/erp/hr/leave', {
+      token: manager.accessToken,
+      body: {
+        leaveType: 'annual',
+        startDate: '2026-12-20',
+        endDate: '2026-12-24',
+        daysCount: 5,
+        reason: 'Holiday break',
+      },
+    });
+    expect(leaveRes.status).toBe(201);
+    const leaveId = String((leaveRes.json.data as { id: string }).id);
+
+    const selfApproveLeave = await req('POST', `/v1/erp/hr/leave/${leaveId}/decide`, {
+      token: manager.accessToken,
+      body: { decision: 'approved', reviewNote: 'Self-approve attempt' },
+    });
+    expect(selfApproveLeave.status).toBe(403);
+
+    const ownerApproveLeave = await req('POST', `/v1/erp/hr/leave/${leaveId}/decide`, {
+      token: owner.accessToken,
+      body: { decision: 'approved', reviewNote: 'Enjoy your leave' },
+    });
+    expect(ownerApproveLeave.status).toBe(200);
+
+    const docRes = await req('POST', '/v1/erp/hr/documents', {
+      token: owner.accessToken,
+      body: {
+        staffId: managerStaffId,
+        docType: 'food_handler_cert',
+        title: 'County Food Handler Certificate',
+        documentRef: 'NCC-FH-2026-88',
+        issuedDate: '2026-06-20',
+        expiryDate: soonDate,
+      },
+    });
+    expect(docRes.status).toBe(201);
+
+    const docsList = await req('GET', '/v1/erp/hr/documents', { token: owner.accessToken });
+    expect(docsList.status).toBe(200);
+    const docsData = docsList.json.data as { summary: { expiringWithin30DaysCount: number } };
+    expect(docsData.summary.expiringWithin30DaysCount).toBe(1);
+  });
 });
 
 interface WhatsAppAiFailoverResultLike {

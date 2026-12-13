@@ -272,16 +272,32 @@ export async function createPurchaseOrder(
   const poNumber = generateDocNumber('PO');
   const nowIso = new Date().toISOString();
 
+  // Phase 20 (B3): Enforce owner maker-checker approval limit on non-owner POs
+  const policy = await env.DB.prepare(
+    `SELECT po_maker_checker_threshold_kes FROM tenant_approval_policies WHERE tenant_id = ? LIMIT 1`
+  )
+    .bind(principal.tenantId)
+    .first<{ po_maker_checker_threshold_kes: number }>();
+
+  const thresholdKes = policy?.po_maker_checker_threshold_kes ?? 0;
+  const requiresOwnerApproval =
+    thresholdKes > 0 && expectedTotalKes > thresholdKes && !['venue_owner', 'super_admin'].includes(principal.role);
+  const approvalStatus = requiresOwnerApproval ? 'pending_owner' : 'approved';
+  const approvalRequestId = requiresOwnerApproval
+    ? `apr_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`
+    : null;
+
   const stmts: D1PreparedStatement[] = [
     env.DB.prepare(
       `INSERT INTO purchase_orders (
-        id, tenant_id, po_number, supplier_id, status, expected_total_kes, notes, created_by_staff_id, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)`
+        id, tenant_id, po_number, supplier_id, status, approval_status, expected_total_kes, notes, created_by_staff_id, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)`
     ).bind(
       poId,
       principal.tenantId,
       poNumber,
       supplier.id,
+      approvalStatus,
       expectedTotalKes,
       input.notes,
       principal.staffId,
@@ -289,6 +305,23 @@ export async function createPurchaseOrder(
       nowIso
     ),
   ];
+
+  if (requiresOwnerApproval && approvalRequestId) {
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO purchase_approval_requests (
+          id, tenant_id, resource_type, resource_id, reference_label, requested_amount_kes, requested_by_staff_id, status
+        ) VALUES (?, ?, 'purchase_order', ?, ?, ?, ?, 'pending_owner')`
+      ).bind(
+        approvalRequestId,
+        principal.tenantId,
+        poId,
+        `${poNumber} (${supplier.name})`,
+        expectedTotalKes,
+        principal.staffId
+      )
+    );
+  }
 
   for (const [stockId, line] of merged.entries()) {
     const lineId = `pol_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
@@ -323,6 +356,8 @@ export async function createPurchaseOrder(
     supplierId: supplier.id,
     supplierName: supplier.name,
     status: 'open',
+    approvalStatus,
+    approvalRequestId,
     expectedTotalKes,
     lineCount: merged.size,
     createdAt: nowIso,
@@ -427,10 +462,11 @@ export async function receiveGoodsNoteGrn(
 
   if (cleanPoId) {
     const po = await env.DB.prepare(
-      `SELECT id, supplier_id, status FROM purchase_orders WHERE id = ? AND tenant_id = ? LIMIT 1`
+      `SELECT id, supplier_id, status, COALESCE(approval_status, 'approved') AS approval_status
+       FROM purchase_orders WHERE id = ? AND tenant_id = ? LIMIT 1`
     )
       .bind(cleanPoId, principal.tenantId)
-      .first<{ id: string; supplier_id: string; status: string }>();
+      .first<{ id: string; supplier_id: string; status: string; approval_status: string }>();
     if (!po) {
       throw new AppError(404, 'PO_NOT_FOUND', 'Referenced Purchase Order does not exist in this venue.');
     }
@@ -439,6 +475,15 @@ export async function receiveGoodsNoteGrn(
     }
     if (po.status === 'cancelled') {
       throw new AppError(409, 'PO_CANCELLED', 'Cannot receive goods against a cancelled Purchase Order.');
+    }
+    if (po.approval_status !== 'approved') {
+      throw new AppError(
+        409,
+        'PO_PENDING_OWNER_APPROVAL',
+        po.approval_status === 'rejected'
+          ? 'This Purchase Order was rejected by the business owner.'
+          : 'This Purchase Order exceeds the approval limit and must be approved by the business owner before receiving goods.'
+      );
     }
     const poLines = await env.DB.prepare(
       `SELECT id, stock_item_id, ordered_packs, received_packs, agreed_pack_cost_kes

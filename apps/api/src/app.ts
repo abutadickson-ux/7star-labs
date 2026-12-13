@@ -122,6 +122,21 @@ import {
   SelfServeSignupCompleteSchema,
   GenerateAiCatalogDescriptionsSchema,
   DecideAiCatalogDescriptionSchema,
+  UpsertDeliveryZoneSchema,
+  CreateDeliveryDispatchSchema,
+  AssignDeliveryRiderSchema,
+  CompleteDeliveryDispatchSchema,
+  CreatePromoRuleSchema,
+  CreateGiftVoucherSchema,
+  PricingQuoteSchema,
+  ApplyVoucherToOrderSchema,
+  UpsertApprovalPolicySchema,
+  DecidePurchaseApprovalSchema,
+  CreateFixedAssetSchema,
+  UpdateFixedAssetSchema,
+  CreateStaffLeaveSchema,
+  DecideStaffLeaveSchema,
+  CreateStaffDocumentSchema,
 } from '../../../packages/contracts/src/index.ts';
 import { sha256Hex } from './lib/crypto.ts';
 import { listCountryProfiles } from './lib/countryProfiles.ts';
@@ -164,6 +179,32 @@ import {
   manualBlockPhone,
   unblockPhone,
 } from './services/promptShieldService.ts';
+import {
+  assignDeliveryRider,
+  calculateServerPricingQuote,
+  completeDeliveryDispatch,
+  createDeliveryDispatch,
+  createFixedAsset,
+  createGiftVoucher,
+  createPromoRule,
+  createStaffDocument,
+  decidePurchaseApprovalRequest,
+  decideStaffLeaveRequest,
+  getApprovalPolicy,
+  listDeliveryDispatches,
+  listDeliveryZones,
+  listFixedAssets,
+  listGiftVouchers,
+  listPromoRules,
+  listPurchaseApprovalRequests,
+  listStaffDocuments,
+  listStaffLeaveRequests,
+  redeemGiftVoucherOnOrder,
+  requestStaffLeave,
+  updateFixedAsset,
+  upsertApprovalPolicy,
+  upsertDeliveryZone,
+} from './services/practicalGapsService.ts';
 import {
   getExecutiveAnalytics,
   getOpsPulse,
@@ -3226,6 +3267,153 @@ export function createApp(): Hono<AppContextEnv> {
     const principal = getPrincipal(c);
     const data = await resolveOwnerPrivateReview(c.env, principal, c.req.param('id'), body.resolved, getMeta(c));
     return c.json({ ok: true, data });
+  });
+
+  // -------------------------------------------------------------------------
+  // Phase 20 (B1-B4): 4 Practical Odoo Gaps
+  //   B1: Delivery Zones, Rider Dispatch & 4-Digit Drop-Off PIN
+  //   B2: Promo Codes, Scheduled Happy-Hour / Tier Pricing & Gift Vouchers
+  //   B3: Owner Purchase Approval Limits (Maker-Checker) & Fixed Assets
+  //   B4: Staff Leave Requests & Employment Contract / Compliance Documents
+  // -------------------------------------------------------------------------
+  app.get('/v1/erp/delivery/zones', requireAuth, requirePermission('orders:create'), async (c) => {
+    const data = await listDeliveryZones(c.env, getPrincipal(c).tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/delivery/zones', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, UpsertDeliveryZoneSchema);
+    const data = await upsertDeliveryZone(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.get('/v1/erp/delivery/dispatches', requireAuth, requirePermission('orders:create'), async (c) => {
+    const limit = Number.parseInt(c.req.query('limit') ?? '50', 10) || 50;
+    const data = await listDeliveryDispatches(c.env, getPrincipal(c).tenantId, limit);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/delivery/dispatches', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, CreateDeliveryDispatchSchema);
+    const principal = getPrincipal(c);
+    const data = await createDeliveryDispatch(c.env, principal, body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.patch('/v1/erp/delivery/dispatches/:id/assign', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, AssignDeliveryRiderSchema);
+    const data = await assignDeliveryRider(c.env, getPrincipal(c), c.req.param('id'), body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/delivery/dispatches/:id/complete', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, CompleteDeliveryDispatchSchema);
+    const data = await completeDeliveryDispatch(c.env, getPrincipal(c), c.req.param('id'), body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  app.get('/v1/erp/pricing/promos', requireAuth, requirePermission('orders:create'), async (c) => {
+    const data = await listPromoRules(c.env, getPrincipal(c).tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/pricing/promos', requireAuth, requirePermission('menu:write'), async (c) => {
+    const body = await parseJsonBody(c, CreatePromoRuleSchema);
+    const data = await createPromoRule(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/pricing/quote', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, PricingQuoteSchema);
+    const data = await calculateServerPricingQuote(c.env, getPrincipal(c).tenantId, body);
+    return c.json({ ok: true, data });
+  });
+
+  app.get('/v1/erp/pricing/vouchers', requireAuth, requirePermission('orders:create'), async (c) => {
+    const data = await listGiftVouchers(c.env, getPrincipal(c).tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/pricing/vouchers', requireAuth, requirePermission('menu:write'), async (c) => {
+    const body = await parseJsonBody(c, CreateGiftVoucherSchema);
+    const data = await createGiftVoucher(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/pricing/vouchers/redeem', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, ApplyVoucherToOrderSchema);
+    const principal = getPrincipal(c);
+    const data = await redeemGiftVoucherOnOrder(c.env, principal, body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.get('/v1/erp/approvals/policy', requireAuth, requirePermission('reports:read'), async (c) => {
+    const data = await getApprovalPolicy(c.env, getPrincipal(c).tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.put('/v1/erp/approvals/policy', requireAuth, requirePermission('staff:manage'), async (c) => {
+    const body = await parseJsonBody(c, UpsertApprovalPolicySchema);
+    const data = await upsertApprovalPolicy(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  app.get('/v1/erp/approvals/requests', requireAuth, requirePermission('reports:read'), async (c) => {
+    const data = await listPurchaseApprovalRequests(c.env, getPrincipal(c).tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/approvals/requests/:id/decide', requireAuth, requirePermission('staff:manage'), async (c) => {
+    const body = await parseJsonBody(c, DecidePurchaseApprovalSchema);
+    const data = await decidePurchaseApprovalRequest(c.env, getPrincipal(c), c.req.param('id'), body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  app.get('/v1/erp/assets/fixed', requireAuth, requirePermission('reports:read'), async (c) => {
+    const data = await listFixedAssets(c.env, getPrincipal(c).tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/assets/fixed', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, CreateFixedAssetSchema);
+    const data = await createFixedAsset(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.patch('/v1/erp/assets/fixed/:id', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, UpdateFixedAssetSchema);
+    const data = await updateFixedAsset(c.env, getPrincipal(c), c.req.param('id'), body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  app.get('/v1/erp/hr/leave', requireAuth, async (c) => {
+    const data = await listStaffLeaveRequests(c.env, getPrincipal(c));
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/hr/leave', requireAuth, async (c) => {
+    const body = await parseJsonBody(c, CreateStaffLeaveSchema);
+    const data = await requestStaffLeave(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/hr/leave/:id/decide', requireAuth, async (c) => {
+    const body = await parseJsonBody(c, DecideStaffLeaveSchema);
+    const data = await decideStaffLeaveRequest(c.env, getPrincipal(c), c.req.param('id'), body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  app.get('/v1/erp/hr/documents', requireAuth, requirePermission('staff:manage'), async (c) => {
+    const data = await listStaffDocuments(c.env, getPrincipal(c).tenantId, c.req.query('staffId') || undefined);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/hr/documents', requireAuth, requirePermission('staff:manage'), async (c) => {
+    const body = await parseJsonBody(c, CreateStaffDocumentSchema);
+    const data = await createStaffDocument(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
   });
 
   return app;

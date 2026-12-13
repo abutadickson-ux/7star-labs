@@ -223,6 +223,7 @@ function loadCombinedSchemaSql(): string {
     'migrations/0020_phase19_global_tenant_config.sql',
     'migrations/0021_phase19_stripe_card_rail.sql',
     'migrations/0022_phase19_self_serve_signup.sql',
+    'migrations/0023_phase20_practical_odoo_gaps.sql',
   ];
   CACHED_COMBINED_SCHEMA_SQL = files.map((f) => readFileSync(resolve(f), 'utf8')).join('\n');
   return CACHED_COMBINED_SCHEMA_SQL;
