@@ -7417,6 +7417,90 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     expect(csvText).toContain('BALANCE_SHEET_TOTAL');
     expect(csvText).toContain('BALANCED');
   });
+
+  it('50. Phase 17: Unified Founder Command Summary, Client Ads & 9:16 Video Hook Desk, and Super-Admin Isolation on api.7starlabs.com', async () => {
+    const owner = await login('the_tribe_lounge', 'owner', 'OwnerPass#2026');
+    const founder = await login('the_tribe_lounge', '7star_founder', 'FounderPass#2026');
+
+    // Venue Owner (non-founder) MUST receive 403 on Founder Command & Agency Ads endpoints!
+    const deniedSummary = await req('GET', '/v1/admin/command-summary', { token: owner.accessToken });
+    expect(deniedSummary.status).toBe(403);
+
+    const deniedAds = await req('POST', '/v1/admin/ads/campaigns', {
+      token: owner.accessToken,
+      body: {
+        clientName: 'Unauthorized Client',
+        offerHeadline: 'Free Delivery Today',
+      },
+    });
+    expect(deniedAds.status).toBe(403);
+
+    // Founder creates a Meta IG/FB -> WhatsApp Ad Campaign; system auto-generates Click-to-WhatsApp link + 4-beat Kenyan 9:16 video script!
+    const createAd = await req('POST', '/v1/admin/ads/campaigns', {
+      token: founder.accessToken,
+      body: {
+        tenantId: 'tenant_the_tribe',
+        clientName: 'Savannah Grill & Pharmacy Group',
+        adPlatform: 'meta_ig_fb',
+        objective: 'whatsapp_sales',
+        offerHeadline: 'Weekend Platter & Express Delivery — KES 2,800',
+        adBudgetKes: 35000,
+        managementRetainerKes: 25000,
+        whatsappPhone: '0712 345 678',
+      },
+    });
+    expect(createAd.status).toBe(201);
+    const createdCampaign = (createAd.json.data as {
+      campaign: {
+        id: string;
+        campaign_ref: string;
+        destination_url: string;
+        hook_script: string;
+        management_retainer_kes: number;
+      };
+    }).campaign;
+    expect(createdCampaign.campaign_ref).toMatch(/^ADS-\d{6}$/);
+    expect(createdCampaign.destination_url).toContain('https://wa.me/254712345678?text=');
+    expect(createdCampaign.hook_script).toContain('1. HOOK (0-3s):');
+    expect(createdCampaign.hook_script).toContain('4. CTA (22-30s):');
+
+    // Founder records attributed leads & KES sales from the ad campaign
+    const updateAd = await req('PATCH', `/v1/admin/ads/campaigns/${createdCampaign.id}`, {
+      token: founder.accessToken,
+      body: {
+        leadsGenerated: 142,
+        revenueAttributedKes: 397600,
+      },
+    });
+    expect(updateAd.status).toBe(200);
+    expect(
+      (updateAd.json.data as { campaign: { leads_generated: number; revenue_attributed_kes: number } }).campaign
+        .revenue_attributed_kes
+    ).toBe(397600);
+
+    // Unified Founder Command Summary aggregates System Subscriptions + Ads Retainers + Client Fleet + CRM in one payload
+    const cmdSummary = await req('GET', '/v1/admin/command-summary', { token: founder.accessToken });
+    expect(cmdSummary.status).toBe(200);
+    const cmdData = cmdSummary.json.data as {
+      currency: string;
+      companyKpis: {
+        combinedMonthlyRecurringKes: number;
+        adsRetainersMrrKes: number;
+        managedClientAdSpendKes: number;
+        activeAdCampaigns: number;
+        activeClientBusinesses: number;
+      };
+      adsDesk: { summary: { totalLeadsGenerated: number; totalRevenueAttributedKes: number } };
+      clientBusinesses: Array<{ id: string; posUrl: string; storefrontUrl: string }>;
+    };
+    expect(cmdData.currency).toBe('KES');
+    expect(cmdData.companyKpis.adsRetainersMrrKes).toBe(25000);
+    expect(cmdData.companyKpis.managedClientAdSpendKes).toBe(35000);
+    expect(cmdData.companyKpis.activeAdCampaigns).toBe(1);
+    expect(cmdData.companyKpis.activeClientBusinesses).toBeGreaterThanOrEqual(1);
+    expect(cmdData.adsDesk.summary.totalLeadsGenerated).toBe(142);
+    expect(cmdData.clientBusinesses[0]?.posUrl).toContain('/pos');
+  });
 });
 
 interface WhatsAppAiFailoverResultLike {

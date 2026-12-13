@@ -23,7 +23,7 @@
   },
   "vars": {
     "ENVIRONMENT": "production",
-    "ALLOWED_ORIGINS": "https://7starlabs.com,https://www.7starlabs.com,https://app.7starlabs.com,https://vip.7starlabs.com,https://tribe.7starlabs.com",
+    "ALLOWED_ORIGINS": "https://7starlabs.com,https://www.7starlabs.com,https://hq.7starlabs.com,https://app.7starlabs.com,https://kadi.7starlabs.com,https://marketing.7starlabs.com,https://studio.7starlabs.com,https://vip.7starlabs.com,https://tribe.7starlabs.com",
     "PLATFORM_API_ORIGIN": "https://api.7starlabs.com",
     "PLATFORM_BASE_DOMAIN": "7starlabs.com",
     "OUTBOX_WEBHOOK_URL": "https://n8n.7starlabs.com/webhook/the-tribe/os-sync",

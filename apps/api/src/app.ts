@@ -111,6 +111,8 @@ import {
   ReconcileStatementCsvSchema,
   RecordB2bInvoicePaymentSchema,
   UpdateCrmDealSchema,
+  CreateAgencyAdCampaignSchema,
+  UpdateAgencyAdCampaignSchema,
 } from '../../../packages/contracts/src/index.ts';
 import { sha256Hex } from './lib/crypto.ts';
 import { AppError, toErrorResponse } from './lib/errors.ts';
@@ -255,6 +257,13 @@ import {
   updateCrmDeal,
   upsertStockLocation,
 } from './services/odooKillerErpService.ts';
+import {
+  createAgencyAdCampaign,
+  getUnifiedFounderCommandSummary,
+  listAgencyAdCampaigns,
+  triggerFounderTenantAutomations,
+  updateAgencyAdCampaign,
+} from './services/founderCommandService.ts';
 import { handlePublicWebAgentChat } from './services/publicAgentService.ts';
 import {
   createPublicGuestOrder,
@@ -2985,6 +2994,36 @@ export function createApp(): Hono<AppContextEnv> {
     const data = await executeOwnerB2cPayout(c.env, principal, body, getMeta(c));
     flushTenantOutboxIfWorker(c, principal.tenantId);
     return c.json({ ok: true, data }, data.idempotentReplay ? 200 : 201);
+  });
+
+  // -------------------------------------------------------------------------
+  // Phase 17: Central 7starlabs.com Founder Command Center & Client Ads Desk
+  // -------------------------------------------------------------------------
+  app.get('/v1/admin/command-summary', requireAuth, requirePermission('platform:tenants:manage'), async (c) => {
+    const data = await getUnifiedFounderCommandSummary(c.env);
+    return c.json({ ok: true, data });
+  });
+
+  app.get('/v1/admin/ads/campaigns', requireAuth, requirePermission('platform:tenants:manage'), async (c) => {
+    const data = await listAgencyAdCampaigns(c.env);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/admin/ads/campaigns', requireAuth, requirePermission('platform:tenants:manage'), async (c) => {
+    const body = await parseJsonBody(c, CreateAgencyAdCampaignSchema);
+    const data = await createAgencyAdCampaign(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.patch('/v1/admin/ads/campaigns/:id', requireAuth, requirePermission('platform:tenants:manage'), async (c) => {
+    const body = await parseJsonBody(c, UpdateAgencyAdCampaignSchema);
+    const data = await updateAgencyAdCampaign(c.env, getPrincipal(c), c.req.param('id'), body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/admin/tenants/:id/run-automations', requireAuth, requirePermission('platform:tenants:manage'), async (c) => {
+    const data = await triggerFounderTenantAutomations(c.env, c.req.param('id'));
+    return c.json({ ok: true, data });
   });
 
   return app;

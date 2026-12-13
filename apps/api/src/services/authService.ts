@@ -121,7 +121,12 @@ export async function loginStaff(
     throw new AppError(429, 'RATE_LIMITED', 'Too many login attempts for this account. Please wait 60 seconds.');
   }
 
-  const isPlatformLogin = slug === '7star_platform' || slug === 'platform';
+  const isPlatformLogin =
+    slug === '7star_platform' ||
+    slug === 'platform' ||
+    slug === '7starlabs' ||
+    slug === '7star' ||
+    slug === 'hq';
 
   const row = isPlatformLogin
     ? await env.DB.prepare(

@@ -1518,6 +1518,55 @@ export const ExecuteB2cPayoutSchema = z.object({
 });
 
 // ---------------------------------------------------------------------------
+// Phase 17: Central 7starlabs.com Founder Command Center & Client Ads Desk
+// ---------------------------------------------------------------------------
+export const AdPlatformEnum = z.enum([
+  'meta_ig_fb',
+  'tiktok_ads',
+  'google_search_maps',
+  'whatsapp_click_to_chat',
+]);
+export type AdPlatform = z.infer<typeof AdPlatformEnum>;
+
+export const AdObjectiveEnum = z.enum([
+  'whatsapp_sales',
+  'bookings_leads',
+  'store_visits',
+  'brand_reach',
+]);
+export type AdObjective = z.infer<typeof AdObjectiveEnum>;
+
+export const AdCampaignStatusEnum = z.enum(['draft', 'active', 'paused', 'completed']);
+export type AdCampaignStatus = z.infer<typeof AdCampaignStatusEnum>;
+
+export const CreateAgencyAdCampaignSchema = z.object({
+  tenantId: z.string().trim().max(64).optional().or(z.literal('')).default(''),
+  clientName: z.string().trim().min(2).max(140),
+  adPlatform: AdPlatformEnum.default('meta_ig_fb'),
+  objective: AdObjectiveEnum.default('whatsapp_sales'),
+  offerHeadline: z.string().trim().min(4).max(180),
+  adBudgetKes: z.number().int().min(0).max(500_000_000).default(15_000),
+  managementRetainerKes: z.number().int().min(0).max(500_000_000).default(20_000),
+  whatsappPhone: z.string().trim().max(32).default(''),
+  destinationUrl: z.string().trim().max(320).default(''),
+  hookScript: z.string().trim().max(2500).default(''),
+  status: AdCampaignStatusEnum.default('active'),
+  notes: z.string().trim().max(300).default(''),
+});
+
+export const UpdateAgencyAdCampaignSchema = z.object({
+  status: AdCampaignStatusEnum.optional(),
+  adBudgetKes: z.number().int().min(0).max(500_000_000).optional(),
+  managementRetainerKes: z.number().int().min(0).max(500_000_000).optional(),
+  leadsGenerated: z.number().int().min(0).max(100_000_000).optional(),
+  revenueAttributedKes: z.number().int().min(0).max(5_000_000_000).optional(),
+  offerHeadline: z.string().trim().min(4).max(180).optional(),
+  destinationUrl: z.string().trim().max(320).optional(),
+  hookScript: z.string().trim().max(2500).optional(),
+  notes: z.string().trim().max(300).optional(),
+});
+
+// ---------------------------------------------------------------------------
 // Structured Error Contract
 // ---------------------------------------------------------------------------
 export interface ApiErrorEnvelope {
