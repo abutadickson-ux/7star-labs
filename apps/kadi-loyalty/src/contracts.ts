@@ -241,7 +241,7 @@ export const KadiOtpRequestSchema = z.object({
   phone: z
     .string()
     .trim()
-    .min(9, 'Enter a valid Kenyan mobile number (e.g. 0722 000 000)')
+    .min(9, 'Enter a valid Kenyan mobile number (e.g. 0712 345 678)')
     .max(20)
     .refine((p) => normalizePhoneMatchKey(p).length === 9, {
       message: 'Enter a valid 9+ digit mobile number (e.g. 0712 345 678)',
@@ -307,6 +307,7 @@ export const KadiResolveReviewSchema = z.object({
 export const KadiInitiateCheckoutSchema = z.object({
   purchaseKind: z.enum(['prepaid_topup', 'membership', 'multivisit_pass', 'bill_auto_stamp']),
   rail: KadiPaymentRailEnum,
+  payerPhone: z.string().trim().max(24).optional(),
   billAmount: z.coerce.number().int().min(1).max(10_000_000).optional(),
   tableLabel: z
     .string()
@@ -461,7 +462,7 @@ export const KadiSaasCheckoutInitiateSchema = z
     ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: 'Enter a valid Safaricom M-Pesa mobile number (e.g. 0722 000 000) for STK Push / Ratiba',
+        message: 'Enter a valid Safaricom M-Pesa mobile number (e.g. 0712 345 678) for STK Push / Ratiba',
         path: ['phone'],
       });
     }

@@ -4,10 +4,12 @@ import {
   AdvanceStationTicketSchema,
   ChangePasswordRequestSchema,
   ClusterHeartbeatIngestSchema,
+  CompleteStudioShotSchema,
   CounterPosSettleOrderSchema,
   CreateLeadDealSchema,
   CreatePayFirstOrderSchema,
   CreateReservationSchema,
+  CreateStudioFilmProjectSchema,
   CreateVenueStaffSchema,
   CreateVipBroadcastCampaignSchema,
   DomainError,
@@ -16,6 +18,7 @@ import {
   InitiateHqInvoiceCheckoutSchema,
   InitiateOrderCheckoutSchema,
   IssueHqInvoiceSchema,
+  LeaseNextStudioShotSchema,
   LegacySplitBrainImportBundleSchema,
   LoginRequestSchema,
   PasswordResetConfirmSchema,
@@ -26,10 +29,12 @@ import {
   RefreshTokenRequestSchema,
   RegisterVapidSubscriptionSchema,
   SealTenantCredentialSchema,
+  SeedStudioFilmShotsSchema,
   SendHumanInboxReplySchema,
   SettleHqInvoiceSchema,
   StationEnum,
   UpdateCatalogInventorySchema,
+  UpdateStudioShotPromptSchema,
   UpdateTenantQuotaGovernanceSchema,
   UpdateTenantStatusSchema,
   UpsertCatalogItemSchema,
@@ -64,6 +69,10 @@ import {
 } from './services/opsAndDrService.ts';
 import { CutoverMigrationService } from './services/cutoverMigrationService.ts';
 import {
+  FilmStudioControlPlaneService,
+  type FilmStudioMediaStorageConfig,
+} from './services/filmStudioService.ts';
+import {
   EDGE_SIGNATURE_HEADER,
   EDGE_TIMESTAMP_HEADER,
 } from '@7star/whatsapp-ai';
@@ -87,6 +96,7 @@ export interface CoreApiDependencies {
   readonly hospitalityConfig?: HospitalityOpsConfig | undefined;
   readonly whatsappConfig?: WhatsAppConciergeConfig | undefined;
   readonly opsConfig?: OpsAndDrConfig | undefined;
+  readonly studioStorageConfig?: FilmStudioMediaStorageConfig | undefined;
 }
 
 type AppVariables = {
@@ -155,6 +165,9 @@ export function createCoreApiApp(deps?: CoreApiDependencies) {
         platformBaseDomain: deps.hqConfig.platformBaseDomain,
       })
     : null;
+  const filmStudioService = deps
+    ? new FilmStudioControlPlaneService(deps.pool, deps.studioStorageConfig)
+    : null;
 
   const requireDeps = () => {
     if (
@@ -163,7 +176,8 @@ export function createCoreApiApp(deps?: CoreApiDependencies) {
       !hospitalityService ||
       !whatsappService ||
       !opsService ||
-      !cutoverService
+      !cutoverService ||
+      !filmStudioService
     ) {
       throw new DomainError(503, 'DB_POOL_UNBOUND', 'Database pool is not bound in this runtime.');
     }
@@ -174,6 +188,7 @@ export function createCoreApiApp(deps?: CoreApiDependencies) {
       whatsappService,
       opsService,
       cutoverService,
+      filmStudioService,
     };
   };
 
@@ -910,6 +925,127 @@ export function createCoreApiApp(deps?: CoreApiDependencies) {
       c.req.param('tenantId') ?? ''
     );
     return c.json({ ok: true, readiness });
+  });
+
+  // -------------------------------------------------------------------------
+  // Phase 4: Dedicated PostgreSQL 16 Film Studio Control Plane + SKIP LOCKED Queue
+  // -------------------------------------------------------------------------
+  app.get('/v1/studio/:tenantId/projects', requireAuth, async (c) => {
+    const { filmStudioService: studio } = requireDeps();
+    const projects = await studio.listFilmProjects(
+      c.get('session'),
+      c.req.param('tenantId') ?? ''
+    );
+    return c.json({ ok: true, projects });
+  });
+
+  app.post('/v1/studio/:tenantId/projects', requireAuth, async (c) => {
+    const { filmStudioService: studio } = requireDeps();
+    const body = parseZodOrThrow(
+      CreateStudioFilmProjectSchema,
+      await c.req.json().catch(() => null)
+    );
+    const project = await studio.createFilmProject({
+      session: c.get('session'),
+      rawTenantId: c.req.param('tenantId') ?? '',
+      input: body,
+      meta: c.get('auditMeta'),
+    });
+    return c.json({ ok: true, project }, 201);
+  });
+
+  app.get('/v1/studio/:tenantId/projects/:projectId', requireAuth, async (c) => {
+    const { filmStudioService: studio } = requireDeps();
+    const detail = await studio.getFilmProjectDetail(
+      c.get('session'),
+      c.req.param('tenantId') ?? '',
+      c.req.param('projectId') ?? ''
+    );
+    return c.json({ ok: true, ...detail });
+  });
+
+  app.post('/v1/studio/:tenantId/projects/:projectId/shots/seed', requireAuth, async (c) => {
+    const { filmStudioService: studio } = requireDeps();
+    const body = parseZodOrThrow(
+      SeedStudioFilmShotsSchema,
+      await c.req.json().catch(() => null)
+    );
+    const result = await studio.seedFilmShots({
+      session: c.get('session'),
+      rawTenantId: c.req.param('tenantId') ?? '',
+      projectId: c.req.param('projectId') ?? '',
+      input: body,
+    });
+    return c.json({ ok: true, ...result }, 201);
+  });
+
+  app.post('/v1/studio/:tenantId/projects/:projectId/gates/:gate', requireAuth, async (c) => {
+    const { filmStudioService: studio } = requireDeps();
+    const gate = c.req.param('gate') ?? '';
+    if (
+      gate !== 'approve_render' &&
+      gate !== 'approve_canary' &&
+      gate !== 'pause_render' &&
+      gate !== 'retry_failed'
+    ) {
+      throw new DomainError(400, 'INVALID_STUDIO_GATE', `Unsupported studio gate action: ${gate}`);
+    }
+    const project = await studio.transitionProjectGate({
+      session: c.get('session'),
+      rawTenantId: c.req.param('tenantId') ?? '',
+      projectId: c.req.param('projectId') ?? '',
+      gate,
+      meta: c.get('auditMeta'),
+    });
+    return c.json({ ok: true, project });
+  });
+
+  app.patch('/v1/studio/:tenantId/projects/:projectId/shots/:shotId', requireAuth, async (c) => {
+    const { filmStudioService: studio } = requireDeps();
+    const body = parseZodOrThrow(
+      UpdateStudioShotPromptSchema,
+      await c.req.json().catch(() => null)
+    );
+    const shot = await studio.updateShotPromptAndRequeue({
+      session: c.get('session'),
+      rawTenantId: c.req.param('tenantId') ?? '',
+      projectId: c.req.param('projectId') ?? '',
+      shotId: c.req.param('shotId') ?? '',
+      input: body,
+      meta: c.get('auditMeta'),
+    });
+    return c.json({ ok: true, shot });
+  });
+
+  app.post('/v1/studio/:tenantId/projects/:projectId/shots/lease', requireAuth, async (c) => {
+    const { filmStudioService: studio } = requireDeps();
+    const body = parseZodOrThrow(
+      LeaseNextStudioShotSchema,
+      await c.req.json().catch(() => ({}))
+    );
+    const lease = await studio.leaseNextRenderShot({
+      session: c.get('session'),
+      rawTenantId: c.req.param('tenantId') ?? '',
+      projectId: c.req.param('projectId') ?? '',
+      input: body,
+    });
+    return c.json({ ok: true, lease });
+  });
+
+  app.post('/v1/studio/:tenantId/projects/:projectId/shots/:shotId/complete', requireAuth, async (c) => {
+    const { filmStudioService: studio } = requireDeps();
+    const body = parseZodOrThrow(
+      CompleteStudioShotSchema,
+      await c.req.json().catch(() => null)
+    );
+    const result = await studio.completeLeasedShot({
+      session: c.get('session'),
+      rawTenantId: c.req.param('tenantId') ?? '',
+      projectId: c.req.param('projectId') ?? '',
+      shotId: c.req.param('shotId') ?? '',
+      input: body,
+    });
+    return c.json({ ok: true, ...result });
   });
 
   return app;

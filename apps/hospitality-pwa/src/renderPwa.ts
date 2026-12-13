@@ -157,11 +157,11 @@ export function renderHospitalityStaffPwaDocument(props: HospitalityStaffPwaProp
           </div>
           <div class="field">
             <label for="pos-guest-name">Guest Name</label>
-            <input id="pos-guest-name" name="guestName" type="text" placeholder="Walk-In VIP" />
+            <input id="pos-guest-name" name="guestName" type="text" placeholder="Alex Kamau" />
           </div>
           <div class="field">
             <label for="pos-guest-phone">Guest Phone (Required for M-Pesa STK &amp; VIP Points)</label>
-            <input id="pos-guest-phone" name="customerPhone" type="tel" placeholder="0722000111" />
+            <input id="pos-guest-phone" name="customerPhone" type="tel" placeholder="0712 345 678" />
           </div>
           <div class="field">
             <label for="pos-item-id">Menu Item</label>
@@ -395,11 +395,11 @@ export function renderGuestQrOrderingDocument(params: {
               </div>
               <div class="field">
                 <label for="guest-name-input">Your Name</label>
-                <input id="guest-name-input" name="guestName" type="text" required placeholder="VIP Guest" />
+                <input id="guest-name-input" name="guestName" type="text" required placeholder="Alex Kamau" />
               </div>
               <div class="field">
                 <label for="guest-phone-input">Phone Number (M-Pesa &amp; VIP Loyalty Points)</label>
-                <input id="guest-phone-input" name="customerPhone" type="tel" placeholder="0712345678" />
+                <input id="guest-phone-input" name="customerPhone" type="tel" placeholder="0712 345 678" />
               </div>
               <div class="field">
                 <label for="guest-rail-select">Payment Method</label>

@@ -179,19 +179,19 @@ export function renderHqFlagshipDocument(props?: HqSiteRenderProps): string {
           <div class="grid-cards">
             <div class="field">
               <label for="lead-company">Company Legal or Trading Name</label>
-              <input id="lead-company" name="companyName" type="text" required minlength="2" maxlength="120" placeholder="Acme Hospitality Group Ltd" />
+              <input id="lead-company" name="companyName" type="text" required minlength="2" maxlength="120" placeholder="Savannah Sky Hospitality Ltd" />
             </div>
             <div class="field">
               <label for="lead-contact">Decision-Maker Full Name</label>
-              <input id="lead-contact" name="contactName" type="text" required minlength="2" maxlength="100" placeholder="Jane Muthoni" />
+              <input id="lead-contact" name="contactName" type="text" required minlength="2" maxlength="100" placeholder="Alex Kamau" />
             </div>
             <div class="field">
               <label for="lead-phone">WhatsApp / Mobile Phone</label>
-              <input id="lead-phone" name="contactPhone" type="tel" required placeholder="0712345678" />
+              <input id="lead-phone" name="contactPhone" type="tel" required placeholder="0712 345 678" />
             </div>
             <div class="field">
               <label for="lead-email">Corporate Email (Optional)</label>
-              <input id="lead-email" name="contactEmail" type="email" placeholder="ops@company.com" />
+              <input id="lead-email" name="contactEmail" type="email" placeholder="ops@savannahsky.co.ke" />
             </div>
             <div class="field">
               <label for="lead-product">Target Product</label>

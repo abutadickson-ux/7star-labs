@@ -240,11 +240,11 @@ export function renderHqConsoleDocument(state: HqConsoleRenderState): string {
             </div>
             <div class="field">
               <label for="prov-owner-name">Owner Full Name</label>
-              <input id="prov-owner-name" name="ownerFullName" type="text" required placeholder="Jane Wanjiku" />
+              <input id="prov-owner-name" name="ownerFullName" type="text" required placeholder="Alex Kamau" />
             </div>
             <div class="field">
               <label for="prov-owner-phone">Owner Phone (E.164 / 07...)</label>
-              <input id="prov-owner-phone" name="ownerPhone" type="tel" required placeholder="0722000111" />
+              <input id="prov-owner-phone" name="ownerPhone" type="tel" required placeholder="0712 345 678" />
             </div>
             <div class="field">
               <label for="prov-owner-pass">Initial Strong Owner Password (12+ chars)</label>

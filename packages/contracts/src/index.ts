@@ -828,3 +828,59 @@ export function assertApprovedGeminiModel(modelId: string): ApprovedGeminiModel 
   }
   return parsed.data;
 }
+
+// ---------------------------------------------------------------------------
+// 7. Phase 4 Film Studio Control Plane Contracts (PostgreSQL + R2 + SKIP LOCKED)
+// ---------------------------------------------------------------------------
+export const CreateStudioFilmProjectSchema = z.object({
+  slug: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9][a-z0-9_-]{2,60}$/, 'Slug must be 3–61 lowercase alphanumeric, hyphen, or underscore characters.'),
+  title: z.string().trim().min(3).max(120),
+  genre: z.string().trim().min(2).max(80).default('Sci-Fi / Survival Feature'),
+  visualStyle: z.enum(['Realistic Cinematic', '3D Cartoon Animation']).default('Realistic Cinematic'),
+  logline: z.string().trim().max(600).default(''),
+  targetSequences: z.number().int().min(1).max(100).default(21),
+  resolution: z.enum(['1080p', '4k']).default('1080p'),
+  maxInFlightPostCanary: z.number().int().min(1).max(5).default(3),
+});
+export type CreateStudioFilmProjectInput = z.infer<typeof CreateStudioFilmProjectSchema>;
+
+export const SeedStudioFilmShotsSchema = z.object({
+  shots: z
+    .array(
+      z.object({
+        shotNo: z.number().int().min(1).max(2000),
+        seqNo: z.number().int().min(1).max(100).default(1),
+        seqTitle: z.string().trim().max(120).default(''),
+        videoPrompt: z.string().trim().min(10).max(2000),
+      })
+    )
+    .min(1)
+    .max(500),
+});
+export type SeedStudioFilmShotsInput = z.infer<typeof SeedStudioFilmShotsSchema>;
+
+export const UpdateStudioShotPromptSchema = z.object({
+  videoPrompt: z.string().trim().min(10).max(2000),
+  requeue: z.boolean().default(true),
+});
+export type UpdateStudioShotPromptInput = z.infer<typeof UpdateStudioShotPromptSchema>;
+
+export const LeaseNextStudioShotSchema = z.object({
+  workerId: z.string().trim().min(2).max(80).default('n8n-wf3-worker'),
+  staleLeaseMinutes: z.number().int().min(1).max(120).default(15),
+});
+export type LeaseNextStudioShotInput = z.infer<typeof LeaseNextStudioShotSchema>;
+
+export const CompleteStudioShotSchema = z.object({
+  outcome: z.enum(['done', 'failed', 'qc_retry']),
+  operationName: z.string().trim().max(300).optional(),
+  r2ObjectKey: z.string().trim().max(400).optional(),
+  driveFileId: z.string().trim().max(200).optional(),
+  qcVerdict: z.string().trim().max(240).optional(),
+  errorNote: z.string().trim().max(800).optional(),
+});
+export type CompleteStudioShotInput = z.infer<typeof CompleteStudioShotSchema>;
+

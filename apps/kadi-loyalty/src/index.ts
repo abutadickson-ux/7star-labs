@@ -84,15 +84,15 @@ export function renderKadiLoyaltyPortalDocument(options?: { readonly apiOrigin?:
           </div>
           <div class="field">
             <label for="kadi-enr-name">Member Full Name</label>
-            <input id="kadi-enr-name" name="fullName" type="text" required placeholder="Amani Wanjiku" />
+            <input id="kadi-enr-name" name="fullName" type="text" required placeholder="Alex Kamau" />
           </div>
           <div class="field">
             <label for="kadi-enr-phone">WhatsApp Phone (E.164 / 07...)</label>
-            <input id="kadi-enr-phone" name="phone" type="tel" required placeholder="0722000111" />
+            <input id="kadi-enr-phone" name="phone" type="tel" required placeholder="0712 345 678" />
           </div>
           <div class="field">
             <label for="kadi-enr-dob">Birthday (YYYY-MM-DD for VIP Perks)</label>
-            <input id="kadi-enr-dob" name="birthDate" type="text" placeholder="1995-08-14" />
+            <input id="kadi-enr-dob" name="birthDate" type="text" placeholder="1996-05-14" />
           </div>
           <div class="field" style="justify-content:flex-end;">
             <button type="submit" class="btn btn-primary">Issue Living VIP Card</button>

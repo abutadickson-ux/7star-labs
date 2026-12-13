@@ -557,7 +557,7 @@ export const KADI_START_HTML = `<!DOCTYPE html>
         <div id="wOtpWrap">
           <label for="wPhone">Your Mobile Number</label>
           <div class="row" style="grid-template-columns:1fr auto">
-            <input id="wPhone" type="tel" inputmode="tel" placeholder="0722 000 000" autocomplete="tel">
+            <input id="wPhone" type="tel" inputmode="tel" placeholder="0712 345 678" autocomplete="tel">
             <button type="button" class="btn primary" id="wSendOtpBtn" style="white-space:nowrap">Send Code</button>
           </div>
 
@@ -572,7 +572,7 @@ export const KADI_START_HTML = `<!DOCTYPE html>
 
         <div id="wEmailWrap" hidden>
           <label for="wEmail">Business Email</label>
-          <input id="wEmail" type="email" placeholder="you@business.co.ke">
+          <input id="wEmail" type="email" placeholder="ops@savannahsky.co.ke">
           <label for="wPass">Password</label>
           <input id="wPass" type="password" minlength="8" placeholder="8+ characters">
           <button type="button" class="btn brand" id="wEmailSignupBtn" style="width:100%;margin-top:10px">Create Account →</button>
@@ -830,7 +830,7 @@ export const KADI_START_JS = `(() => {
 
   function syncPreview() {
     const sample = {
-      name: "Wanjiku Kamau",
+      name: "Alex Kamau",
       code: "SAMPLE24",
       stamps: Math.max(1, Math.min(4, (state.stamp_goal || 6) - 2)),
       points: Math.floor((state.point_goal || 150) * 0.65),
@@ -911,7 +911,7 @@ export const KADI_START_JS = `(() => {
     if (!validateStep1Basics()) return;
     const phone = $("#wPhone").value.trim();
     if (phone.replace(/[^0-9]/g, "").length < 9) {
-      $("#wErr1").textContent = "Enter a valid Kenyan mobile number (e.g. 0722 000 000).";
+      $("#wErr1").textContent = "Enter a valid Kenyan mobile number (e.g. 0712 345 678).";
       return;
     }
     $("#wSendOtpBtn").disabled = true;

@@ -236,7 +236,7 @@ if ($("#openWhatsappOtp")) {
   $("#loginSendOtpBtn").onclick = async () => {
     const phone = ($("#loginPhone").value || "").trim();
     if (phone.replace(/[^0-9]/g, "").length < 9) {
-      $("#loginOtpErr").textContent = "Enter a valid Kenyan mobile number (e.g. 0722 000 000).";
+      $("#loginOtpErr").textContent = "Enter a valid Kenyan mobile number (e.g. 0712 345 678).";
       return;
     }
     $("#loginSendOtpBtn").disabled = true;
@@ -2034,8 +2034,57 @@ export const KADI_CARDPAGE_JS = `(() => {
       $("#buyStatus").textContent = "";
     }
 
+    const buyPhoneEl = $("#buyPhone");
+    const buyPhoneWrap = $("#buyPhoneWrap");
+    const buyConfirmBox = $("#buyConfirmBox");
+    if (buyPhoneEl && !buyPhoneEl.dataset.init) {
+      buyPhoneEl.value = customer.phone || "";
+      buyPhoneEl.dataset.init = "1";
+    }
+    const syncPhoneWrap = () => {
+      if (!buyPhoneWrap) return;
+      const rVal = $("#buyRail").value;
+      buyPhoneWrap.hidden = !["mpesa_stk", "mpesa_paybill", "airtel_money"].includes(rVal);
+      if (buyConfirmBox) buyConfirmBox.hidden = true;
+      $("#buyBtn").hidden = false;
+    };
+    $("#buyRail").onchange = syncPhoneWrap;
+    syncPhoneWrap();
+
+    if ($("#buyEditPhoneBtn")) {
+      $("#buyEditPhoneBtn").onclick = () => {
+        if (buyConfirmBox) buyConfirmBox.hidden = true;
+        $("#buyBtn").hidden = false;
+        if (buyPhoneEl) { buyPhoneEl.focus(); buyPhoneEl.select(); }
+      };
+    }
+
+    const executeConfirmedCheckout = async (body) => {
+      const triggerBtn = $("#buyConfirmBtn") || $("#buyBtn");
+      triggerBtn.disabled = true;
+      $("#buyBtn").disabled = true;
+      try {
+        const r = await api("/api/card/" + encodeURIComponent(token) + "/checkout", {
+          method: "POST",
+          body,
+        });
+        if (buyConfirmBox) buyConfirmBox.hidden = true;
+        $("#buyBtn").hidden = false;
+        $("#buyStatus").dataset.manual = "1";
+        $("#buyStatus").textContent = "Checkout " + r.checkoutId + " started (" + r.currency + r.expectedAmount + "). " +
+          (r.mpesaTill && r.rail === "mpesa_stk" ? "Pay M-Pesa Till/Paybill " + r.mpesaTill + " from " + (body.payerPhone || "your confirmed number") + " — stamp auto-ticks immediately! " : "") +
+          r.payFirstNotice;
+        if (r.redirectUrl) window.open(r.redirectUrl, "_blank", "noopener");
+      } catch (err) { toast(err.message, true); }
+      triggerBtn.disabled = false;
+      $("#buyBtn").disabled = false;
+    };
+
     $("#buyBtn").onclick = async () => {
-      const body = { purchaseKind: pKind, rail: $("#buyRail").value };
+      const railVal = $("#buyRail").value;
+      const needsPhoneConfirm = ["mpesa_stk", "mpesa_paybill", "airtel_money"].includes(railVal);
+      const body = { purchaseKind: pKind, rail: railVal };
+      let previewAmt = p.kind === "prepaid" ? p.prepaid_topup_price : p.kind === "membership" ? p.membership_price : p.pass_price;
       if (isBillAutoStamp) {
         const amt = Math.round(+$("#billAmt").value);
         if (!(amt >= minSpend)) {
@@ -2044,20 +2093,23 @@ export const KADI_CARDPAGE_JS = `(() => {
         }
         body.billAmount = amt;
         body.tableLabel = $("#billTable").value;
+        previewAmt = amt;
       }
-      $("#buyBtn").disabled = true;
-      try {
-        const r = await api("/api/card/" + encodeURIComponent(token) + "/checkout", {
-          method: "POST",
-          body,
-        });
-        $("#buyStatus").dataset.manual = "1";
-        $("#buyStatus").textContent = "Checkout " + r.checkoutId + " started (" + r.currency + r.expectedAmount + "). " +
-          (r.mpesaTill && r.rail === "mpesa_stk" ? "Pay M-Pesa Till/Paybill " + r.mpesaTill + " from your registered phone — stamp auto-ticks immediately! " : "") +
-          r.payFirstNotice;
-        if (r.redirectUrl) window.open(r.redirectUrl, "_blank", "noopener");
-      } catch (err) { toast(err.message, true); }
-      $("#buyBtn").disabled = false;
+      if (needsPhoneConfirm && buyPhoneEl && buyConfirmBox) {
+        const chosenPhone = (buyPhoneEl.value || "").trim();
+        if (chosenPhone.replace(/[^0-9]/g, "").length < 9) {
+          toast("Enter the M-Pesa number to pay with (e.g. 0712 345 678)", true);
+          buyPhoneEl.focus();
+          return;
+        }
+        body.payerPhone = chosenPhone;
+        $("#buyConfirmText").textContent = "Confirm payment of " + p.currency + previewAmt + " using number " + chosenPhone + "?";
+        $("#buyBtn").hidden = true;
+        buyConfirmBox.hidden = false;
+        $("#buyConfirmBtn").onclick = () => executeConfirmedCheckout(body);
+        return;
+      }
+      await executeConfirmedCheckout(body);
     };
   }
 

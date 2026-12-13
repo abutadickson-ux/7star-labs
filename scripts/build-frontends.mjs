@@ -94,6 +94,7 @@ async function main() {
       browserEntry: join(ROOT, 'apps/media-studio/src/browser.ts'),
       html: ssr.renderMediaStudioPortalDocument({ apiOrigin: 'https://api.7starlabs.com' }),
       isPwa: false,
+      extraConnectOrigins: ['https://n8n.7starlabs.com'],
     },
   ];
 
@@ -121,7 +122,7 @@ async function main() {
     writeFileSync(join(outDir, 'index.html'), t.html, 'utf8');
     writeFileSync(
       join(outDir, '_headers'),
-      ssr.buildHardenedCloudflareHeadersFile('https://api.7starlabs.com'),
+      ssr.buildHardenedCloudflareHeadersFile('https://api.7starlabs.com', t.extraConnectOrigins ?? []),
       'utf8'
     );
 

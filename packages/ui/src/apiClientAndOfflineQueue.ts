@@ -329,14 +329,18 @@ self.addEventListener('push', (event) => {
  * Generates strict Cloudflare Pages `_headers` security policy (CSP without `unsafe-eval` or inline handlers,
  * HSTS preload, clickjacking `DENY`, and zero caching on HTML entrypoints).
  */
-export function buildHardenedCloudflareHeadersFile(apiOrigin = 'https://api.7starlabs.com'): string {
+export function buildHardenedCloudflareHeadersFile(
+  apiOrigin = 'https://api.7starlabs.com',
+  extraConnectOrigins: readonly string[] = []
+): string {
+  const connectList = [apiOrigin, ...extraConnectOrigins].filter(Boolean).join(' ');
   return `/*
   Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(self)
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ${apiOrigin}; img-src 'self' data: https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ${connectList}; img-src 'self' data: https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
 
 /index.html
   Cache-Control: no-cache, must-revalidate

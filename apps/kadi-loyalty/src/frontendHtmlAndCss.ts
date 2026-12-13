@@ -576,7 +576,7 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
       <button type="button" id="tabLogin">Sign in</button>
     </div>
     <form id="authForm" autocomplete="on">
-      <label for="email">Business Email</label><input id="email" type="email" autocomplete="email" placeholder="you@business.co.ke" required>
+      <label for="email">Business Email</label><input id="email" type="email" autocomplete="email" placeholder="ops@savannahsky.co.ke" required>
       <label for="password">Password</label><input id="password" type="password" minlength="8" autocomplete="new-password" placeholder="8+ characters" required>
       <div class="err" id="authErr" role="alert"></div>
       <button class="btn brand" style="width:100%" id="authBtn">Create business account</button>
@@ -586,7 +586,7 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
     <div id="otpLoginBox" hidden>
       <label for="loginPhone">Your Mobile / WhatsApp Number</label>
       <div class="row" style="grid-template-columns:1fr auto">
-        <input id="loginPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0722 000 000">
+        <input id="loginPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0712 345 678">
         <button type="button" class="btn primary" id="loginSendOtpBtn" style="white-space:nowrap">Send Code</button>
       </div>
       <div id="loginOtpVerifyWrap" hidden style="margin-top:10px">
@@ -659,8 +659,8 @@ export const KADI_JOIN_HTML = `<!DOCTYPE html>
   <form id="f" class="card-box" style="margin-top:16px" hidden>
     <h3 style="margin-bottom:2px">Get your loyalty card</h3>
     <p class="muted" style="margin:0 0 8px;font-size:13px">Takes 10 seconds — no app download needed.</p>
-    <label for="name">Your name</label><input id="name" maxlength="60" placeholder="First &amp; last name" required autocomplete="name">
-    <label for="phone" id="phoneLbl">Mobile number (for automatic M-Pesa stamps)</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0722 000 000" required>
+    <label for="name">Your name</label><input id="name" maxlength="60" placeholder="e.g. Alex Kamau" required autocomplete="name">
+    <label for="phone" id="phoneLbl">Mobile number (for automatic M-Pesa stamps)</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0712 345 678" required>
     <label for="bm">Birthday <span class="muted" style="font-weight:400">(optional treat)</span></label>
     <div class="row" style="grid-template-columns:1fr 1fr"><select id="bm" aria-label="Birth month"><option value="">Month</option></select><select id="bd" aria-label="Birth day"><option value="">Day</option></select></div>
     <div class="err" id="err" role="alert"></div>
@@ -719,7 +719,7 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
           </div>
           <div>
             <label for="billTable" style="margin-top:0">Table (optional)</label>
-            <input id="billTable" maxlength="24" placeholder="e.g. T4">
+            <input id="billTable" maxlength="24" placeholder="e.g. VIP-1">
           </div>
         </div>
       </div>
@@ -731,7 +731,18 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
         <option value="pesapal_card">Visa / Mastercard (KSh)</option>
         <option value="till_verified">Counter PDQ / Cash</option>
       </select>
+      <div id="buyPhoneWrap">
+        <label for="buyPhone">M-Pesa / Mobile Number to Prompt</label>
+        <input id="buyPhone" type="tel" inputmode="tel" placeholder="0712 345 678">
+      </div>
       <button type="button" class="btn brand" id="buyBtn" style="width:100%;margin-top:10px">Continue</button>
+      <div id="buyConfirmBox" class="card-box" hidden style="margin-top:10px;padding:12px">
+        <div id="buyConfirmText" style="font-size:13px;font-weight:600;margin-bottom:8px"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn brand small" id="buyConfirmBtn">Confirm &amp; Pay</button>
+          <button type="button" class="btn small" id="buyEditPhoneBtn">Type Different Number</button>
+        </div>
+      </div>
       <div id="buyStatus" class="muted" style="margin-top:8px;font-size:12.5px"></div>
     </div>
 

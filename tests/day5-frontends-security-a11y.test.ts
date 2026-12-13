@@ -221,8 +221,8 @@ describe('7Star Labs Monorepo — Day 5 Modular TypeScript Frontends, Zero-XSS, 
     expect(flagship).toContain('Kadi Digital Wallet &amp; Loyalty OS');
     expect(flagship).toContain('7Star Autonomous AI Marketing OS');
     expect(flagship).toContain('7Star Hookforge &amp; AI Film Studio');
-    expect(flagship).toContain('Visa &amp; Mastercard (Stripe)');
-    expect(flagship).toContain('PayPal Orders v2');
+    expect(flagship).toContain('Visa &amp; Mastercard');
+    expect(flagship).toContain('PayPal Global');
     expect(flagship).not.toMatch(/the[ _-]?tribe|tribe\.7starlabs\.com|sonnyai/i);
 
     const roi = computeEnterpriseRoiProjection({
