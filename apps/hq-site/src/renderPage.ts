@@ -128,6 +128,34 @@ export function renderHqFlagshipDocument(props?: HqSiteRenderProps): string {
         </div>
       </section>
 
+      <section id="superpowers" class="card" aria-labelledby="superpowers-heading" style="margin-top: 24px;">
+        <span class="pill pill-emerald">MORE REVENUE • INSTANT PHONE VISIBILITY</span>
+        <h2 id="superpowers-heading" style="margin-top: 8px;">Why Businesses Feel Immediate Growth With 7Star</h2>
+        <p class="muted">Traditional accounting and ERP software only records expenses after the fact. 7Star actively brings you paying customers and puts live KES visibility in your pocket:</p>
+        <div class="grid-cards" style="margin-top: 14px;">
+          <div>
+            <span class="pill pill-gold">SUPERPOWER 1</span>
+            <h3 style="margin-top:8px;">Live Extra Revenue Scoreboard</h3>
+            <p class="muted">Open your phone and see the exact extra KES made from ads, 24/7 WhatsApp self-orders, repeat loyalty visits, and 16% KRA input tax savings compared against your plan cost.</p>
+          </div>
+          <div>
+            <span class="pill pill-rose">SUPERPOWER 2</span>
+            <h3 style="margin-top:8px;">Ad Shilling &rarr; M-Pesa Shilling Proof</h3>
+            <p class="muted">No more guessing if marketing worked. Every Instagram, TikTok, or Flash Offer click is tracked automatically through to verified M-Pesa or Card settlement.</p>
+          </div>
+          <div>
+            <span class="pill pill-emerald">SUPERPOWER 3</span>
+            <h3 style="margin-top:8px;">8:00 AM Owner WhatsApp Money Brief</h3>
+            <p class="muted">Receive a daily morning WhatsApp summary of verified cash in, stock alerts, and overdue client invoices—and act in one word (BOOST, RESTOCK, or REMIND).</p>
+          </div>
+          <div>
+            <span class="pill pill-gold">SUPERPOWER 4</span>
+            <h3 style="margin-top:8px;">Google 5-Star Growth &amp; Slow-Day Booster</h3>
+            <p class="muted">Happy 4–5 star buyers are guided straight to your Google Maps listing, 1–3 star issues come privately to you first, and slow afternoons turn around with a 1-tap 3-hour VIP Flash Offer.</p>
+          </div>
+        </div>
+      </section>
+
       <section id="products" aria-labelledby="products-heading" style="margin-top: 24px;">
         <h2 id="products-heading">7Star Labs Solutions &amp; Transparent KES Packages</h2>
         <div class="grid-cards">
