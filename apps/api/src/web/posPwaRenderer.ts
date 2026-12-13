@@ -122,6 +122,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
   const origin = getTenantClientOrigin(tenant);
   const hostLabel = origin.replace(/^https:\/\//, '');
   const name = esc(tenant.business_name);
+  const initialIndustryMode = tenant.industry_mode ?? 'hospitality';
   const icon192 = buildPwaIconDataUri(tenant.business_name, accent, 192);
 
   return `<!DOCTYPE html>
@@ -326,6 +327,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
         <p>${esc(hostLabel)} &bull; WhatsApp &amp; QR Orders &bull; Offline Auto-Sync &bull; Smart Stock &amp; KRA Tax</p>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span id="industryModeBadge" class="badge">🍸 Hospitality OS</span>
         <button id="installPwaBtn" class="btn btn-gold btn-sm" type="button" style="display:none;">📲 Install App</button>
         <button id="offlineSyncBtn" class="btn btn-gold btn-sm" type="button" style="display:none;">🔄 0 Offline Queued</button>
         <button id="topPrinterBtn" class="btn btn-ghost btn-sm" type="button" style="display:none;">🖨 80mm Printer</button>
@@ -408,6 +410,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
           <button type="button" class="tab-btn" data-tab="copilot" id="tabBtnCopilot" style="display:none;">🧠 AI Owner Co-Pilot</button>
           <button type="button" class="tab-btn active" data-tab="pos" id="tabBtnPos">🍹 Take Order</button>
           <button type="button" class="tab-btn" data-tab="kds" id="tabBtnKds">🍳 Kitchen &amp; Bar Orders</button>
+          <button type="button" class="tab-btn" data-tab="vertical" id="tabBtnVertical" style="display:none;">🏢 Vertical Studio</button>
           <button type="button" class="tab-btn" data-tab="blind" id="tabBtnBlind">🔒 Closing Stock Count</button>
           <button type="button" class="tab-btn" data-tab="payroll" id="tabBtnPayroll">⏱ Shift &amp; Payroll</button>
           <button type="button" class="tab-btn" id="toggleMoreTabsBtn" style="display:none;background:var(--card2);color:var(--gold);border-color:rgba(229,192,123,0.4);">⚙️ Back-Office &amp; Setup ▾</button>
@@ -498,10 +501,14 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
         <div class="pos-split">
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <h3>Tap Menu Items</h3>
+              <h3 id="posCatalogHeading">Tap Menu Items</h3>
               <button id="reloadMenuBtn" type="button" class="btn btn-ghost btn-sm">↻ Refresh Menu</button>
             </div>
-            <input id="menuSearch" placeholder="Search drinks, bottles, platters, SKU..." style="margin-top:10px;" />
+            <form id="barcodeQuickScanForm" style="display:flex;gap:8px;margin-top:10px;">
+              <input id="posBarcodeScanInput" autocomplete="off" placeholder="🔍 Scan USB/Bluetooth Barcode or Enter SKU + Enter" />
+              <button id="posBarcodeScanBtn" type="submit" class="btn btn-gold btn-sm" style="white-space:nowrap;">Scan / Add</button>
+            </form>
+            <input id="menuSearch" placeholder="Search drinks, bottles, platters, SKU..." style="margin-top:8px;" />
             <div id="catPills" class="pill-row"></div>
             <div id="menuGrid" class="menu-tiles">
               <div class="muted">Loading live venue menu...</div>
@@ -514,7 +521,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
               <button id="clearCartBtn" type="button" class="btn btn-ghost btn-sm">Clear</button>
             </div>
 
-            <label>Table / Zone</label>
+            <label id="posLocationLabel">Table / Zone</label>
             <div class="pill-row" id="quickTablePills" style="margin-top:4px;margin-bottom:8px;">
               <button type="button" class="pill active" data-table="Counter">Counter</button>
               <button type="button" class="pill" data-table="Main Floor">Main Floor</button>
@@ -1259,6 +1266,39 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
 
       <!-- TAB 9: 5-MIN COMPETITOR SWITCH, CARD PAY@TABLE VAULT, 80MM THERMAL PRINTERS & TABLE QR TENT STUDIO -->
       <section id="panelLaunch" style="display:none;">
+        <div class="card" style="background:linear-gradient(135deg, rgba(37,99,235,0.14), rgba(21,25,38,0.96));border-color:rgba(229,192,123,0.45);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <h3>🌍 Universal Multi-Industry Operating Mode</h3>
+              <p class="muted">Run Hospitality (Lounge/Restaurant), Retail &amp; Pharmacy (Barcode + FEFO Expiry), Salon/Spa &amp; Medical Clinic (Appointments + Rooms), or Car Hire, Safari &amp; Real Estate (Fleet/Units + Date-Range Bookings) on one Pay-First &amp; KRA eTIMS stack.</p>
+            </div>
+            <span id="launchCurrentIndustryBadge" class="badge ok">🍸 Hospitality OS</span>
+          </div>
+          <div class="grid grid-3" style="margin-top:12px;align-items:end;">
+            <div>
+              <label for="industryModeSelect">Active Business Industry Mode</label>
+              <select id="industryModeSelect">
+                <option value="hospitality">🍸 Hospitality (Lounge, Bar, Club, Restaurant &amp; Café)</option>
+                <option value="retail_pharmacy">🛒 Retail, Supermarket, Boutique &amp; Pharmacy (Barcode + FEFO Expiry)</option>
+                <option value="salon_clinic">💈 Salon, Barbershop, Spa &amp; Medical / Dental Clinic (Appointments)</option>
+                <option value="fleet_property">🚗 Car Hire, Safari Tours, Equipment &amp; Real Estate / BnB (Assets)</option>
+              </select>
+            </div>
+            <div>
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--text);padding-bottom:10px;">
+                <input id="seedIndustryBlueprintChk" type="checkbox" style="width:auto;" />
+                Load sample Kenyan KES starter catalog / assets for chosen industry
+              </label>
+            </div>
+            <div>
+              <button id="saveIndustryModeBtn" type="button" class="btn btn-gold" style="width:100%;">
+                ⚡ Switch Operating Mode
+              </button>
+            </div>
+          </div>
+          <div id="industryModeMsg" class="msg"></div>
+        </div>
+
         <div class="grid grid-4" id="launchKpis"></div>
 
         <div class="card">
@@ -1411,6 +1451,245 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
           </div>
         </div>
       </section>
+
+      <!-- TAB 10: MULTI-INDUSTRY VERTICAL OPERATIONS STUDIO (RETAIL/PHARMACY • SALON/CLINIC • FLEET/PROPERTY) -->
+      <section id="panelVertical" style="display:none;">
+        <!-- 10A: RETAIL, SUPERMARKET & PHARMACY (FEFO BATCH / LOT & EXPIRY QUARANTINE) -->
+        <div id="verticalRetailBox" style="display:none;">
+          <div class="grid grid-4" id="lotBatchKpis"></div>
+          <div class="pos-split">
+            <div class="card">
+              <h3>💊 Receive Batch / Lot &amp; Expiry Date (FEFO Ledger)</h3>
+              <p class="muted">Track pharmaceutical &amp; FMCG batch numbers and expiry dates. Expired batches are automatically blocked at the Barcode Till and flagged in the Owner AI CFO Cockpit.</p>
+              <form id="lotBatchForm" style="margin-top:10px;">
+                <label for="lotStockSelect">Barcoded / Raw Stock Item</label>
+                <select id="lotStockSelect" required></select>
+                <div class="grid grid-2">
+                  <div>
+                    <label for="lotBatchNoInput">Batch / Lot Number</label>
+                    <input id="lotBatchNoInput" placeholder="e.g. BATCH-2027-09A" required />
+                  </div>
+                  <div>
+                    <label for="lotExpiryInput">Expiry Date (YYYY-MM-DD)</label>
+                    <input id="lotExpiryInput" type="date" required />
+                  </div>
+                </div>
+                <div class="grid grid-2">
+                  <div>
+                    <label for="lotQtyInput">Units Received</label>
+                    <input id="lotQtyInput" type="number" min="1" value="24" required />
+                  </div>
+                  <div>
+                    <label for="lotSupplierInput">Supplier / Delivery Ref</label>
+                    <input id="lotSupplierInput" placeholder="e.g. MEDS / Surgipharm INV-991" />
+                  </div>
+                </div>
+                <label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer;color:var(--text);">
+                  <input id="lotAddRestockChk" type="checkbox" checked style="width:auto;" />
+                  Also add received units to live Stock Ledger quantity
+                </label>
+                <button type="submit" class="btn btn-gold" style="width:100%;margin-top:10px;">✅ Save FEFO Batch &amp; Expiry</button>
+              </form>
+              <div id="lotBatchMsg" class="msg"></div>
+            </div>
+
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h3>🛡️ Live FEFO Expiry Radar &amp; 1-Tap Quarantine</h3>
+                <button id="reloadVerticalRetailBtn" type="button" class="btn btn-ghost btn-sm">↻ Refresh Lots</button>
+              </div>
+              <div style="overflow-x:auto;margin-top:10px;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Product &amp; Lot</th>
+                      <th>Expiry Date</th>
+                      <th>Remaining</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="lotBatchTbody">
+                    <tr><td colspan="5" class="muted">Loading batch &amp; expiry ledger...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 10B: SALON, BARBERSHOP, SPA & MEDICAL / DENTAL CLINIC (APPOINTMENTS & SPECIALIST ROOMS) -->
+        <div id="verticalSalonBox" style="display:none;">
+          <div class="pos-split">
+            <div class="card">
+              <h3>📅 Book Specialist / Doctor / Stylist Appointment</h3>
+              <p class="muted">Prevents double-booking across chairs &amp; consult rooms, auto-generates a Pay-First M-Pesa/Card order, and attributes practitioner sales commission.</p>
+              <form id="appointmentForm" style="margin-top:10px;">
+                <div class="grid grid-2">
+                  <div>
+                    <label for="aptClientName">Client / Patient Name</label>
+                    <input id="aptClientName" placeholder="e.g. Wanjiku Njeri" required />
+                  </div>
+                  <div>
+                    <label for="aptClientPhone">Client M-Pesa Phone</label>
+                    <input id="aptClientPhone" inputmode="tel" placeholder="0712 345 678" required />
+                  </div>
+                </div>
+                <label for="aptServiceSelect">Treatment / Consultation Service</label>
+                <select id="aptServiceSelect"></select>
+                <div class="grid grid-2">
+                  <div>
+                    <label for="aptSpecialistName">Specialist / Doctor / Stylist</label>
+                    <input id="aptSpecialistName" placeholder="e.g. Dr. Otieno / Master Stylist Faith" required />
+                  </div>
+                  <div>
+                    <label for="aptRoomChair">Chair / Consult Room</label>
+                    <input id="aptRoomChair" value="Chair 1" placeholder="Chair 1 or Consult Room 2" required />
+                  </div>
+                </div>
+                <div class="grid grid-3">
+                  <div>
+                    <label for="aptDateInput">Date</label>
+                    <input id="aptDateInput" type="date" required />
+                  </div>
+                  <div>
+                    <label for="aptTimeInput">Start Time</label>
+                    <input id="aptTimeInput" type="time" value="10:00" required />
+                  </div>
+                  <div>
+                    <label for="aptDurationInput">Duration (Mins)</label>
+                    <input id="aptDurationInput" type="number" min="10" max="600" value="45" required />
+                  </div>
+                </div>
+                <label for="aptNotesInput">Clinical / Styling Notes (Optional)</label>
+                <input id="aptNotesInput" placeholder="e.g. First-time consultation / gentle scalp care" />
+                <button type="submit" class="btn btn-gold" style="width:100%;margin-top:10px;">📅 Confirm Slot &amp; Create Pay-First Bill</button>
+              </form>
+              <div id="aptMsg" class="msg"></div>
+            </div>
+
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h3>🩺 Live Specialist &amp; Room Schedule</h3>
+                <button id="reloadVerticalSalonBtn" type="button" class="btn btn-ghost btn-sm">↻ Refresh Schedule</button>
+              </div>
+              <div id="appointmentsListBox" class="grid" style="margin-top:10px;">
+                <div class="muted">Loading appointments...</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 10C: CAR HIRE, SAFARI TOURS, EQUIPMENT & REAL ESTATE / BnB (FLEET/UNITS & DATE BOOKINGS) -->
+        <div id="verticalFleetBox" style="display:none;">
+          <div class="grid grid-2">
+            <div class="card">
+              <h3>🚗 1. Register Vehicle, Safari Package or Property Unit</h3>
+              <p class="muted">Every unit auto-syncs a payable catalog SKU for M-Pesa STK Push, Visa/Mastercard Pay@Table, and KRA eTIMS.</p>
+              <form id="assetUpsertForm" style="margin-top:10px;">
+                <div class="grid grid-2">
+                  <div>
+                    <label for="astCodeInput">Plate / Unit Code</label>
+                    <input id="astCodeInput" placeholder="e.g. KDP-441X or UNIT-B4" required />
+                  </div>
+                  <div>
+                    <label for="astCategorySelect">Category</label>
+                    <select id="astCategorySelect">
+                      <option value="vehicle">Vehicle / Car Hire</option>
+                      <option value="safari_package">Safari / Tour Package</option>
+                      <option value="property_unit">BnB / Real Estate Unit</option>
+                      <option value="equipment">Commercial Equipment</option>
+                    </select>
+                  </div>
+                </div>
+                <label for="astNameInput">Asset / Unit Title</label>
+                <input id="astNameInput" placeholder="e.g. Toyota Land Cruiser Prado TX (4x4)" required />
+                <div class="grid grid-3">
+                  <div>
+                    <label for="astRateInput">Rate (KES)</label>
+                    <input id="astRateInput" type="number" min="50" value="14500" required />
+                  </div>
+                  <div>
+                    <label for="astUnitSelect">Billing Basis</label>
+                    <select id="astUnitSelect">
+                      <option value="per_day">Per Day</option>
+                      <option value="per_night">Per Night</option>
+                      <option value="per_month">Per Month</option>
+                      <option value="fixed">Fixed Package</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="astStatusSelect">Status</label>
+                    <select id="astStatusSelect">
+                      <option value="available">Available</option>
+                      <option value="maintenance">In Maintenance</option>
+                      <option value="inactive">Inactive</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="grid grid-2">
+                  <div>
+                    <label for="astServiceDateInput">Next Service / Inspection Date</label>
+                    <input id="astServiceDateInput" type="date" />
+                  </div>
+                  <div>
+                    <label for="astSpecsInput">Key Specs</label>
+                    <input id="astSpecsInput" placeholder="7-Seater Diesel • Comprehensive Ins." />
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-gold" style="width:100%;margin-top:10px;">💾 Save Fleet / Property Unit</button>
+              </form>
+              <div id="astFormMsg" class="msg"></div>
+            </div>
+
+            <div class="card">
+              <h3>🗓️ 2. Lock Date-Range Reservation &amp; Pay-First Invoice</h3>
+              <p class="muted">Enforces overlap protection so two clients can never double-book the same vehicle or suite on overlapping dates.</p>
+              <form id="assetBookingForm" style="margin-top:10px;">
+                <label for="bkgAssetSelect">Select Available Vehicle / Unit</label>
+                <select id="bkgAssetSelect" required></select>
+                <div class="grid grid-2">
+                  <div>
+                    <label for="bkgClientName">Client Name</label>
+                    <input id="bkgClientName" placeholder="e.g. David Mwangi" required />
+                  </div>
+                  <div>
+                    <label for="bkgClientPhone">Client M-Pesa Phone</label>
+                    <input id="bkgClientPhone" inputmode="tel" placeholder="0712 345 678" required />
+                  </div>
+                </div>
+                <div class="grid grid-3">
+                  <div>
+                    <label for="bkgIdNumber">National ID / Passport</label>
+                    <input id="bkgIdNumber" placeholder="ID / Passport No" />
+                  </div>
+                  <div>
+                    <label for="bkgStartDate">Start / Check-In Date</label>
+                    <input id="bkgStartDate" type="date" required />
+                  </div>
+                  <div>
+                    <label for="bkgEndDate">End / Check-Out Date</label>
+                    <input id="bkgEndDate" type="date" required />
+                  </div>
+                </div>
+                <label for="bkgNotes">Handover / Pickup Notes</label>
+                <input id="bkgNotes" placeholder="e.g. JKIA Terminal 1A pickup at 09:00" />
+                <button type="submit" class="btn btn-green" style="width:100%;margin-top:10px;">🔒 Reserve Dates &amp; Generate Pay-First Order</button>
+              </form>
+              <div id="bkgFormMsg" class="msg"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3>🔑 Fleet / Property Availability &amp; Active Reservations</h3>
+              <button id="reloadVerticalFleetBtn" type="button" class="btn btn-ghost btn-sm">↻ Refresh Fleet &amp; Bookings</button>
+            </div>
+            <div id="fleetAssetsGrid" class="grid grid-3" style="margin-top:10px;"></div>
+            <div id="fleetBookingsBox" class="grid" style="margin-top:12px;"></div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
   <div id="passwordModal" class="modal-backdrop" aria-hidden="true">
@@ -1460,6 +1739,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
     const STAFF_CACHE_KEY = '7star_staff_cache_' + TENANT_SLUG;
     const OFFLINE_OUTBOX_KEY = '7star_offline_outbox_' + TENANT_SLUG;
     const VENUE_NAME = ${JSON.stringify(tenant.business_name)};
+    const INITIAL_INDUSTRY_MODE = ${JSON.stringify(initialIndustryMode)};
     const CLIENT_ORIGIN = ${JSON.stringify(origin)};
     const PRINTER_WIDTH_KEY = '7star_printer_width_' + TENANT_SLUG;
     const AUTO_KDS_PRINT_KEY = '7star_autoprint_kds_' + TENANT_SLUG;
@@ -1504,6 +1784,102 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
     let usbPrinterEndpoint = null;
     let blePrinterChar = null;
     let activeTableTents = [];
+    let currentIndustryMode = INITIAL_INDUSTRY_MODE || 'hospitality';
+
+    const INDUSTRY_UI_MAP = {
+      hospitality: {
+        badge: '🍸 Hospitality OS',
+        posBtn: '🍹 Take Order',
+        kdsBtn: '🍳 Kitchen & Bar Orders',
+        verticalBtn: '',
+        catalogHeading: 'Tap Menu Items',
+        searchPlaceholder: 'Search drinks, bottles, platters, SKU...',
+        locLabel: 'Table / Zone',
+        locPlaceholder: 'VIP-1 or Counter',
+        quickLocs: ['Counter', 'Main Floor', 'VIP-1', 'VIP-2'],
+      },
+      retail_pharmacy: {
+        badge: '🛒 Retail & Pharmacy OS',
+        posBtn: '🛒 Barcode & Counter Till',
+        kdsBtn: '📦 Packing & Dispatch',
+        verticalBtn: '💊 Batches & Expiry',
+        catalogHeading: 'Scan Barcode or Tap Products',
+        searchPlaceholder: 'Search medicines, groceries, barcode, SKU...',
+        locLabel: 'Channel / Counter',
+        locPlaceholder: 'Till 1, Click & Collect, Rider Delivery',
+        quickLocs: ['Till 1', 'Pharmacy Counter', 'Click & Collect', 'Rider Delivery'],
+      },
+      salon_clinic: {
+        badge: '💈 Salon & Clinic OS',
+        posBtn: '💈 Reception & Billing',
+        kdsBtn: '🩺 Active Rooms & Chairs',
+        verticalBtn: '📅 Appointments & Chairs',
+        catalogHeading: 'Treatments, Consultations & Products',
+        searchPlaceholder: 'Search treatments, dental/clinic procedures, SKU...',
+        locLabel: 'Chair / Consult Room',
+        locPlaceholder: 'Chair 1, Spa Suite A, Consult Room 1',
+        quickLocs: ['Chair 1', 'Chair 2', 'Spa Suite A', 'Consult Room 1'],
+      },
+      fleet_property: {
+        badge: '🚗 Fleet & Property OS',
+        posBtn: '🧾 Booking & Checkout',
+        kdsBtn: '🔑 Prep & Handover Queue',
+        verticalBtn: '🚗 Fleet & Units',
+        catalogHeading: 'Vehicles, Safari Packages & Units',
+        searchPlaceholder: 'Search vehicles, plates, safari packages, suites...',
+        locLabel: 'Unit / Pickup Ref',
+        locPlaceholder: 'Front Desk, JKIA Pickup, Suite B4',
+        quickLocs: ['Front Desk', 'JKIA Pickup', 'Unit Check-In', 'Safari Dispatch'],
+      },
+    };
+
+    function applyIndustryUiProfile(mode) {
+      currentIndustryMode = INDUSTRY_UI_MAP[mode] ? mode : 'hospitality';
+      const cfg = INDUSTRY_UI_MAP[currentIndustryMode];
+      const topBadge = document.getElementById('industryModeBadge');
+      if (topBadge) topBadge.textContent = cfg.badge;
+      const launchBadge = document.getElementById('launchCurrentIndustryBadge');
+      if (launchBadge) launchBadge.textContent = cfg.badge;
+      const modeSel = document.getElementById('industryModeSelect');
+      if (modeSel) modeSel.value = currentIndustryMode;
+
+      const posBtn = document.getElementById('tabBtnPos');
+      if (posBtn) posBtn.textContent = cfg.posBtn;
+      const kdsBtn = document.getElementById('tabBtnKds');
+      if (kdsBtn) kdsBtn.textContent = cfg.kdsBtn;
+      const vBtn = document.getElementById('tabBtnVertical');
+      if (vBtn) {
+        if (cfg.verticalBtn && (hasPerm('orders:create') || hasPerm('inventory:write'))) {
+          vBtn.textContent = cfg.verticalBtn;
+          vBtn.style.display = 'inline-flex';
+        } else {
+          vBtn.style.display = 'none';
+        }
+      }
+
+      const catHead = document.getElementById('posCatalogHeading');
+      if (catHead) catHead.textContent = cfg.catalogHeading;
+      const searchEl = document.getElementById('menuSearch');
+      if (searchEl) searchEl.placeholder = cfg.searchPlaceholder;
+      const locLabel = document.getElementById('posLocationLabel');
+      if (locLabel) locLabel.textContent = cfg.locLabel;
+      const locInp = document.getElementById('posTable');
+      if (locInp) {
+        locInp.placeholder = cfg.locPlaceholder;
+        if (!locInp.value || locInp.value === 'Counter' || locInp.value === 'Till 1' || locInp.value === 'Chair 1' || locInp.value === 'Front Desk') {
+          locInp.value = cfg.quickLocs[0];
+        }
+      }
+      const pillsEl = document.getElementById('quickTablePills');
+      if (pillsEl) {
+        pillsEl.innerHTML = cfg.quickLocs
+          .map(
+            (loc, idx) =>
+              '<button type="button" class="pill' + (idx === 0 ? ' active' : '') + '" data-table="' + escHtml(loc) + '">' + escHtml(loc) + '</button>'
+          )
+          .join('');
+      }
+    }
 
     let menuItems = [];
     let activeCategory = 'ALL';
@@ -1879,6 +2255,37 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
 
     document.getElementById('menuSearch').addEventListener('input', renderMenuGrid);
     document.getElementById('reloadMenuBtn').addEventListener('click', loadPosMenu);
+
+    // Plug-and-Play USB / Bluetooth Barcode Scanner & SKU Instant Cart Add
+    document.getElementById('barcodeQuickScanForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('posBarcodeScanInput');
+      const code = inp.value.trim();
+      if (!code) return;
+      hideMsg('posMsg');
+      try {
+        const d = await api('/v1/erp/verticals/barcode-lookup', {
+          method: 'POST',
+          body: { code },
+        });
+        addToCart({
+          id: d.menuItem.id,
+          name: d.menuItem.name,
+          price_kes: d.menuItem.priceKes,
+          station: d.menuItem.station,
+          available: 1,
+        });
+        inp.value = '';
+        inp.focus();
+        const fefoNote = d.fefoBatch
+          ? ' • Dispense FEFO Lot ' + d.fefoBatch.batchNumber + ' (Exp ' + d.fefoBatch.expiryDate + ')'
+          : '';
+        showMsg('posMsg', '✅ Scanned & added 1x ' + d.menuItem.name + ' (' + fmtKes(d.menuItem.priceKes) + ')' + fefoNote, 'ok');
+      } catch (err) {
+        inp.select();
+        showMsg('posMsg', '🛑 ' + (err.message || 'Barcode not recognized or batch expired.'), 'err');
+      }
+    });
 
     function renderMenuGrid() {
       const q = document.getElementById('menuSearch').value.trim().toLowerCase();
@@ -4106,10 +4513,363 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
       window.print();
     });
 
+    // Multi-Industry Mode Switcher & Vertical Operations Studio (Retail/Pharmacy • Salon/Clinic • Fleet/Property)
+    document.getElementById('saveIndustryModeBtn').addEventListener('click', async () => {
+      const industryMode = document.getElementById('industryModeSelect').value;
+      const seedStarterCatalogIfEmpty = document.getElementById('seedIndustryBlueprintChk').checked;
+      const btn = document.getElementById('saveIndustryModeBtn');
+      btn.disabled = true;
+      hideMsg('industryModeMsg');
+      try {
+        const res = await api('/v1/tenant/industry-mode', {
+          method: 'PATCH',
+          body: { industryMode, seedStarterCatalogIfEmpty },
+        });
+        applyIndustryUiProfile(res.industryMode);
+        await loadPosMenu();
+        const seedSummary = res.seeded ? ' • ' + res.seeded.message : '';
+        showMsg('industryModeMsg', '✅ Switched operating mode to ' + res.profile.label + seedSummary, 'ok');
+      } catch (err) {
+        showMsg('industryModeMsg', err.message || 'Unable to switch operating mode.', 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    async function loadVerticalStudio() {
+      const retailBox = document.getElementById('verticalRetailBox');
+      const salonBox = document.getElementById('verticalSalonBox');
+      const fleetBox = document.getElementById('verticalFleetBox');
+      retailBox.style.display = currentIndustryMode === 'retail_pharmacy' ? 'block' : 'none';
+      salonBox.style.display = currentIndustryMode === 'salon_clinic' ? 'block' : 'none';
+      fleetBox.style.display = currentIndustryMode === 'fleet_property' ? 'block' : 'none';
+
+      const todayIso = new Date().toISOString().slice(0, 10);
+
+      if (currentIndustryMode === 'retail_pharmacy') {
+        try {
+          const [stocksRes, lotsRes] = await Promise.all([
+            api('/v1/stock/items').catch(() => ({ items: [] })),
+            api('/v1/erp/verticals/lot-batches'),
+          ]);
+          const stocks = stocksRes.items || [];
+          const sel = document.getElementById('lotStockSelect');
+          sel.innerHTML = stocks.length
+            ? stocks.map((s) => '<option value="' + escHtml(s.id) + '">' + escHtml(s.name) + ' (' + escHtml(s.barcode || s.code) + ')</option>').join('')
+            : '<option value="">Import or add stock items first</option>';
+
+          const s = lotsRes.summary || {};
+          document.getElementById('lotBatchKpis').innerHTML =
+            '<div class="card" style="margin:0;"><div class="muted">Active Lots</div><div class="kpi-val">' + Number(s.activeCount || 0) + '</div></div>' +
+            '<div class="card" style="margin:0;"><div class="muted">Expired (Auto-Blocked)</div><div class="kpi-val" style="color:var(--red);">' + Number(s.expiredActiveCount || 0) + '</div></div>' +
+            '<div class="card" style="margin:0;"><div class="muted">Expiring &le; 30 Days</div><div class="kpi-val" style="color:var(--amber);">' + Number(s.expiring30dCount || 0) + '</div></div>' +
+            '<div class="card" style="margin:0;"><div class="muted">Quarantined Lots</div><div class="kpi-val">' + Number(s.quarantinedCount || 0) + '</div></div>';
+
+          const rows = lotsRes.batches || [];
+          const tbody = document.getElementById('lotBatchTbody');
+          if (!rows.length) {
+            tbody.innerHTML = '<tr><td colspan="5" class="muted">No batch/lot records yet. Log your first delivery batch on the left.</td></tr>';
+          } else {
+            tbody.innerHTML = rows
+              .map((b) => {
+                const badgeCls = b.expiryState === 'expired' ? 'err' : b.expiryState === 'expiring_30d' ? 'warn' : b.expiryState === 'healthy' ? 'ok' : '';
+                return (
+                  '<tr>' +
+                    '<td><strong>' + escHtml(b.stockName) + '</strong><div class="muted" style="font-size:0.75rem;">Lot ' + escHtml(b.batchNumber) + (b.barcode ? ' &bull; ' + escHtml(b.barcode) : '') + '</div></td>' +
+                    '<td>' + escHtml(b.expiryDate) + '<div class="muted" style="font-size:0.74rem;">' + (b.daysUntilExpiry < 0 ? Math.abs(b.daysUntilExpiry) + 'd overdue' : b.daysUntilExpiry + 'd left') + '</div></td>' +
+                    '<td>' + Number(b.remainingQty).toLocaleString() + ' / ' + Number(b.initialQty).toLocaleString() + ' ' + escHtml(b.baseUnit) + '</td>' +
+                    '<td><span class="badge ' + badgeCls + '">' + escHtml(String(b.expiryState).toUpperCase()) + '</span></td>' +
+                    '<td>' +
+                      (b.status === 'active' && b.remainingQty > 0
+                        ? '<button type="button" class="btn btn-ghost btn-sm" data-quarantine-lot="' + escHtml(b.id) + '">🛡️ Quarantine</button>'
+                        : '<span class="muted">—</span>') +
+                    '</td>' +
+                  '</tr>'
+                );
+              })
+              .join('');
+          }
+        } catch (err) {
+          showMsg('lotBatchMsg', err.message || 'Unable to load FEFO batches.', 'err');
+        }
+      } else if (currentIndustryMode === 'salon_clinic') {
+        if (!document.getElementById('aptDateInput').value) {
+          document.getElementById('aptDateInput').value = todayIso;
+        }
+        if (!menuItems.length) await loadPosMenu();
+        const svcSel = document.getElementById('aptServiceSelect');
+        svcSel.innerHTML = menuItems.length
+          ? menuItems.map((m) => '<option value="' + escHtml(m.id) + '">' + escHtml(m.name) + ' — ' + fmtKes(m.price_kes) + '</option>').join('')
+          : '<option value="">Add treatment items to catalog first</option>';
+
+        try {
+          const d = await api('/v1/erp/verticals/appointments');
+          const rows = d.appointments || [];
+          const box = document.getElementById('appointmentsListBox');
+          if (!rows.length) {
+            box.innerHTML = '<div class="muted">No specialist appointments scheduled yet.</div>';
+          } else {
+            box.innerHTML = rows
+              .map(
+                (a) =>
+                  '<div class="card" style="background:var(--bg2);margin:0;">' +
+                    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                      '<strong>' + escHtml(a.appointment_ref) + ' &bull; ' + escHtml(a.client_name) + ' (' + escHtml(a.client_phone) + ')</strong>' +
+                      '<span class="badge ' + (a.status === 'completed' ? 'ok' : a.status === 'cancelled' ? 'err' : 'warn') + '">' + escHtml(String(a.status).toUpperCase()) + '</span>' +
+                    '</div>' +
+                    '<div class="muted" style="margin-top:4px;">' +
+                      escHtml(a.service_name) + ' (' + fmtKes(a.price_kes) + ') &bull; <strong>' + escHtml(a.specialist_name) + '</strong> @ ' + escHtml(a.room_or_chair) +
+                      ' &bull; ' + escHtml(a.appointment_date) + ' ' + escHtml(a.start_time) + ' (' + Number(a.duration_mins) + 'm)' +
+                      (a.linked_order_ref ? ' &bull; Bill: <strong>' + escHtml(a.linked_order_ref) + '</strong> (' + escHtml(a.linked_order_status || 'pending_payment') + ')' : '') +
+                    '</div>' +
+                    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">' +
+                      (a.status === 'scheduled' ? '<button type="button" class="btn btn-ghost btn-sm" data-apt-status="in_progress" data-apt-id="' + escHtml(a.id) + '">▶ Start Session</button>' : '') +
+                      (a.status !== 'completed' && a.status !== 'cancelled' ? '<button type="button" class="btn btn-green btn-sm" data-apt-status="completed" data-apt-id="' + escHtml(a.id) + '">✅ Complete</button>' : '') +
+                      (a.status !== 'cancelled' && a.status !== 'completed' ? '<button type="button" class="btn btn-ghost btn-sm" data-apt-status="cancelled" data-apt-id="' + escHtml(a.id) + '">✕ Cancel</button>' : '') +
+                    '</div>' +
+                  '</div>'
+              )
+              .join('');
+          }
+        } catch (err) {
+          showMsg('aptMsg', err.message || 'Unable to load appointments.', 'err');
+        }
+      } else if (currentIndustryMode === 'fleet_property') {
+        if (!document.getElementById('bkgStartDate').value) {
+          document.getElementById('bkgStartDate').value = todayIso;
+          document.getElementById('bkgEndDate').value = todayIso;
+        }
+        try {
+          const d = await api('/v1/erp/verticals/assets');
+          const assets = d.assets || [];
+          const bookings = d.bookings || [];
+          const sel = document.getElementById('bkgAssetSelect');
+          const bookable = assets.filter((a) => a.status !== 'inactive' && a.status !== 'maintenance');
+          sel.innerHTML = bookable.length
+            ? bookable.map((a) => '<option value="' + escHtml(a.id) + '">' + escHtml(a.asset_code) + ' — ' + escHtml(a.name) + ' (' + fmtKes(a.rate_kes) + ' ' + escHtml(String(a.rate_unit).replace('_', ' ')) + ')</option>').join('')
+            : '<option value="">Register an available vehicle or property unit first</option>';
+
+          const grid = document.getElementById('fleetAssetsGrid');
+          grid.innerHTML = assets.length
+            ? assets
+                .map(
+                  (a) =>
+                    '<div class="card" style="background:var(--bg2);margin:0;">' +
+                      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
+                        '<strong>' + escHtml(a.asset_code) + '</strong>' +
+                        '<span class="badge ' + (a.status === 'available' ? 'ok' : a.status === 'booked' ? 'warn' : 'err') + '">' + escHtml(String(a.status).toUpperCase()) + '</span>' +
+                      '</div>' +
+                      '<div style="font-weight:700;margin-top:4px;">' + escHtml(a.name) + '</div>' +
+                      '<div class="muted" style="font-size:0.78rem;margin-top:2px;">' + fmtKes(a.rate_kes) + ' ' + escHtml(String(a.rate_unit).replace('_', ' ')) + (a.service_due_date ? ' &bull; Service: ' + escHtml(a.service_due_date) : '') + '</div>' +
+                    '</div>'
+                )
+                .join('')
+            : '<div class="muted">No vehicles, safari packages, or property units registered yet.</div>';
+
+          const bBox = document.getElementById('fleetBookingsBox');
+          bBox.innerHTML = bookings.length
+            ? bookings
+                .map(
+                  (b) =>
+                    '<div class="card" style="background:var(--bg2);margin:0;">' +
+                      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                        '<strong>' + escHtml(b.booking_ref) + ' &bull; ' + escHtml(b.asset_code) + ' (' + escHtml(b.asset_name) + ')</strong>' +
+                        '<span class="badge ' + (b.status === 'returned_closed' ? 'ok' : b.status === 'cancelled' ? 'err' : 'warn') + '">' + escHtml(String(b.status).toUpperCase()) + '</span>' +
+                      '</div>' +
+                      '<div class="muted" style="margin-top:4px;">' +
+                        escHtml(b.client_name) + ' (' + escHtml(b.client_phone) + ') &bull; <strong>' + escHtml(b.start_date) + ' &rarr; ' + escHtml(b.end_date) + '</strong> (' + Number(b.units_count) + 'x = ' + fmtKes(b.total_kes) + ')' +
+                        (b.linked_order_ref ? ' &bull; Invoice: <strong>' + escHtml(b.linked_order_ref) + '</strong> (' + escHtml(b.linked_order_status || 'pending_payment') + ')' : '') +
+                      '</div>' +
+                      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">' +
+                        (b.status === 'reserved' ? '<button type="button" class="btn btn-gold btn-sm" data-bkg-status="active_checked_out" data-bkg-id="' + escHtml(b.id) + '">🔑 Handover / Check-Out</button>' : '') +
+                        (b.status === 'reserved' || b.status === 'active_checked_out' ? '<button type="button" class="btn btn-green btn-sm" data-bkg-status="returned_closed" data-bkg-id="' + escHtml(b.id) + '">🏁 Return &amp; Release Unit</button>' : '') +
+                        (b.status === 'reserved' ? '<button type="button" class="btn btn-ghost btn-sm" data-bkg-status="cancelled" data-bkg-id="' + escHtml(b.id) + '">✕ Cancel</button>' : '') +
+                      '</div>' +
+                    '</div>'
+                )
+                .join('')
+            : '<div class="muted">No date-range bookings created yet.</div>';
+        } catch (err) {
+          showMsg('bkgFormMsg', err.message || 'Unable to load fleet/property bookings.', 'err');
+        }
+      }
+    }
+
+    document.getElementById('reloadVerticalRetailBtn').addEventListener('click', loadVerticalStudio);
+    document.getElementById('reloadVerticalSalonBtn').addEventListener('click', loadVerticalStudio);
+    document.getElementById('reloadVerticalFleetBtn').addEventListener('click', loadVerticalStudio);
+
+    document.getElementById('lotBatchForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideMsg('lotBatchMsg');
+      try {
+        const res = await api('/v1/erp/verticals/lot-batches', {
+          method: 'POST',
+          body: {
+            stockItemId: document.getElementById('lotStockSelect').value,
+            batchNumber: document.getElementById('lotBatchNoInput').value.trim(),
+            expiryDate: document.getElementById('lotExpiryInput').value,
+            quantity: Number(document.getElementById('lotQtyInput').value || 1),
+            supplierRef: document.getElementById('lotSupplierInput').value.trim(),
+            addRestockMovement: document.getElementById('lotAddRestockChk').checked,
+          },
+        });
+        document.getElementById('lotBatchNoInput').value = '';
+        showMsg('lotBatchMsg', '✅ Recorded Lot ' + res.batchNumber + ' (' + res.stockName + ') expiring ' + res.expiryDate + '.', 'ok');
+        await loadVerticalStudio();
+      } catch (err) {
+        showMsg('lotBatchMsg', err.message || 'Could not record batch.', 'err');
+      }
+    });
+
+    document.getElementById('lotBatchTbody').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-quarantine-lot]');
+      if (!btn) return;
+      const id = btn.getAttribute('data-quarantine-lot');
+      btn.disabled = true;
+      try {
+        const res = await api('/v1/erp/verticals/lot-batches/' + encodeURIComponent(id) + '/quarantine', {
+          method: 'POST',
+          body: { reason: 'Quarantined from FEFO Expiry Studio' },
+        });
+        showMsg('lotBatchMsg', '🛡️ ' + (res.message || 'Batch quarantined and deducted from live stock.'), 'ok');
+        await loadVerticalStudio();
+      } catch (err) {
+        showMsg('lotBatchMsg', err.message || 'Quarantine failed.', 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('appointmentForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideMsg('aptMsg');
+      try {
+        const res = await api('/v1/erp/verticals/appointments', {
+          method: 'POST',
+          body: {
+            clientName: document.getElementById('aptClientName').value.trim(),
+            clientPhone: document.getElementById('aptClientPhone').value.trim(),
+            serviceMenuItemId: document.getElementById('aptServiceSelect').value || undefined,
+            specialistName: document.getElementById('aptSpecialistName').value.trim(),
+            roomOrChair: document.getElementById('aptRoomChair').value.trim() || 'Chair 1',
+            appointmentDate: document.getElementById('aptDateInput').value,
+            startTime: document.getElementById('aptTimeInput').value,
+            durationMins: Number(document.getElementById('aptDurationInput').value || 45),
+            notes: document.getElementById('aptNotesInput').value.trim(),
+            createPayFirstOrder: true,
+          },
+        });
+        document.getElementById('aptClientName').value = '';
+        document.getElementById('aptClientPhone').value = '';
+        showMsg(
+          'aptMsg',
+          '✅ Booked ' + res.appointmentRef + ' (' + res.specialistName + ' • ' + res.appointmentDate + ' ' + res.startTime + ')' +
+            (res.linkedOrderRef ? ' — Pay-First Bill ' + res.linkedOrderRef + ' ready!' : ''),
+          'ok'
+        );
+        await loadVerticalStudio();
+      } catch (err) {
+        showMsg('aptMsg', err.message || 'Could not schedule appointment.', 'err');
+      }
+    });
+
+    document.getElementById('appointmentsListBox').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-apt-status]');
+      if (!btn) return;
+      btn.disabled = true;
+      try {
+        await api('/v1/erp/verticals/appointments/' + encodeURIComponent(btn.getAttribute('data-apt-id')), {
+          method: 'PATCH',
+          body: { status: btn.getAttribute('data-apt-status') },
+        });
+        await loadVerticalStudio();
+      } catch (err) {
+        showMsg('aptMsg', err.message || 'Unable to update appointment.', 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('assetUpsertForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideMsg('astFormMsg');
+      try {
+        const res = await api('/v1/erp/verticals/assets', {
+          method: 'POST',
+          body: {
+            assetCode: document.getElementById('astCodeInput').value.trim(),
+            name: document.getElementById('astNameInput').value.trim(),
+            assetCategory: document.getElementById('astCategorySelect').value,
+            rateKes: Number(document.getElementById('astRateInput').value || 1000),
+            rateUnit: document.getElementById('astUnitSelect').value,
+            status: document.getElementById('astStatusSelect').value,
+            serviceDueDate: document.getElementById('astServiceDateInput').value || '',
+            specsSummary: document.getElementById('astSpecsInput').value.trim(),
+          },
+        });
+        document.getElementById('astCodeInput').value = '';
+        document.getElementById('astNameInput').value = '';
+        showMsg('astFormMsg', '✅ Saved ' + res.assetCode + ' (synced payable SKU ' + res.catalogSku + ').', 'ok');
+        await loadPosMenu();
+        await loadVerticalStudio();
+      } catch (err) {
+        showMsg('astFormMsg', err.message || 'Unable to save fleet/property unit.', 'err');
+      }
+    });
+
+    document.getElementById('assetBookingForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideMsg('bkgFormMsg');
+      try {
+        const res = await api('/v1/erp/verticals/asset-bookings', {
+          method: 'POST',
+          body: {
+            assetId: document.getElementById('bkgAssetSelect').value,
+            clientName: document.getElementById('bkgClientName').value.trim(),
+            clientPhone: document.getElementById('bkgClientPhone').value.trim(),
+            clientIdNumber: document.getElementById('bkgIdNumber').value.trim(),
+            startDate: document.getElementById('bkgStartDate').value,
+            endDate: document.getElementById('bkgEndDate').value,
+            notes: document.getElementById('bkgNotes').value.trim(),
+            createPayFirstOrder: true,
+          },
+        });
+        document.getElementById('bkgClientName').value = '';
+        document.getElementById('bkgClientPhone').value = '';
+        showMsg(
+          'bkgFormMsg',
+          '✅ Reserved ' + res.bookingRef + ' (' + res.assetCode + ' • ' + fmtKes(res.totalKes) + ')' +
+            (res.linkedOrderRef ? ' — Pay-First Invoice ' + res.linkedOrderRef + ' generated!' : ''),
+          'ok'
+        );
+        await loadVerticalStudio();
+      } catch (err) {
+        showMsg('bkgFormMsg', err.message || 'Unable to reserve dates.', 'err');
+      }
+    });
+
+    document.getElementById('fleetBookingsBox').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-bkg-status]');
+      if (!btn) return;
+      btn.disabled = true;
+      try {
+        await api('/v1/erp/verticals/asset-bookings/' + encodeURIComponent(btn.getAttribute('data-bkg-id')), {
+          method: 'PATCH',
+          body: { status: btn.getAttribute('data-bkg-status') },
+        });
+        await loadVerticalStudio();
+      } catch (err) {
+        showMsg('bkgFormMsg', err.message || 'Unable to update booking status.', 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
     // Tab Navigation, Back-Office Drawer & Password / Team Manager
     const SECONDARY_TABS = new Set(['launch', 'erp', 'receiving', 'pnl', 'etims']);
     function switchTab(tab) {
-      ['copilot', 'pos', 'blind', 'kds', 'payroll', 'erp', 'receiving', 'etims', 'pnl', 'launch'].forEach((k) => {
+      ['copilot', 'pos', 'vertical', 'blind', 'kds', 'payroll', 'erp', 'receiving', 'etims', 'pnl', 'launch'].forEach((k) => {
         const panel = document.getElementById('panel' + k.charAt(0).toUpperCase() + k.slice(1));
         const btn = document.querySelector('[data-tab="' + k + '"]');
         if (panel) panel.style.display = k === tab ? 'block' : 'none';
@@ -4120,6 +4880,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
         drawer.classList.add('open');
       }
       if (tab === 'copilot') loadCopilotCockpit();
+      if (tab === 'vertical') loadVerticalStudio();
       if (tab === 'blind') loadBlindSheet();
       if (tab === 'kds') loadKdsTickets();
       if (tab === 'payroll') loadPayrollAndShiftTab().then(refreshTopQuickClock).catch(() => {});
@@ -4349,6 +5110,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
       document.getElementById('tabBtnPnl').style.display = canErp ? 'inline-flex' : 'none';
       document.getElementById('tabBtnLaunch').style.display = canErp ? 'inline-flex' : 'none';
       document.getElementById('topPrinterBtn').style.display = (canCreateOrder || canKds || canErp) ? 'inline-flex' : 'none';
+      applyIndustryUiProfile((me.tenant && me.tenant.industry_mode) ? me.tenant.industry_mode : INITIAL_INDUSTRY_MODE);
       refreshPrinterStatusUi();
 
       if (staff.stationScope) {
@@ -4433,6 +5195,7 @@ export function renderStaffPosPwaHtml(tenant: PublicTenantRow): string {
       location.reload();
     });
 
+    applyIndustryUiProfile(INITIAL_INDUSTRY_MODE);
     if (token) {
       bootAuthenticatedWorkspace().catch(() => {
         clearAuthTokens();

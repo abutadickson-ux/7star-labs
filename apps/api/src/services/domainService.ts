@@ -4,6 +4,7 @@ import {
   buildDefaultClientHostname,
   isReservedPlatformHostname,
   sanitizeHostnameInput,
+  type IndustryMode,
   type TenantId,
 } from '../../../../packages/contracts/src/index.ts';
 import type { AppEnv } from '../env.ts';
@@ -30,6 +31,7 @@ export interface PublicTenantRow {
   custom_hostname: string | null;
   domain_status: string;
   mpesa_shortcode: string;
+  industry_mode?: IndustryMode;
 }
 
 const ROTATION_WINDOW_MS = 120_000;
@@ -54,7 +56,8 @@ export async function resolveTenantByHost(env: AppEnv, rawHost: string | undefin
   const row = await env.DB.prepare(
     `SELECT id, slug, business_name, location, motto, brand_accent, latitude, longitude, geofence_radius_m,
             timezone, currency, wallet_class_id, wallet_issuer_id, door_qr_secret, kitchen_open, status,
-            custom_hostname, domain_status, mpesa_shortcode
+            custom_hostname, domain_status, mpesa_shortcode,
+            COALESCE(industry_mode, 'hospitality') AS industry_mode
      FROM tenants
      WHERE custom_hostname = ? AND status = 'active'
      LIMIT 1`
@@ -74,7 +77,8 @@ export async function resolveTenantBySlugOrHost(
     const row = await env.DB.prepare(
       `SELECT id, slug, business_name, location, motto, brand_accent, latitude, longitude, geofence_radius_m,
               timezone, currency, wallet_class_id, wallet_issuer_id, door_qr_secret, kitchen_open, status,
-              custom_hostname, domain_status, mpesa_shortcode
+              custom_hostname, domain_status, mpesa_shortcode,
+              COALESCE(industry_mode, 'hospitality') AS industry_mode
        FROM tenants
        WHERE slug = ? AND status = 'active'
        LIMIT 1`
@@ -136,6 +140,7 @@ export async function getPublicVenueBundle(env: AppEnv, tenant: PublicTenantRow)
       brandAccent: tenant.brand_accent,
       currency: tenant.currency,
       timezone: tenant.timezone,
+      industryMode: tenant.industry_mode ?? 'hospitality',
       kitchenOpen: tenant.kitchen_open === 1,
       customHostname: tenant.custom_hostname ?? buildDefaultClientHostname(tenant.slug),
       domainStatus: tenant.domain_status || 'active',

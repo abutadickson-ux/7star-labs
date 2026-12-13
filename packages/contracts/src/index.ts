@@ -198,6 +198,9 @@ export function isValidWhatsAppSenderId(raw: string): boolean {
 export const StationEnum = z.enum(['kitchen', 'bar', 'dj']);
 export type StationType = z.infer<typeof StationEnum>;
 
+export const IndustryModeEnum = z.enum(['hospitality', 'retail_pharmacy', 'salon_clinic', 'fleet_property']);
+export type IndustryMode = z.infer<typeof IndustryModeEnum>;
+
 export const PaymentMethodEnum = z.enum(['mpesa_stk', 'cash', 'card_pdq', 'manual_till']);
 export type PaymentMethod = z.infer<typeof PaymentMethodEnum>;
 
@@ -308,6 +311,7 @@ export const CreateTenantSchema = z.object({
   ownerPhone: z.string().trim().max(24).optional(),
   googleReviewUrl: z.string().trim().url().max(300).optional().or(z.literal('')),
   planTier: z.enum(['starter', 'growth', 'enterprise']).default('growth'),
+  industryMode: IndustryModeEnum.default('hospitality'),
   autoProvisionDomain: z.boolean().optional(),
 });
 
@@ -1199,6 +1203,7 @@ export const AiActionTypeEnum = z.enum([
   'flush_queued_etims',
   'update_menu_item',
   'quick_restock_packs',
+  'quarantine_expired_batch',
 ]);
 export type AiActionType = z.infer<typeof AiActionTypeEnum>;
 
@@ -1226,6 +1231,9 @@ export const ExecuteOwnerAiActionSchema = z.object({
       // quick_restock_packs
       stockItemId: z.string().trim().max(64).optional(),
       packCount: z.number().int().min(1).max(10_000).optional(),
+      // quarantine_expired_batch
+      batchId: z.string().trim().max(64).optional(),
+      reason: z.string().trim().max(200).optional(),
     })
     .default({}),
 });
@@ -1268,6 +1276,85 @@ export const CompetitorCatalogImportSchema = z.object({
   autoBuildBom: z.boolean().default(true),
   defaultOpeningPacks: z.number().int().min(0).max(500).default(6),
   defaultParPacks: z.number().int().min(1).max(200).default(2),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 15: Multi-Industry Autonomous Business OS Contracts
+//   (Retail & Pharmacy | Salon, Spa & Clinic | Car Hire, Safari & Real Estate)
+// ---------------------------------------------------------------------------
+export const UpdateIndustryModeSchema = z.object({
+  industryMode: IndustryModeEnum,
+  seedStarterCatalogIfEmpty: z.boolean().default(false),
+});
+
+export const BarcodeCartLookupSchema = z.object({
+  code: z.string().trim().min(2).max(80),
+});
+
+export const CreateStockLotBatchSchema = z.object({
+  stockItemId: z.string().trim().min(3).max(64),
+  batchNumber: z.string().trim().min(2).max(64),
+  expiryDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expiry date must be YYYY-MM-DD.'),
+  quantity: z.number().int().min(1).max(1_000_000),
+  supplierRef: z.string().trim().max(80).default(''),
+  notes: z.string().trim().max(240).default(''),
+  addRestockMovement: z.boolean().default(true),
+});
+
+export const QuarantineStockLotBatchSchema = z.object({
+  reason: z.string().trim().max(200).default('Expired or recalled batch quarantined'),
+});
+
+export const CreateServiceAppointmentSchema = z.object({
+  clientName: z.string().trim().min(2).max(100),
+  clientPhone: z.string().trim().min(9).max(32),
+  serviceMenuItemId: z.string().trim().max(64).optional(),
+  serviceName: z.string().trim().min(2).max(120).optional(),
+  priceKes: z.number().int().min(50).max(5_000_000).optional(),
+  specialistStaffId: z.string().trim().max(64).optional(),
+  specialistName: z.string().trim().min(2).max(100),
+  roomOrChair: z.string().trim().min(1).max(64).default('Chair 1'),
+  appointmentDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD.'),
+  startTime: z.string().trim().regex(/^\d{2}:\d{2}$/, 'Start time must be HH:MM (24h).'),
+  durationMins: z.number().int().min(10).max(600).default(45),
+  notes: z.string().trim().max(260).default(''),
+  createPayFirstOrder: z.boolean().default(true),
+});
+
+export const UpdateServiceAppointmentSchema = z.object({
+  status: z.enum(['scheduled', 'in_progress', 'completed', 'cancelled', 'no_show']),
+  notes: z.string().trim().max(260).optional(),
+});
+
+export const UpsertBookableAssetSchema = z.object({
+  assetCode: z.string().trim().min(2).max(40),
+  name: z.string().trim().min(2).max(120),
+  assetCategory: z.enum(['vehicle', 'safari_package', 'property_unit', 'equipment']).default('vehicle'),
+  rateKes: z.number().int().min(50).max(50_000_000),
+  rateUnit: z.enum(['per_day', 'per_night', 'per_month', 'fixed']).default('per_day'),
+  status: z.enum(['available', 'booked', 'maintenance', 'inactive']).default('available'),
+  serviceDueDate: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/).default(''),
+  specsSummary: z.string().trim().max(260).default(''),
+});
+
+export const CreateAssetBookingSchema = z.object({
+  assetId: z.string().trim().min(3).max(64),
+  clientName: z.string().trim().min(2).max(100),
+  clientPhone: z.string().trim().min(9).max(32),
+  clientIdNumber: z.string().trim().max(64).default(''),
+  startDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Start date must be YYYY-MM-DD.'),
+  endDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'End date must be YYYY-MM-DD.'),
+  notes: z.string().trim().max(260).default(''),
+  createPayFirstOrder: z.boolean().default(true),
+});
+
+export const UpdateAssetBookingSchema = z.object({
+  status: z.enum(['reserved', 'active_checked_out', 'returned_closed', 'cancelled']),
+  notes: z.string().trim().max(260).optional(),
+});
+
+export const SeedIndustryTemplateSchema = z.object({
+  industryMode: IndustryModeEnum,
 });
 
 // ---------------------------------------------------------------------------

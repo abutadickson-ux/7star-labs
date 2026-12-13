@@ -88,6 +88,16 @@ import {
   InitiateCardCheckoutSchema,
   UpsertCardGatewayConfigSchema,
   VerifyCardCheckoutSchema,
+  BarcodeCartLookupSchema,
+  CreateAssetBookingSchema,
+  CreateServiceAppointmentSchema,
+  CreateStockLotBatchSchema,
+  QuarantineStockLotBatchSchema,
+  SeedIndustryTemplateSchema,
+  UpdateAssetBookingSchema,
+  UpdateIndustryModeSchema,
+  UpdateServiceAppointmentSchema,
+  UpsertBookableAssetSchema,
 } from '../../../packages/contracts/src/index.ts';
 import { sha256Hex } from './lib/crypto.ts';
 import { AppError, toErrorResponse } from './lib/errors.ts';
@@ -193,6 +203,21 @@ import {
   uploadEncryptedDrSnapshot,
 } from './services/opsTelemetryService.ts';
 import { setOrClearTenantWhatsAppToken } from './services/tenantTokenService.ts';
+import {
+  createAssetBooking,
+  createServiceAppointment,
+  createStockLotBatch,
+  listBookableAssetsAndBookings,
+  listServiceAppointments,
+  listStockLotBatches,
+  lookupCatalogItemByBarcodeOrSku,
+  quarantineStockLotBatch,
+  seedIndustryStarterBlueprint,
+  updateAssetBookingStatus,
+  updateServiceAppointmentStatus,
+  updateTenantIndustryMode,
+  upsertBookableAsset,
+} from './services/verticalErpService.ts';
 import { handlePublicWebAgentChat } from './services/publicAgentService.ts';
 import {
   createPublicGuestOrder,
@@ -1076,7 +1101,8 @@ export function createApp(): Hono<AppContextEnv> {
   app.get('/v1/auth/me', requireAuth, async (c) => {
     const principal = getPrincipal(c);
     const tenant = await c.env.DB.prepare(
-      `SELECT id, slug, custom_hostname, mpesa_shortcode, business_name, location, brand_accent, kitchen_open, currency, timezone
+      `SELECT id, slug, custom_hostname, mpesa_shortcode, business_name, location, brand_accent, kitchen_open, currency, timezone,
+              COALESCE(industry_mode, 'hospitality') AS industry_mode
        FROM tenants WHERE id = ? LIMIT 1`
     )
       .bind(principal.tenantId)
@@ -2664,6 +2690,106 @@ export function createApp(): Hono<AppContextEnv> {
   app.post('/v1/tenant/catalog/meta-sync', requireAuth, requirePermission('integrations:manage'), async (c) => {
     const body = await parseJsonBody(c, SyncMetaCommerceCatalogSchema);
     const data = await syncMetaCommerceSettings(c.env, getPrincipal(c), body, getMeta(c));
+    return c.json({ ok: true, data });
+  });
+
+  // -------------------------------------------------------------------------
+  // Phase 15: Multi-Industry Autonomous Business OS (Retail/Pharmacy, Salon/Clinic, Fleet/Property)
+  // -------------------------------------------------------------------------
+  app.patch('/v1/tenant/industry-mode', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, UpdateIndustryModeSchema);
+    const principal = getPrincipal(c);
+    const data = await updateTenantIndustryMode(c.env, principal, body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/verticals/seed-template', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, SeedIndustryTemplateSchema);
+    const principal = getPrincipal(c);
+    const data = await seedIndustryStarterBlueprint(c.env, principal, body.industryMode, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/verticals/barcode-lookup', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, BarcodeCartLookupSchema);
+    const principal = getPrincipal(c);
+    const data = await lookupCatalogItemByBarcodeOrSku(c.env, principal.tenantId, body.code);
+    return c.json({ ok: true, data });
+  });
+
+  app.get('/v1/erp/verticals/lot-batches', requireAuth, requirePermission('orders:create'), async (c) => {
+    const principal = getPrincipal(c);
+    const data = await listStockLotBatches(c.env, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/verticals/lot-batches', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, CreateStockLotBatchSchema);
+    const principal = getPrincipal(c);
+    const data = await createStockLotBatch(c.env, principal, body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/verticals/lot-batches/:id/quarantine', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, QuarantineStockLotBatchSchema);
+    const principal = getPrincipal(c);
+    const data = await quarantineStockLotBatch(c.env, principal, c.req.param('id'), body.reason, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.get('/v1/erp/verticals/appointments', requireAuth, requirePermission('orders:create'), async (c) => {
+    const principal = getPrincipal(c);
+    const data = await listServiceAppointments(c.env, principal.tenantId, c.req.query('date'));
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/verticals/appointments', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, CreateServiceAppointmentSchema);
+    const principal = getPrincipal(c);
+    const data = await createServiceAppointment(c.env, principal, body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.patch('/v1/erp/verticals/appointments/:id', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, UpdateServiceAppointmentSchema);
+    const principal = getPrincipal(c);
+    const data = await updateServiceAppointmentStatus(c.env, principal, c.req.param('id'), body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.get('/v1/erp/verticals/assets', requireAuth, requirePermission('orders:create'), async (c) => {
+    const principal = getPrincipal(c);
+    const data = await listBookableAssetsAndBookings(c.env, principal.tenantId);
+    return c.json({ ok: true, data });
+  });
+
+  app.post('/v1/erp/verticals/assets', requireAuth, requirePermission('inventory:write'), async (c) => {
+    const body = await parseJsonBody(c, UpsertBookableAssetSchema);
+    const principal = getPrincipal(c);
+    const data = await upsertBookableAsset(c.env, principal, body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.post('/v1/erp/verticals/asset-bookings', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, CreateAssetBookingSchema);
+    const principal = getPrincipal(c);
+    const data = await createAssetBooking(c.env, principal, body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
+    return c.json({ ok: true, data }, 201);
+  });
+
+  app.patch('/v1/erp/verticals/asset-bookings/:id', requireAuth, requirePermission('orders:create'), async (c) => {
+    const body = await parseJsonBody(c, UpdateAssetBookingSchema);
+    const principal = getPrincipal(c);
+    const data = await updateAssetBookingStatus(c.env, principal, c.req.param('id'), body, getMeta(c));
+    flushTenantOutboxIfWorker(c, principal.tenantId);
     return c.json({ ok: true, data });
   });
 

@@ -17,6 +17,7 @@ import { getExecutivePnlStatement, recordOperatingExpense } from './financePnlSe
 import { createPurchaseOrder, upsertSupplier } from './procurementService.ts';
 import { computeQtyCostKes, recordStockItemMovement } from './stockErpService.ts';
 import { updateMenuItem } from './tenantService.ts';
+import { getIndustryProfile, quarantineStockLotBatch } from './verticalErpService.ts';
 
 export interface ProposedOwnerAiAction {
   actionType: AiActionType;
@@ -35,7 +36,9 @@ export interface AutonomousExceptionCard {
     | 'SUPPLIER_PRICE_CREEP'
     | 'GEOFENCE_CLOCKIN_ANOMALY'
     | 'ETIMS_QUEUE_PENDING'
-    | 'UNCLAIMED_INPUT_VAT';
+    | 'UNCLAIMED_INPUT_VAT'
+    | 'LOT_BATCH_EXPIRY_ALERT'
+    | 'ASSET_MAINTENANCE_ALERT';
   severity: 'critical' | 'warning' | 'info';
   title: string;
   detail: string;
@@ -403,6 +406,9 @@ export async function autoDraftLowStockPurchaseOrders(
 export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthPrincipal) {
   const canViewPayroll = hasPermission(principal.role, 'staff:manage');
   const now = new Date();
+  const todayYmd = now.toISOString().slice(0, 10);
+  const in30dYmd = new Date(now.getTime() + 30 * 86_400_000).toISOString().slice(0, 10);
+  const in14dYmd = new Date(now.getTime() + 14 * 86_400_000).toISOString().slice(0, 10);
   const since72h = new Date(now.getTime() - 72 * 3_600_000).toISOString();
   const since30d = new Date(now.getTime() - 30 * 86_400_000).toISOString();
 
@@ -418,6 +424,9 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
     recentGeoRes,
     queuedEtimsAgg,
     unclaimedVatAgg,
+    tenantModeRow,
+    expiringLotsRes,
+    assetMaintRes,
   ] = await Promise.all([
     getExecutivePnlStatement(env, principal.tenantId, since30d, now.toISOString()),
     getEtimsConfig(env, principal.tenantId),
@@ -516,6 +525,44 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
     )
       .bind(principal.tenantId, principal.tenantId)
       .first<{ non_etims_spend_kes: number }>(),
+    env.DB.prepare(`SELECT COALESCE(industry_mode, 'hospitality') AS industry_mode FROM tenants WHERE id = ? LIMIT 1`)
+      .bind(principal.tenantId)
+      .first<{ industry_mode: string }>(),
+    env.DB.prepare(
+      `SELECT
+         b.id, b.batch_number, b.expiry_date, b.remaining_qty,
+         si.name AS stock_name, si.pack_size, si.pack_cost_kes
+       FROM stock_lot_batches b
+       JOIN stock_items si ON si.id = b.stock_item_id AND si.tenant_id = b.tenant_id
+       WHERE b.tenant_id = ? AND b.status = 'active' AND b.remaining_qty > 0 AND b.expiry_date <= ?
+       ORDER BY b.expiry_date ASC LIMIT 5`
+    )
+      .bind(principal.tenantId, in30dYmd)
+      .all<{
+        id: string;
+        batch_number: string;
+        expiry_date: string;
+        remaining_qty: number;
+        stock_name: string;
+        pack_size: number;
+        pack_cost_kes: number;
+      }>(),
+    env.DB.prepare(
+      `SELECT id, asset_code, name, rate_kes, status, service_due_date
+       FROM bookable_assets
+       WHERE tenant_id = ?
+         AND (status = 'maintenance' OR (service_due_date != '' AND service_due_date <= ?))
+       ORDER BY service_due_date ASC LIMIT 5`
+    )
+      .bind(principal.tenantId, in14dYmd)
+      .all<{
+        id: string;
+        asset_code: string;
+        name: string;
+        rate_kes: number;
+        status: string;
+        service_due_date: string;
+      }>(),
   ]);
 
   const paidOrdersTotal = Number(orderAutoAgg?.paid_orders_total ?? 0);
@@ -534,6 +581,54 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
       title: `Bar/Kitchen Stock Variance on "${sh.shift_label}"`,
       detail: `Blind count by ${sh.submitted_by_name} uncovered KES ${sh.total_shortage_cost_kes.toLocaleString()} wholesale shortage (KES ${sh.total_shortage_retail_kes.toLocaleString()} retail sales leakage).`,
       impactKes: sh.total_shortage_retail_kes,
+    });
+  }
+
+  // 1b. Retail & Pharmacy Batch/Lot Expiry Alerts (FEFO Safety & Wastage Prevention)
+  for (const lot of expiringLotsRes.results) {
+    const isExpired = lot.expiry_date < todayYmd;
+    const atRiskKes = computeQtyCostKes(lot.remaining_qty, lot.pack_size, lot.pack_cost_kes);
+    exceptions.push({
+      id: `exc_lot_${lot.id}`,
+      code: 'LOT_BATCH_EXPIRY_ALERT',
+      severity: isExpired ? 'critical' : 'warning',
+      title: isExpired
+        ? `EXPIRED Lot ${lot.batch_number}: ${lot.stock_name} (Exp ${lot.expiry_date})`
+        : `Near-Expiry Lot ${lot.batch_number}: ${lot.stock_name} (Exp ${lot.expiry_date})`,
+      detail: isExpired
+        ? `${lot.remaining_qty} unit(s) (KES ${atRiskKes.toLocaleString()} cost) expired on ${lot.expiry_date}. Barcode sales are auto-blocked; tap once to quarantine & write off.`
+        : `${lot.remaining_qty} unit(s) (KES ${atRiskKes.toLocaleString()} cost) expire on ${lot.expiry_date}. Prioritize FEFO clearance or supplier return.`,
+      impactKes: atRiskKes,
+      proposedAction: isExpired
+        ? {
+            actionType: 'quarantine_expired_batch',
+            title: `Quarantine Expired Lot ${lot.batch_number}`,
+            summary: `Quarantine ${lot.remaining_qty} expired unit(s) of ${lot.stock_name} and log KES ${atRiskKes.toLocaleString()} wastage.`,
+            buttonLabel: `🛡️ 1-Tap Quarantine Lot ${lot.batch_number}`,
+            params: {
+              batchId: lot.id,
+              reason: `AI CFO 1-tap quarantine (expired ${lot.expiry_date})`,
+            },
+          }
+        : undefined,
+    });
+  }
+
+  // 1c. Car Hire, Safari Fleet & Property Maintenance Alerts
+  for (const ast of assetMaintRes.results) {
+    exceptions.push({
+      id: `exc_asset_${ast.id}`,
+      code: 'ASSET_MAINTENANCE_ALERT',
+      severity: ast.status === 'maintenance' ? 'warning' : 'info',
+      title:
+        ast.status === 'maintenance'
+          ? `Asset Offline in Maintenance: ${ast.name} (${ast.asset_code})`
+          : `Service Due Soon: ${ast.name} (${ast.asset_code})`,
+      detail:
+        ast.status === 'maintenance'
+          ? `${ast.asset_code} (rate KES ${ast.rate_kes.toLocaleString()}) is blocked from bookings while in maintenance.`
+          : `Scheduled service/inspection due on ${ast.service_due_date}. Complete maintenance to protect booking uptime.`,
+      impactKes: ast.rate_kes,
     });
   }
 
@@ -642,8 +737,12 @@ export async function getAutonomousCockpitSnapshot(env: AppEnv, principal: AuthP
     });
   }
 
+  const industryProfile = getIndustryProfile(tenantModeRow?.industry_mode);
+
   return {
     generatedAt: now.toISOString(),
+    industryMode: industryProfile.mode,
+    industryLabel: industryProfile.label,
     autonomy: {
       paidOrders30d: paidOrdersTotal,
       zeroTouchOrders30d: zeroTouchOrders,
@@ -1006,6 +1105,8 @@ export async function executeOwnerAiAction(
       available?: boolean;
       stockItemId?: string;
       packCount?: number;
+      batchId?: string;
+      reason?: string;
     };
   },
   meta: RequestMeta
@@ -1080,6 +1181,18 @@ export async function executeOwnerAiAction(
           packCount: input.params.packCount,
           note: 'Quick restock via Owner AI Co-Pilot',
         },
+        meta
+      );
+    }
+    case 'quarantine_expired_batch': {
+      if (!input.params.batchId) {
+        throw new AppError(400, 'MISSING_BATCH_ID', 'batchId is required to quarantine an expired lot.');
+      }
+      return quarantineStockLotBatch(
+        env,
+        principal,
+        input.params.batchId,
+        input.params.reason ?? 'Quarantined via Owner AI CFO Co-Pilot',
         meta
       );
     }

@@ -6679,6 +6679,251 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
       globalThis.fetch = origFetch;
     }
   });
+
+  it('47. Phase 15: Multi-Industry Autonomous Business OS (Retail/Pharmacy Barcode & FEFO Expiry Quarantine, Salon/Clinic Appointments & Fleet/Property Date-Range Bookings)', async () => {
+    const owner = await login('the_tribe_lounge', 'owner', 'OwnerPass#2026');
+    const cashier = await login('the_tribe_lounge', 'cashier', 'CashierPass#2026');
+
+    // 0. Default mode is hospitality (100% backward compatible for The Tribe Lounge)
+    const meDefault = await req('GET', '/v1/auth/me', { token: owner.accessToken });
+    expect(meDefault.status).toBe(200);
+    expect((meDefault.json.data as { tenant: { industry_mode: string } }).tenant.industry_mode).toBe('hospitality');
+
+    const defaultHubRes = await app.request('https://tribe.7starlabs.com/', {
+      headers: { host: 'tribe.7starlabs.com' },
+    }, env);
+    const defaultHubHtml = await defaultHubRes.text();
+    expect(defaultHubHtml).toContain('Order Straight to Your Table');
+
+    // =========================================================================
+    // 1. RETAIL, SUPERMARKET & PHARMACY MODE: Barcode Till + FEFO Lot Quarantine
+    // =========================================================================
+    // Frontline cashier cannot switch tenant industry mode (403 RBAC check)
+    const forbiddenSwitch = await req('PATCH', '/v1/tenant/industry-mode', {
+      token: cashier.accessToken,
+      body: { industryMode: 'retail_pharmacy' },
+    });
+    expect(forbiddenSwitch.status).toBe(403);
+
+    const switchRetail = await req('PATCH', '/v1/tenant/industry-mode', {
+      token: owner.accessToken,
+      body: { industryMode: 'retail_pharmacy', seedStarterCatalogIfEmpty: true },
+    });
+    expect(switchRetail.status).toBe(200);
+    expect((switchRetail.json.data as { industryMode: string }).industryMode).toBe('retail_pharmacy');
+
+    const retailHubRes = await app.request('https://tribe.7starlabs.com/', {
+      headers: { host: 'tribe.7starlabs.com' },
+    }, env);
+    expect(await retailHubRes.text()).toContain('Order Online for Pickup or Express Delivery');
+
+    const posHtmlRes = await app.request('https://tribe.7starlabs.com/pos', {
+      headers: { host: 'tribe.7starlabs.com' },
+    }, env);
+    const posHtml = await posHtmlRes.text();
+    expect(posHtml).toContain('posBarcodeScanInput');
+    expect(posHtml).toContain('verticalRetailBox');
+    expect(posHtml).toContain('verticalSalonBox');
+    expect(posHtml).toContain('verticalFleetBox');
+
+    // Cashier scans EAN-13 barcode 6161100010014 -> resolves Amoxicillin 500mg @ KES 650
+    const scanOk = await req('POST', '/v1/erp/verticals/barcode-lookup', {
+      token: cashier.accessToken,
+      body: { code: '6161100010014' },
+    });
+    expect(scanOk.status).toBe(200);
+    expect((scanOk.json.data as { menuItem: { name: string; priceKes: number } }).menuItem.priceKes).toBe(650);
+
+    // Find the Amoxicillin stock_item_id and attach an EXPIRED lot (2025-01-15)
+    const amoxStock = await env.DB.prepare(
+      `SELECT id FROM stock_items WHERE tenant_id = 'tenant_the_tribe' AND barcode = '6161100010014' LIMIT 1`
+    ).first<{ id: string }>();
+    expect(amoxStock?.id).toBeTruthy();
+
+    const expiredLotRes = await req('POST', '/v1/erp/verticals/lot-batches', {
+      token: owner.accessToken,
+      body: {
+        stockItemId: amoxStock!.id,
+        batchNumber: 'LOT-EXP-2025A',
+        expiryDate: '2025-01-15',
+        quantity: 12,
+        supplierRef: 'MEDS-INV-101',
+      },
+    });
+    expect(expiredLotRes.status).toBe(201);
+    const expiredBatchId = (expiredLotRes.json.data as { batchId: string }).batchId;
+
+    // Pharmacy Safety Gate: Cashier scanning barcode when ONLY expired batch exists MUST be blocked with 409!
+    const blockedScan = await req('POST', '/v1/erp/verticals/barcode-lookup', {
+      token: cashier.accessToken,
+      body: { code: '6161100010014' },
+    });
+    expect(blockedScan.status).toBe(409);
+    expect((blockedScan.json.error as { code: string }).code).toBe('BATCH_EXPIRED_QUARANTINE');
+
+    // Owner AI CFO Cockpit automatically surfaces critical LOT_BATCH_EXPIRY_ALERT with 1-tap quarantine action
+    const retailCockpit = await req('GET', '/v1/erp/ai/cockpit', { token: owner.accessToken });
+    expect(retailCockpit.status).toBe(200);
+    const exceptions = (retailCockpit.json.data as {
+      industryMode: string;
+      exceptions: Array<{ code: string; severity: string; proposedAction?: { actionType: string } }>;
+    }).exceptions;
+    expect((retailCockpit.json.data as { industryMode: string }).industryMode).toBe('retail_pharmacy');
+    const expiryAlert = exceptions.find((e) => e.code === 'LOT_BATCH_EXPIRY_ALERT');
+    expect(expiryAlert?.severity).toBe('critical');
+    expect(expiryAlert?.proposedAction?.actionType).toBe('quarantine_expired_batch');
+
+    // Owner executes 1-tap AI quarantine + receives a fresh 2028 FEFO batch -> barcode scanning resumes cleanly!
+    const aiQuarantine = await req('POST', '/v1/erp/ai/execute-action', {
+      token: owner.accessToken,
+      body: {
+        idempotencyKey: 'ai-quarantine-exp-lot-01',
+        actionType: 'quarantine_expired_batch',
+        params: { batchId: expiredBatchId, reason: 'Expired batch removed from pharmacy shelf' },
+      },
+    });
+    expect(aiQuarantine.status).toBe(200);
+
+    const freshLotRes = await req('POST', '/v1/erp/verticals/lot-batches', {
+      token: owner.accessToken,
+      body: {
+        stockItemId: amoxStock!.id,
+        batchNumber: 'LOT-FRESH-2028B',
+        expiryDate: '2028-09-30',
+        quantity: 30,
+      },
+    });
+    expect(freshLotRes.status).toBe(201);
+
+    const fefoScan = await req('POST', '/v1/erp/verticals/barcode-lookup', {
+      token: cashier.accessToken,
+      body: { code: '6161100010014' },
+    });
+    expect(fefoScan.status).toBe(200);
+    expect((fefoScan.json.data as { fefoBatch: { batchNumber: string } }).fefoBatch.batchNumber).toBe('LOT-FRESH-2028B');
+
+    // =========================================================================
+    // 2. SALON, SPA & MEDICAL / DENTAL CLINIC MODE: Appointments & Overlap Lock
+    // =========================================================================
+    const switchSalon = await req('PATCH', '/v1/tenant/industry-mode', {
+      token: owner.accessToken,
+      body: { industryMode: 'salon_clinic', seedStarterCatalogIfEmpty: true },
+    });
+    expect(switchSalon.status).toBe(200);
+
+    const dentalItem = await env.DB.prepare(
+      `SELECT id FROM menu_items WHERE tenant_id = 'tenant_the_tribe' AND sku = 'SVC-DENTAL-SCALE' LIMIT 1`
+    ).first<{ id: string }>();
+    expect(dentalItem?.id).toBeTruthy();
+
+    const createApt = await req('POST', '/v1/erp/verticals/appointments', {
+      token: cashier.accessToken,
+      body: {
+        clientName: 'Wanjiku Njeri',
+        clientPhone: '0712 998 877',
+        serviceMenuItemId: dentalItem!.id,
+        specialistName: 'Dr. Otieno',
+        roomOrChair: 'Dental Suite 1',
+        appointmentDate: '2027-03-15',
+        startTime: '10:00',
+        durationMins: 45,
+        createPayFirstOrder: true,
+      },
+    });
+    expect(createApt.status).toBe(201);
+    const aptData = createApt.json.data as { id: string; appointmentRef: string; linkedOrderId: string; priceKes: number };
+    expect(aptData.priceKes).toBe(4500);
+    expect(aptData.linkedOrderId).toBeTruthy();
+
+    // Overlapping appointment at 10:20 for Dr. Otieno MUST be rejected with 409 APPOINTMENT_SLOT_TAKEN
+    const overlapApt = await req('POST', '/v1/erp/verticals/appointments', {
+      token: cashier.accessToken,
+      body: {
+        clientName: 'Brian Kiprop',
+        clientPhone: '0722 111 222',
+        serviceMenuItemId: dentalItem!.id,
+        specialistName: 'Dr. Otieno',
+        roomOrChair: 'Dental Suite 2',
+        appointmentDate: '2027-03-15',
+        startTime: '10:20',
+        durationMins: 30,
+      },
+    });
+    expect(overlapApt.status).toBe(409);
+    expect((overlapApt.json.error as { code: string }).code).toBe('APPOINTMENT_SLOT_TAKEN');
+
+    const completeApt = await req('PATCH', `/v1/erp/verticals/appointments/${aptData.id}`, {
+      token: cashier.accessToken,
+      body: { status: 'completed' },
+    });
+    expect(completeApt.status).toBe(200);
+
+    // =========================================================================
+    // 3. CAR HIRE, SAFARI TOURS & REAL ESTATE / BnB MODE: Fleet & Date Bookings
+    // =========================================================================
+    const switchFleet = await req('PATCH', '/v1/tenant/industry-mode', {
+      token: owner.accessToken,
+      body: { industryMode: 'fleet_property', seedStarterCatalogIfEmpty: true },
+    });
+    expect(switchFleet.status).toBe(200);
+
+    const pradoAsset = await env.DB.prepare(
+      `SELECT id FROM bookable_assets WHERE tenant_id = 'tenant_the_tribe' AND asset_code = 'KDP-441X' LIMIT 1`
+    ).first<{ id: string }>();
+    expect(pradoAsset?.id).toBeTruthy();
+
+    // Book Prado TX (KES 14,500/day) for 3 inclusive days: 2027-04-10 -> 2027-04-12 = KES 43,500
+    const bookPrado = await req('POST', '/v1/erp/verticals/asset-bookings', {
+      token: cashier.accessToken,
+      body: {
+        assetId: pradoAsset!.id,
+        clientName: 'David Mwangi',
+        clientPhone: '0733 444 555',
+        clientIdNumber: '29887766',
+        startDate: '2027-04-10',
+        endDate: '2027-04-12',
+        createPayFirstOrder: true,
+      },
+    });
+    expect(bookPrado.status).toBe(201);
+    const pradoBkg = bookPrado.json.data as { id: string; unitsCount: number; totalKes: number; linkedOrderId: string };
+    expect(pradoBkg.unitsCount).toBe(3);
+    expect(pradoBkg.totalKes).toBe(43500);
+    expect(pradoBkg.linkedOrderId).toBeTruthy();
+
+    // Overlapping date booking (2027-04-11 -> 2027-04-14) MUST be rejected with 409 ASSET_DATES_UNAVAILABLE
+    const overlapPrado = await req('POST', '/v1/erp/verticals/asset-bookings', {
+      token: cashier.accessToken,
+      body: {
+        assetId: pradoAsset!.id,
+        clientName: 'Grace Mutua',
+        clientPhone: '0711 222 333',
+        startDate: '2027-04-11',
+        endDate: '2027-04-14',
+      },
+    });
+    expect(overlapPrado.status).toBe(409);
+    expect((overlapPrado.json.error as { code: string }).code).toBe('ASSET_DATES_UNAVAILABLE');
+
+    // Returning/closing the vehicle booking releases the dates immediately
+    const returnPrado = await req('PATCH', `/v1/erp/verticals/asset-bookings/${pradoBkg.id}`, {
+      token: cashier.accessToken,
+      body: { status: 'returned_closed' },
+    });
+    expect(returnPrado.status).toBe(200);
+
+    const rebookPrado = await req('POST', '/v1/erp/verticals/asset-bookings', {
+      token: cashier.accessToken,
+      body: {
+        assetId: pradoAsset!.id,
+        clientName: 'Grace Mutua',
+        clientPhone: '0711 222 333',
+        startDate: '2027-04-11',
+        endDate: '2027-04-14',
+      },
+    });
+    expect(rebookPrado.status).toBe(201);
+  });
 });
 
 interface WhatsAppAiFailoverResultLike {

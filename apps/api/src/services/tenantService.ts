@@ -7,6 +7,7 @@ import {
   PLAN_TIER_DEFAULTS,
   sanitizeHostnameInput,
   type AuthPrincipal,
+  type IndustryMode,
   type PlanTier,
   type StationType,
   type TenantId,
@@ -175,6 +176,7 @@ export async function provisionTenant(
     ownerPhone?: string;
     googleReviewUrl?: string;
     planTier?: 'starter' | 'growth' | 'enterprise';
+    industryMode?: IndustryMode;
   },
   meta: RequestMeta
 ) {
@@ -214,6 +216,7 @@ export async function provisionTenant(
   const ownerPhone = input.ownerPhone ? normalizePhoneE164(input.ownerPhone) : '';
   const googleReviewUrl = (input.googleReviewUrl ?? '').trim();
   const planTier: PlanTier = input.planTier ?? 'growth';
+  const industryMode: IndustryMode = input.industryMode ?? 'hospitality';
   const planDefaults = PLAN_TIER_DEFAULTS[planTier];
 
   if (whatsappPhoneNumberId) {
@@ -252,8 +255,8 @@ export async function provisionTenant(
         custom_hostname, mpesa_shortcode, mpesa_webhook_secret, whatsapp_webhook_secret,
         whatsapp_verify_token, whatsapp_phone_number_id, whatsapp_upstream_url, outbox_webhook_url,
         plan_tier, max_ai_turns_per_min, max_ai_turns_per_day, daily_broadcast_limit,
-        kitchen_open, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'active')`
+        industry_mode, kitchen_open, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'active')`
     ).bind(
       newTenantId,
       input.slug,
@@ -279,7 +282,8 @@ export async function provisionTenant(
       planTier,
       planDefaults.maxAiTurnsPerMin,
       planDefaults.maxAiTurnsPerDay,
-      planDefaults.dailyBroadcastLimit
+      planDefaults.dailyBroadcastLimit,
+      industryMode
     ),
     env.DB.prepare(
       `INSERT INTO staff_users (id, tenant_id, username, full_name, role, station_scope, password_hash, active)

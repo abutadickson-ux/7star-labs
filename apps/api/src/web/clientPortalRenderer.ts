@@ -27,6 +27,15 @@ function baseShell(
   const location = esc(tenant.location);
   const motto = esc(tenant.motto);
   const navCls = (k: string) => (k === activeNav ? 'nav-btn active' : 'nav-btn');
+  const mode = tenant.industry_mode ?? 'hospitality';
+  const navLabels =
+    mode === 'retail_pharmacy'
+      ? { hub: 'Shop &amp; Catalog', join: 'Rewards Club', reserve: 'Order Inquiry', pay: 'Pay Order', ops: 'Staff Ops' }
+      : mode === 'salon_clinic'
+        ? { hub: 'Services &amp; Hub', join: 'Loyalty Club', reserve: 'Book Appointment', pay: 'Pay Bill', ops: 'Staff Ops' }
+        : mode === 'fleet_property'
+          ? { hub: 'Fleet &amp; Stays', join: 'Client Club', reserve: 'Reserve Dates', pay: 'Pay Booking', ops: 'Staff Ops' }
+          : { hub: 'Menu &amp; Hub', join: 'VIP Club', reserve: 'Reserve VIP', pay: 'Pay Order', ops: 'Staff Ops' };
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -238,11 +247,11 @@ function baseShell(
         <p>${location} &bull; ${motto}</p>
       </div>
       <nav class="nav">
-        <a class="${navCls('hub')}" href="/">Menu &amp; Hub</a>
-        <a class="${navCls('join')}" href="/join">VIP Club</a>
-        <a class="${navCls('reserve')}" href="/reserve">Reserve VIP</a>
-        <a class="${navCls('pay')}" href="/pay">Pay Order</a>
-        <a class="${navCls('ops')}" href="/ops">Staff Ops</a>
+        <a class="${navCls('hub')}" href="/">${navLabels.hub}</a>
+        <a class="${navCls('join')}" href="/join">${navLabels.join}</a>
+        <a class="${navCls('reserve')}" href="/reserve">${navLabels.reserve}</a>
+        <a class="${navCls('pay')}" href="/pay">${navLabels.pay}</a>
+        <a class="${navCls('ops')}" href="/ops">${navLabels.ops}</a>
       </nav>
     </header>
     ${bodyHtml}
@@ -528,22 +537,70 @@ function baseShell(
 }
 
 export function renderClientHubHtml(tenant: PublicTenantRow): string {
-  const kitchenBadge =
-    tenant.kitchen_open === 1
-      ? `<span class="badge ok">Kitchen &amp; Bar Open</span>`
-      : `<span class="badge warn">Bar Open &bull; Kitchen Closed</span>`;
+  const mode = tenant.industry_mode ?? 'hospitality';
+  const statusBadge =
+    mode === 'retail_pharmacy'
+      ? `<span class="badge ok">Store &amp; Express Dispatch Open</span>`
+      : mode === 'salon_clinic'
+        ? `<span class="badge ok">Bookings &amp; Reception Open</span>`
+        : mode === 'fleet_property'
+          ? `<span class="badge ok">Instant Online Reservations Open</span>`
+          : tenant.kitchen_open === 1
+            ? `<span class="badge ok">Kitchen &amp; Bar Open</span>`
+            : `<span class="badge warn">Bar Open &bull; Kitchen Closed</span>`;
+
+  const copy =
+    mode === 'retail_pharmacy'
+      ? {
+          heroSub: 'Browse products &amp; prescriptions below, pay securely via M-Pesa or Visa/Mastercard, and choose counter pickup or express rider delivery.',
+          ctaPrimary: '🛒 Shop &amp; Order Online',
+          orderTitle: 'Order Online for Pickup or Express Delivery',
+          orderSub: 'Select pickup counter or delivery option, tap <strong>+</strong> on items, and confirm payment for instant packing.',
+          locLabel: '1. Pickup Counter / Delivery Channel',
+          defaultLoc: 'Click & Collect',
+          searchPlaceholder: 'Search medicines, groceries, SKUs...',
+        }
+      : mode === 'salon_clinic'
+        ? {
+            heroSub: 'Browse treatments &amp; consultations below, pay via M-Pesa or Visa/Mastercard, and check in smoothly with zero reception queue.',
+            ctaPrimary: '💈 Select Treatment / Service',
+            orderTitle: 'Book &amp; Pre-Pay Treatments or Consultations',
+            orderSub: 'Choose your preferred chair or consult room, tap <strong>+</strong> on your service, and confirm payment.',
+            locLabel: '1. Preferred Chair / Consult Room',
+            defaultLoc: 'Chair 1',
+            searchPlaceholder: 'Search braiding, grooming, dental, consultations...',
+          }
+        : mode === 'fleet_property'
+          ? {
+              heroSub: 'Explore available 4x4 vehicles, safari packages &amp; executive stays below and lock your reservation via M-Pesa or Visa/Mastercard.',
+              ctaPrimary: '🚗 Browse Fleet &amp; Units',
+              orderTitle: 'Reserve Vehicles, Safari Packages &amp; Stays',
+              orderSub: 'Select pickup point or unit check-in, choose quantity (days/nights), and confirm payment.',
+              locLabel: '1. Pickup Point / Property Check-In',
+              defaultLoc: 'Front Desk',
+              searchPlaceholder: 'Search Prado, safari cruiser, furnished suites...',
+            }
+          : {
+              heroSub: 'Tap your drinks &amp; dishes below, pay on your phone via M-Pesa or Visa/Mastercard, and relax while we bring everything to your table.',
+              ctaPrimary: '🍹 Order to Table',
+              orderTitle: 'Order Straight to Your Table',
+              orderSub: 'Choose your table, tap <strong>+</strong> on what you want, and confirm payment. Kitchen &amp; Bar start preparing immediately.',
+              locLabel: '1. Your Table',
+              defaultLoc: 'VIP-1',
+              searchPlaceholder: 'Search drinks, bottles, platters...',
+            };
 
   const body = `
     <section class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
         <div>
           <h2>Welcome to ${esc(tenant.business_name)}</h2>
-          <p class="muted">Tap your drinks &amp; dishes below, pay on your phone via M-Pesa or Visa/Mastercard, and relax while we bring everything to your table.</p>
+          <p class="muted">${copy.heroSub}</p>
         </div>
-        ${kitchenBadge}
+        ${statusBadge}
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
-        <a class="btn btn-gold" href="#order-section">🍹 Order to Table</a>
+        <a class="btn btn-gold" href="#order-section">${copy.ctaPrimary}</a>
         <a class="btn btn-ghost" href="/join">⭐ Get Free VIP Card</a>
         <form id="lookupForm" style="display:flex;gap:8px;flex:1;min-width:220px;max-width:340px;">
           <input id="lookupCode" placeholder="Open VIP Card (e.g. VIP-84F2A1)" style="padding:9px 12px;" />
@@ -553,12 +610,12 @@ export function renderClientHubHtml(tenant: PublicTenantRow): string {
     </section>
 
     <section class="card" id="order-section">
-      <h2>Order Straight to Your Table</h2>
-      <p class="muted">Choose your table, tap <strong>+</strong> on what you want, and confirm payment. Kitchen &amp; Bar start preparing immediately.</p>
+      <h2>${copy.orderTitle}</h2>
+      <p class="muted">${copy.orderSub}</p>
       <div class="grid grid-3" style="margin-top:14px;">
         <div>
-          <label for="tableSelect">1. Your Table</label>
-          <select id="tableSelect"><option value="VIP-1">VIP-1</option></select>
+          <label for="tableSelect">${copy.locLabel}</label>
+          <select id="tableSelect"><option value="${esc(copy.defaultLoc)}">${esc(copy.defaultLoc)}</option></select>
         </div>
         <div>
           <label for="guestName">2. Your First Name</label>
@@ -570,7 +627,7 @@ export function renderClientHubHtml(tenant: PublicTenantRow): string {
         </div>
       </div>
 
-      <input id="guestMenuSearch" placeholder="Search drinks, bottles, platters..." style="margin-top:14px;" />
+      <input id="guestMenuSearch" placeholder="${esc(copy.searchPlaceholder)}" style="margin-top:14px;" />
       <div id="guestCatPills" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;"></div>
 
       <div id="menuList" class="grid grid-2" style="margin-top:14px;">
