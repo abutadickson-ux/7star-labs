@@ -17,10 +17,13 @@ import {
   computeHaversineMeters,
   KadiCustomerAlertsPrefSchema,
   KadiCustomerJoinSchema,
+  KadiDarajaRegisterUrlSchema,
   KadiExpiryCronRequestSchema,
   KadiExternalAutoStampWebhookSchema,
   KadiGeofenceCheckSchema,
+  KadiGovernancePolicyUpdateSchema,
   KadiInitiateCheckoutSchema,
+  KadiKdpaEraseMemberSchema,
   KadiMerchantAuthSchema,
   KadiOtpRequestSchema,
   KadiOtpVerifySchema,
@@ -35,6 +38,7 @@ import {
   KadiStaffMemberCreateSchema,
   KadiStaffMemberUpdateSchema,
   KadiStaffRedeemOnceSchema,
+  KadiSupportTicketSchema,
   KadiTableCheckinSchema,
   KadiTapReviewSubmitSchema,
   KadiTillWizardSaveSchema,
@@ -64,7 +68,9 @@ import {
 } from './staffAndSaasBilling.ts';
 import {
   ensureProgramTillWebhookConfig,
+  findCustomerIdByRawOrHashedMsisdn,
   parseMultiProviderTillWebhookPayload,
+  registerDarajaC2bUrls,
   rotateProgramTillWebhookToken,
   runSelfServeTillKsh1TestPing,
   verifyProgramTillWebhookAuth,
@@ -78,6 +84,17 @@ import {
   TOTP_TIME_STEP_SECONDS,
   verifyRedemptionTotp,
 } from './totp120.ts';
+import {
+  appendGovernanceAuditLog,
+  checkMemberStampVelocity,
+  computeMerchantGovernanceOverview,
+  executeKdpaMemberErasure,
+  getMerchantGovernancePolicy,
+  revokeAllMerchantAndStaffSessions,
+  scanGovernanceInput,
+  updateMerchantGovernancePolicy,
+  verifyMerchantAuditChain,
+} from './governanceSecurity.ts';
 
 // ---------------------------------------------------------------------------
 // Minimal Cloudflare D1 Binding Interface (compatible with Workers D1 & Node SQLite test harness)
@@ -304,7 +321,7 @@ function parseZod<T>(
   return res.data;
 }
 
-interface ProgramRow {
+export interface ProgramRow {
   id: number;
   merchant_id: number;
   slug: string;
@@ -787,7 +804,7 @@ export function serializePublicProgram(p: ProgramRow) {
     pass_price: p.pass_price ?? 4500,
     google_review_url: p.google_review_url ?? '',
     tripadvisor_url: p.tripadvisor_url ?? '',
-    review_bonus_points: p.review_bonus_points ?? 25,
+    review_bonus_points: p.review_bonus_points ?? 0,
     geofence_enabled: p.latitude !== null && p.latitude !== undefined && p.longitude !== null && p.longitude !== undefined,
     geofence_radius_m: p.geofence_radius_m ?? 150,
     geofence_message: p.geofence_message ?? '',
@@ -795,7 +812,11 @@ export function serializePublicProgram(p: ProgramRow) {
     pesapal_enabled: Boolean(p.paypal_checkout_url),
     paypal_enabled: Boolean(p.paypal_checkout_url),
     mpesa_till: p.mpesa_till ?? '',
+    till_verified: Boolean(p.till_verified ?? 0),
     auto_stamp_enabled: Boolean(p.auto_stamp_enabled ?? 1),
+    auto_stamp_ready: Boolean(
+      (p.auto_stamp_enabled ?? 1) && ((p.mpesa_till ?? '').trim().length > 0 || Boolean(p.till_verified ?? 0))
+    ),
     auto_stamp_cooldown_min: p.auto_stamp_cooldown_min ?? 30,
     require_phone_on_join: Boolean(p.require_phone_on_join ?? 1),
   };
@@ -1784,9 +1805,15 @@ export async function handleKadiApiRequest(
   }
 
   // Per-Programme 1-Click Self-Serve Daraja C2B / Paystack Kenya / Pesapal IPN Auto-Stamp Webhook
-  let preCsrfMatch = path.match(/^\/api\/webhooks\/till\/([a-z0-9-]+)$/);
+  // Supports both clean zero-query-string paths (required by Safaricom Daraja C2B Production:
+  // `/api/webhooks/till/:slug/:token/confirm` and `/validate`) and legacy `?key=` / header auth.
+  let preCsrfMatch = path.match(
+    /^\/api\/webhooks\/till\/([a-z0-9-]+)(?:\/(ktill_[A-Za-z0-9_-]{16,64})(?:\/(confirm|validate))?)?$/
+  );
   if (preCsrfMatch && (method === 'GET' || method === 'POST')) {
     const slug = preCsrfMatch[1]!;
+    const pathToken = preCsrfMatch[2] ?? '';
+    const pathMode = (preCsrfMatch[3] ?? '').toLowerCase();
     if (method === 'GET') {
       return jsonResp({
         ok: true,
@@ -1801,7 +1828,7 @@ export async function handleKadiApiRequest(
     const rawText = await readBoundedText(req, 32_768);
     const authOk = await verifyProgramTillWebhookAuth({
       expectedToken: prog.till_webhook_token ?? '',
-      queryKey: url.searchParams.get('key') ?? '',
+      queryKey: pathToken || (url.searchParams.get('key') ?? ''),
       headerKey: req.headers.get('x-kadi-till-token') ?? '',
       paystackSigHeader: req.headers.get('x-paystack-signature') ?? '',
       rawBodyText: rawText,
@@ -1817,7 +1844,30 @@ export async function handleKadiApiRequest(
       }
       parsedJson = obj as Record<string, unknown>;
     } catch {
-      throw new KadiHttpError(400, 'Invalid Till webhook JSON');
+      const contentType = (req.headers.get('content-type') ?? '').toLowerCase();
+      if (contentType.includes('application/x-www-form-urlencoded')) {
+        const params = new URLSearchParams(rawText);
+        const formObj: Record<string, unknown> = {};
+        for (const [k, v] of params.entries()) {
+          if (k) formObj[k] = v;
+        }
+        parsedJson = formObj;
+      } else if (contentType.includes('text/plain') || /\b[A-Z][A-Z0-9]{9}\s+Confirmed\./i.test(rawText)) {
+        parsedJson = { sms: rawText };
+      } else {
+        throw new KadiHttpError(400, 'Invalid Till webhook JSON');
+      }
+    }
+
+    // Safaricom Daraja C2B ValidationURL handshake: accept immediately WITHOUT stamping
+    // (stamps are credited strictly upon settled ConfirmationURL callback).
+    if (pathMode === 'validate' || (url.searchParams.get('mode') ?? '').toLowerCase() === 'validation') {
+      return jsonResp({
+        ResultCode: 0,
+        ResultDesc: 'Accepted',
+        ok: true,
+        validationOnly: true,
+      });
     }
 
     const parsed = parseMultiProviderTillWebhookPayload(parsedJson);
@@ -1892,25 +1942,41 @@ export async function handleKadiApiRequest(
       }
     }
     if (!customer && parsed.phone) {
-      const phoneKey = normalizePhoneMatchKey(parsed.phone);
-      if (phoneKey) {
-        customer = await env.DB.prepare(
-          'SELECT * FROM customers WHERE program_id=? AND phone_norm=? ORDER BY id DESC LIMIT 1'
-        )
-          .bind(prog.id, phoneKey)
-          .first<CustomerRow>();
-        if (!customer) {
-          const { results } = await env.DB.prepare(
-            "SELECT * FROM customers WHERE program_id=? AND phone!='' ORDER BY id DESC LIMIT 100"
-          )
-            .bind(prog.id)
-            .all<CustomerRow>();
-          customer = results.find((r) => normalizePhoneMatchKey(r.phone) === phoneKey) ?? null;
-        }
+      const matchedId = await findCustomerIdByRawOrHashedMsisdn(env.DB, prog.id, parsed.phone, parsed.payerName);
+      if (matchedId) {
+        customer = await env.DB.prepare('SELECT * FROM customers WHERE id=?').bind(matchedId).first<CustomerRow>();
       }
     }
 
+    const logLiveTillReceipt = async (matchedCodeOrReason: string) => {
+      const rawPhone = String(parsed.phone ?? '').trim();
+      const phonePreview =
+        rawPhone.length === 64 && /^[a-f0-9]+$/i.test(rawPhone)
+          ? `sha256:${rawPhone.slice(0, 10)}…`
+          : rawPhone.slice(0, 32);
+      await env.DB.prepare(
+        `INSERT INTO till_ping_logs(program_id,provider,ping_ref,phone_e164,amount_kes,matched_customer_code,created_at)
+         VALUES(?,?,?,?,?,?,?)`
+      )
+        .bind(
+          prog.id,
+          parsed.provider,
+          parsed.providerRef.slice(0, 48),
+          phonePreview,
+          parsed.paidAmountKes,
+          matchedCodeOrReason.slice(0, 48),
+          t
+        )
+        .run()
+        .catch(() => {});
+      await env.DB.prepare('UPDATE programs SET till_verified=1, till_last_ping_at=?, till_last_ping_ref=? WHERE id=?')
+        .bind(t, parsed.providerRef.slice(0, 48), prog.id)
+        .run()
+        .catch(() => {});
+    };
+
     if (!customer) {
+      await logLiveTillReceipt('UNMATCHED:no_card');
       return jsonResp({
         ResultCode: 0,
         ResultDesc: 'Accepted',
@@ -1924,6 +1990,7 @@ export async function handleKadiApiRequest(
     const minRequired =
       prog.kind === 'stamp' ? Math.max(1, prog.stamp_min_spend) : Math.max(1, prog.spend_per_point);
     if (parsed.paidAmountKes < minRequired) {
+      await logLiveTillReceipt(`BELOW_MIN:${customer.code}`);
       return jsonResp({
         ResultCode: 0,
         ResultDesc: 'Accepted',
@@ -1943,18 +2010,13 @@ export async function handleKadiApiRequest(
       .bind(checkoutId, prog.id, customer.id, parsed.rail, prog.currency, minRequired, 1, parsed.tableLabel, t)
       .run();
 
-    if (!(prog.till_verified ?? 0)) {
-      await env.DB.prepare('UPDATE programs SET till_verified=1, till_last_ping_at=?, till_last_ping_ref=? WHERE id=?')
-        .bind(t, parsed.providerRef, prog.id)
-        .run();
-    }
-
     const settled = await settleVerifiedCheckout(env, {
       checkoutId,
       providerRef: parsed.providerRef,
       paidAmount: parsed.paidAmountKes,
       restrictProgramId: prog.id,
     });
+    await logLiveTillReceipt(customer.code);
     return jsonResp({ ResultCode: 0, ResultDesc: 'Accepted', ok: true, matchedCustomer: true, ...settled });
   }
 
@@ -2132,6 +2194,110 @@ export async function handleKadiApiRequest(
         throw new KadiHttpError(403, 'Cross-origin referer blocked');
       }
     }
+  }
+
+  // ---------------- 24/7 Support Tickets (Protected by Kadi AI Security Firewall) ----------------
+  if (path === '/api/support/ticket' && method === 'POST') {
+    await throttle(env, `support_ticket:${clientIp(req)}`, 10, 3600);
+    const input = parseZod(KadiSupportTicketSchema, await readBoundedJson(req, 16_384));
+    const scan = scanGovernanceInput(`${input.name}\n${input.message}`, {
+      redactPii: true,
+      blockOnInjection: true,
+    });
+    if (!scan.safe) {
+      throw new KadiHttpError(400, scan.blockedReason || 'Message blocked by Kadi AI Security Guard.');
+    }
+    const safeMessage = scanGovernanceInput(input.message, { redactPii: true, blockOnInjection: true }).sanitized;
+    const ticketId = `KADI-SUP-${randomCode(6)}`;
+    const t = nowSec();
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS support_tickets (
+        id TEXT PRIMARY KEY,
+        source_app TEXT NOT NULL,
+        name TEXT NOT NULL,
+        contact TEXT NOT NULL,
+        topic TEXT NOT NULL,
+        message TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        created_at INTEGER NOT NULL
+      )`
+    ).run();
+    await env.DB.prepare(
+      `INSERT INTO support_tickets(id,source_app,name,contact,topic,message,status,created_at)
+       VALUES(?,?,?,?,?,?,'open',?)`
+    )
+      .bind(ticketId, input.sourceApp, input.name, input.contact, input.topic, safeMessage, t)
+      .run();
+
+    let alertDispatched = false;
+    const bridgeUrl = env.N8N_MESSAGING_WALLET_WEBHOOK_URL?.trim();
+    if (bridgeUrl && /^https:\/\//i.test(bridgeUrl)) {
+      try {
+        const alertBody = JSON.stringify({
+          action: 'kadi_support_ticket_alert',
+          ticketId,
+          sourceApp: input.sourceApp,
+          name: input.name,
+          contact: input.contact,
+          topic: input.topic,
+          message: safeMessage,
+          host: url.hostname,
+          createdAt: t,
+        });
+        const headers: Record<string, string> = {
+          'content-type': 'application/json',
+          'x-kadi-event': 'support_ticket_created',
+        };
+        if (env.PAYMENT_WEBHOOK_SECRET?.trim()) {
+          headers['x-kadi-signature'] = await hmacSha256Hex(env.PAYMENT_WEBHOOK_SECRET.trim(), alertBody);
+        }
+        const fetchFn = env.fetchImpl ?? fetch;
+        const notifyRes = await fetchFn(
+          bridgeUrl,
+          withOutboundTimeout({ method: 'POST', headers, body: alertBody }, 4_000)
+        );
+        alertDispatched = notifyRes.ok;
+      } catch {
+        alertDispatched = false;
+      }
+    }
+
+    return jsonResp({
+      ok: true,
+      ticketId,
+      alertDispatched,
+      message: 'Support ticket received — our 24/7 Nairobi desk will follow up shortly.',
+    });
+  }
+
+  const supportStatusMatch = path.match(/^\/api\/support\/ticket\/(KADI-SUP-[A-Z0-9]{6})$/);
+  if (supportStatusMatch && method === 'GET') {
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS support_tickets (
+        id TEXT PRIMARY KEY,
+        source_app TEXT NOT NULL,
+        name TEXT NOT NULL,
+        contact TEXT NOT NULL,
+        topic TEXT NOT NULL,
+        message TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        created_at INTEGER NOT NULL
+      )`
+    ).run();
+    const row = await env.DB.prepare(
+      'SELECT id, source_app, topic, status, created_at FROM support_tickets WHERE id=?'
+    )
+      .bind(supportStatusMatch[1])
+      .first<{ id: string; source_app: string; topic: string; status: string; created_at: number }>();
+    if (!row) throw new KadiHttpError(404, 'Support ticket not found');
+    return jsonResp({
+      ok: true,
+      ticketId: row.id,
+      sourceApp: row.source_app,
+      topic: row.topic,
+      status: row.status,
+      createdAt: row.created_at,
+    });
   }
 
   // ---------------- Merchant Auth (Email+Password + Safaricom Phone OTP) ----------------
@@ -2387,10 +2553,28 @@ export async function handleKadiApiRequest(
       .first<{ id: number; pass_hash: string; pass_salt: string }>();
     const attempt = await pbkdf2Hex(input.password, m ? m.pass_salt : newSalt(), iter);
     if (!m || !safeEqual(attempt, m.pass_hash)) {
+      if (m) {
+        await appendGovernanceAuditLog(env.DB, {
+          merchantId: m.id,
+          actorType: 'system',
+          actorLabel: input.email,
+          eventType: 'auth.merchant_login_failed',
+          severity: 'warn',
+          summary: `Failed Manager App sign-in attempt for ${input.email}`,
+        }).catch(() => {});
+      }
       throw new KadiHttpError(401, 'Wrong email or password');
     }
     await clearThrottle(env, key);
     const token = await createSession(env, 'merchant', m.id, 30);
+    await appendGovernanceAuditLog(env.DB, {
+      merchantId: m.id,
+      actorType: 'merchant',
+      actorLabel: input.email,
+      eventType: 'auth.merchant_login',
+      severity: 'info',
+      summary: `Manager signed in via ${url.hostname}`,
+    }).catch(() => {});
     return jsonResp({ ok: true }, 200, {
       'set-cookie': makeCookie('kadi_m', token, 30 * DAY_SEC),
     });
@@ -2441,6 +2625,14 @@ export async function handleKadiApiRequest(
       .run();
     await env.DB.prepare("DELETE FROM sessions WHERE kind='merchant' AND ref_id=?").bind(id).run();
     const rotated = await createSession(env, 'merchant', id, 30);
+    await appendGovernanceAuditLog(env.DB, {
+      merchantId: id,
+      actorType: 'merchant',
+      actorLabel: `merchant#${id}`,
+      eventType: 'auth.password_changed',
+      severity: 'warn',
+      summary: 'Merchant password rotated and prior manager sessions invalidated',
+    }).catch(() => {});
     return jsonResp({ ok: true }, 200, {
       'set-cookie': makeCookie('kadi_m', rotated, 30 * DAY_SEC),
     });
@@ -2562,6 +2754,85 @@ export async function handleKadiApiRequest(
         requiredSecrets: ['APPLE_PASS_TYPE_ID', 'APPLE_TEAM_ID', 'APPLE_PASS_CERT_PEM', 'APPLE_PASS_KEY_PEM'],
       },
     });
+  }
+
+  // ---------------- AI Governance & Security Control Plane ----------------
+  if (path === '/api/governance/overview' && method === 'GET') {
+    const mid = await requireMerchant(env, req);
+    const overview = await computeMerchantGovernanceOverview(env.DB, env, mid);
+    return jsonResp({ ok: true, ...overview });
+  }
+
+  if (path === '/api/governance/policy' && method === 'PATCH') {
+    const mid = await requireMerchant(env, req);
+    const patch = parseZod(KadiGovernancePolicyUpdateSchema, await readBoundedJson(req));
+    const mRow = await env.DB.prepare('SELECT email FROM merchants WHERE id=?').bind(mid).first<{ email: string }>();
+    const policy = await updateMerchantGovernancePolicy(env.DB, mid, patch, mRow?.email || `merchant#${mid}`);
+    const overview = await computeMerchantGovernanceOverview(env.DB, env, mid);
+    return jsonResp({ ok: true, policy, score: overview.score, grade: overview.grade, chain: overview.chain });
+  }
+
+  if (path === '/api/governance/verify-chain' && method === 'POST') {
+    const mid = await requireMerchant(env, req);
+    const result = await verifyMerchantAuditChain(env.DB, mid);
+    return jsonResp({ ok: true, ...result });
+  }
+
+  if (path === '/api/governance/revoke-sessions' && method === 'POST') {
+    const mid = await requireMerchant(env, req);
+    const currentTok = getCookie(req, 'kadi_m');
+    const keepHash = currentTok ? await sha256Hex(currentTok) : null;
+    const mRow = await env.DB.prepare('SELECT email FROM merchants WHERE id=?').bind(mid).first<{ email: string }>();
+    const res = await revokeAllMerchantAndStaffSessions(env.DB, mid, keepHash, mRow?.email || `merchant#${mid}`);
+    return jsonResp({ ok: true, ...res });
+  }
+
+  if (path === '/api/governance/kdpa-erase' && method === 'POST') {
+    const mid = await requireMerchant(env, req);
+    const input = parseZod(KadiKdpaEraseMemberSchema, await readBoundedJson(req));
+    const mRow = await env.DB.prepare('SELECT email FROM merchants WHERE id=?').bind(mid).first<{ email: string }>();
+    const res = await executeKdpaMemberErasure(
+      env.DB,
+      mid,
+      input.phone,
+      input.reason,
+      mRow?.email || `merchant#${mid}`
+    );
+    return jsonResp({ ok: true, ...res });
+  }
+
+  if (path === '/api/governance/export' && method === 'GET') {
+    const mid = await requireMerchant(env, req);
+    const overview = await computeMerchantGovernanceOverview(env.DB, env, mid);
+    const mRow = await env.DB.prepare('SELECT email FROM merchants WHERE id=?').bind(mid).first<{ email: string }>();
+    await appendGovernanceAuditLog(env.DB, {
+      merchantId: mid,
+      actorType: 'merchant',
+      actorLabel: mRow?.email || `merchant#${mid}`,
+      eventType: 'governance.compliance_exported',
+      severity: 'info',
+      summary: 'Downloaded AI Governance & KDPA compliance audit report',
+    }).catch(() => {});
+    return new Response(
+      JSON.stringify(
+        {
+          exportedAt: new Date().toISOString(),
+          service: 'Kadi AI Governance & Security',
+          host: url.hostname,
+          ...overview,
+        },
+        null,
+        2
+      ),
+      {
+        status: 200,
+        headers: {
+          'content-type': 'application/json; charset=utf-8',
+          'content-disposition': `attachment; filename="kadi-governance-audit-${new Date().toISOString().slice(0, 10)}.json"`,
+          'cache-control': 'no-store',
+        },
+      }
+    );
   }
 
   // ---------------- Automated Kenyan Shilling SaaS Subscription Billing ----------------
@@ -2811,6 +3082,10 @@ export async function handleKadiApiRequest(
   }
 
   // ---------------- 1-Click Self-Serve Daraja C2B / Paystack / Pesapal Till Linking Wizard ----------------
+  const canonicalPublicOrigin = url.hostname.toLowerCase().endsWith('.7starlabs.com')
+    ? 'https://kadi.7starlabs.com'
+    : url.origin;
+
   match = path.match(/^\/api\/programs\/(\d+)\/till-wizard$/);
   if (match && method === 'GET') {
     const mid = await requireMerchant(env, req);
@@ -2822,8 +3097,9 @@ export async function handleKadiApiRequest(
     )
       .bind(p.id)
       .all();
-    const webhookUrlBase = `${url.origin}/api/webhooks/till/${p.slug}`;
-    const webhookUrlWithKey = `${webhookUrlBase}?key=${cfg.tillWebhookToken}`;
+    const webhookUrlBase = `${canonicalPublicOrigin}/api/webhooks/till/${p.slug}`;
+    const webhookUrlWithKey = `${webhookUrlBase}/${cfg.tillWebhookToken}/confirm`;
+    const validationUrlWithKey = `${webhookUrlBase}/${cfg.tillWebhookToken}/validate`;
     return jsonResp({
       ok: true,
       programId: p.id,
@@ -2836,6 +3112,7 @@ export async function handleKadiApiRequest(
       ...cfg,
       webhookUrlBase,
       webhookUrlWithKey,
+      validationUrlWithKey,
       recentPings,
     });
   }
@@ -2850,11 +3127,14 @@ export async function handleKadiApiRequest(
       .bind(input.provider, input.mpesaTill, p.id)
       .run();
     const updated = await ensureProgramTillWebhookConfig(env.DB, p.id);
+    const webhookUrlBase = `${canonicalPublicOrigin}/api/webhooks/till/${p.slug}`;
+    const webhookUrlWithKey = `${webhookUrlBase}/${updated.tillWebhookToken}/confirm`;
     return jsonResp({
       ok: true,
       ...updated,
-      webhookUrlBase: `${url.origin}/api/webhooks/till/${p.slug}`,
-      webhookUrlWithKey: `${url.origin}/api/webhooks/till/${p.slug}?key=${updated.tillWebhookToken}`,
+      webhookUrlBase,
+      webhookUrlWithKey,
+      validationUrlWithKey: `${webhookUrlBase}/${updated.tillWebhookToken}/validate`,
     });
   }
 
@@ -2864,12 +3144,68 @@ export async function handleKadiApiRequest(
     const p = await ownedProgram(env, mid, Number(match[1]));
     await throttle(env, `till_rot:${mid}:${p.id}`, 10, 900);
     const freshToken = await rotateProgramTillWebhookToken(env.DB, p.id);
+    const webhookUrlBase = `${canonicalPublicOrigin}/api/webhooks/till/${p.slug}`;
+    const webhookUrlWithKey = `${webhookUrlBase}/${freshToken}/confirm`;
     return jsonResp({
       ok: true,
       tillWebhookToken: freshToken,
       tillVerified: false,
-      webhookUrlBase: `${url.origin}/api/webhooks/till/${p.slug}`,
-      webhookUrlWithKey: `${url.origin}/api/webhooks/till/${p.slug}?key=${freshToken}`,
+      webhookUrlBase,
+      webhookUrlWithKey,
+      validationUrlWithKey: `${webhookUrlBase}/${freshToken}/validate`,
+    });
+  }
+
+  match = path.match(/^\/api\/programs\/(\d+)\/till-wizard\/daraja-register$/);
+  if (match && method === 'POST') {
+    const mid = await requireMerchant(env, req);
+    const p = await ownedProgram(env, mid, Number(match[1]));
+    await throttle(env, `daraja_reg:${mid}:${p.id}`, 10, 900);
+    const input = parseZod(KadiDarajaRegisterUrlSchema, await readBoundedJson(req));
+    const cfg = await ensureProgramTillWebhookConfig(env.DB, p.id);
+    const webhookUrlBase = `${canonicalPublicOrigin}/api/webhooks/till/${p.slug}`;
+    const confirmationUrl = `${webhookUrlBase}/${cfg.tillWebhookToken}/confirm`;
+    const validationUrl = `${webhookUrlBase}/${cfg.tillWebhookToken}/validate`;
+
+    const reg = await registerDarajaC2bUrls({
+      shortCode: input.shortCode,
+      consumerKey: input.consumerKey,
+      consumerSecret: input.consumerSecret,
+      environment: input.environment,
+      confirmationUrl,
+      validationUrl,
+      fetchFn: env.fetchImpl,
+    });
+
+    const t = nowSec();
+    await env.DB.prepare(
+      `UPDATE programs
+       SET till_provider='daraja_c2b',
+           mpesa_till=CASE WHEN TRIM(COALESCE(mpesa_till,''))='' THEN ? ELSE mpesa_till END,
+           auto_stamp_enabled=1,
+           till_verified=1, till_last_ping_at=?, till_last_ping_ref=?
+       WHERE id=?`
+    )
+      .bind(input.shortCode, t, reg.originatorConversationId || 'DARAJA_C2B_REGISTERED', p.id)
+      .run();
+
+    await appendGovernanceAuditLog(env.DB, {
+      merchantId: mid,
+      programId: p.id,
+      actorType: 'merchant',
+      actorLabel: `merchant#${mid}`,
+      eventType: 'till.daraja_c2b_registered',
+      severity: 'info',
+      summary: `Registered Safaricom Daraja C2B v2 (${input.environment}) Confirmation & Validation URLs for shortcode ${input.shortCode} (credentials not stored)`,
+      metadata: { shortCode: input.shortCode, environment: input.environment },
+    }).catch(() => {});
+
+    return jsonResp({
+      ...reg,
+      webhookUrlBase,
+      webhookUrlWithKey: confirmationUrl,
+      validationUrlWithKey: validationUrl,
+      message: `✓ Registered Confirmation & Validation URLs with Safaricom Daraja (${input.environment}) for shortcode ${input.shortCode}. Your Consumer Key & Secret were not stored.`,
     });
   }
 
@@ -3184,9 +3520,31 @@ export async function handleKadiApiRequest(
     await assertMerchantTrialActiveForExportsAndCampaigns(env, mid);
     const p = await ownedProgram(env, mid, Number(match[1]));
     const input = parseZod(KadiSendPushCampaignSchema, await readBoundedJson(req));
+    const govPolicy = await getMerchantGovernancePolicy(env.DB, mid);
+    if (govPolicy.aiSupportGuardrails) {
+      const scan = scanGovernanceInput(`${input.title}\n${input.body}`, {
+        redactPii: false,
+        blockOnInjection: true,
+      });
+      if (!scan.safe) {
+        await appendGovernanceAuditLog(env.DB, {
+          merchantId: mid,
+          programId: p.id,
+          actorType: 'ai_guard',
+          actorLabel: `merchant#${mid}`,
+          eventType: 'ai_guard.broadcast_blocked',
+          severity: 'high',
+          summary: `Blocked unsafe push campaign broadcast (${scan.flags.join(', ')})`,
+        }).catch(() => {});
+        throw new KadiHttpError(400, scan.blockedReason || 'Campaign message blocked by Kadi AI Security Guard.');
+      }
+    }
 
     let segSql =
       'SELECT ps.id, ps.endpoint, ps.p256dh, ps.auth FROM push_subscriptions ps JOIN customers c ON c.id=ps.customer_id WHERE ps.program_id=? AND ps.active=1';
+    if (govPolicy.kdpaConsentEnforced) {
+      segSql += ' AND c.marketing_opt_out = 0';
+    }
     const segBinds: Array<number | string> = [p.id];
     if (input.targetSegment === 'rewards_ready') {
       segSql += ' AND c.rewards_available > 0';
@@ -3252,6 +3610,187 @@ export async function handleKadiApiRequest(
   }
 
   // ---------------- Public: Programme, 6-Char Join Code, Join, Card, Wallet, Geofence, Checkouts & Tap-to-Review ----------------
+  const PUBLIC_DEMO_VENUES: ReadonlyArray<{
+    readonly joinCode: string;
+    readonly slug: string;
+    readonly name: string;
+    readonly tagline: string;
+    readonly industry: string;
+    readonly monogram: string;
+    readonly c1: string;
+    readonly c2: string;
+    readonly fg: string;
+    readonly kind: 'stamp' | 'points';
+    readonly reward: string;
+    readonly stampGoal: number;
+    readonly stampMinSpend: number;
+    readonly spendPerPoint: number;
+    readonly pointGoal: number;
+  }> = [
+    {
+      joinCode: 'ROAS42',
+      slug: 'westlands-roast',
+      name: 'Westlands Artisan Roast',
+      tagline: 'Specialty Kenyan Coffee & Bakery · Interactive Demo',
+      industry: 'cafe',
+      monogram: 'WR',
+      c1: '#214660',
+      c2: '#e275a0',
+      fg: '#faf5ed',
+      kind: 'stamp',
+      reward: 'Free Cappuccino + Almond Croissant',
+      stampGoal: 8,
+      stampMinSpend: 450,
+      spendPerPoint: 100,
+      pointGoal: 120,
+    },
+    {
+      joinCode: 'GLOW19',
+      slug: 'kilimani-groom-glow',
+      name: 'Kilimani Groom & Glow',
+      tagline: 'Hair, Nails & Executive Barber · Interactive Demo',
+      industry: 'salon',
+      monogram: 'KG',
+      c1: '#2D1930',
+      c2: '#F28FB2',
+      fg: '#FFFDF9',
+      kind: 'stamp',
+      reward: 'Free Wash & Blow-Dry',
+      stampGoal: 5,
+      stampMinSpend: 1000,
+      spendPerPoint: 100,
+      pointGoal: 150,
+    },
+    {
+      joinCode: 'VELV88',
+      slug: 'karen-velvet-terrace',
+      name: 'Karen Velvet Terrace',
+      tagline: 'Cocktails, Grill & VIP Terrace · Interactive Demo',
+      industry: 'lounge',
+      monogram: 'KV',
+      c1: '#0F1E2E',
+      c2: '#E5A93C',
+      fg: '#FAF6F0',
+      kind: 'points',
+      reward: 'KSh 1,500 Signature Platter',
+      stampGoal: 6,
+      stampMinSpend: 1000,
+      spendPerPoint: 100,
+      pointGoal: 150,
+    },
+    {
+      joinCode: 'WASH64',
+      slug: 'kiambu-rd-exec-wash',
+      name: 'Kiambu Rd Exec Wash',
+      tagline: 'Express Wash & Detailing · Interactive Demo',
+      industry: 'carwash',
+      monogram: 'KW',
+      c1: '#12354A',
+      c2: '#38BDF8',
+      fg: '#F8FAFC',
+      kind: 'stamp',
+      reward: 'Free Full Valet Wash',
+      stampGoal: 6,
+      stampMinSpend: 500,
+      spendPerPoint: 100,
+      pointGoal: 120,
+    },
+    {
+      joinCode: 'MART51',
+      slug: 'lavington-wellness',
+      name: 'Lavington Wellness',
+      tagline: 'Everyday Essentials & Pharmacy · Interactive Demo',
+      industry: 'retail',
+      monogram: 'LW',
+      c1: '#16382C',
+      c2: '#34D399',
+      fg: '#F7FDF9',
+      kind: 'points',
+      reward: 'KSh 1,000 Shopping Voucher',
+      stampGoal: 8,
+      stampMinSpend: 500,
+      spendPerPoint: 200,
+      pointGoal: 100,
+    },
+  ];
+
+  async function ensurePublicDemoProgram(codeOrSlug: string): Promise<ProgramRow | null> {
+    const cleanUpper = codeOrSlug.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const cleanLower = codeOrSlug.toLowerCase();
+    const spec = PUBLIC_DEMO_VENUES.find(
+      (v) => v.joinCode === cleanUpper || v.slug === cleanLower || v.joinCode.toLowerCase() === cleanLower
+    );
+    if (!spec) return null;
+
+    const existing = await env.DB.prepare('SELECT * FROM programs WHERE slug=? OR join_code=?')
+      .bind(spec.slug, spec.joinCode)
+      .first<ProgramRow>();
+    if (existing) return existing;
+
+    const t = nowSec();
+    let demoMerchant = await env.DB.prepare('SELECT id FROM merchants WHERE email=?')
+      .bind('demo@kadi.7starlabs.com')
+      .first<{ id: number }>();
+    if (!demoMerchant) {
+      const salt = randomToken(16);
+      const lockedHash = await sha256Hex(`locked-demo:${salt}:${randomToken(24)}`);
+      await env.DB.prepare(
+        `INSERT OR IGNORE INTO merchants(email,pass_hash,pass_salt,created_at,recovery_hash)
+         VALUES(?,?,?,?,?)`
+      )
+        .bind('demo@kadi.7starlabs.com', lockedHash, salt, t, '')
+        .run();
+      demoMerchant = await env.DB.prepare('SELECT id FROM merchants WHERE email=?')
+        .bind('demo@kadi.7starlabs.com')
+        .first<{ id: number }>();
+    }
+    if (!demoMerchant) return null;
+
+    const pinSalt = randomToken(16);
+    const pinHash = await sha256Hex(`demo-locked-pin:${pinSalt}:${randomToken(16)}`);
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO programs(
+        merchant_id,slug,join_code,industry,logo_monogram,name,tagline,c1,c2,fg,kind,currency,
+        stamp_goal,stamp_min_spend,spend_per_point,point_goal,silver_at,gold_at,reward,welcome_stamps,
+        google_review_url,review_bonus_points,auto_stamp_enabled,require_phone_on_join,staff_pin_hash,staff_pin_salt,created_at
+      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    )
+      .bind(
+        demoMerchant.id,
+        spec.slug,
+        spec.joinCode,
+        spec.industry,
+        spec.monogram,
+        spec.name,
+        spec.tagline,
+        spec.c1,
+        spec.c2,
+        spec.fg,
+        spec.kind,
+        'KSh ',
+        spec.stampGoal,
+        spec.stampMinSpend,
+        spec.spendPerPoint,
+        spec.pointGoal,
+        500,
+        1500,
+        spec.reward,
+        2,
+        `https://g.page/r/${spec.slug}/review`,
+        0,
+        1,
+        0,
+        pinHash,
+        pinSalt,
+        t
+      )
+      .run();
+
+    return await env.DB.prepare('SELECT * FROM programs WHERE slug=? OR join_code=?')
+      .bind(spec.slug, spec.joinCode)
+      .first<ProgramRow>();
+  }
+
   match = path.match(/^\/api\/public\/by-code\/([A-Za-z0-9_-]{3,40})$/);
   if (match && method === 'GET') {
     const rawCode = match[1]!.trim();
@@ -3263,6 +3802,9 @@ export async function handleKadiApiRequest(
       p = await env.DB.prepare('SELECT * FROM programs WHERE slug=?')
         .bind(rawCode.toLowerCase())
         .first<ProgramRow>();
+    }
+    if (!p) {
+      p = await ensurePublicDemoProgram(rawCode);
     }
     if (!p) throw new KadiHttpError(404, 'Venue code not found — check the 6-character code on the counter poster');
     const ensured = await ensureProgramJoinCode(env, p);
@@ -3276,9 +3818,12 @@ export async function handleKadiApiRequest(
 
   match = path.match(/^\/api\/public\/([a-z0-9-]+)$/);
   if (match && method === 'GET') {
-    const rawProg = await env.DB.prepare('SELECT * FROM programs WHERE slug=?')
+    let rawProg = await env.DB.prepare('SELECT * FROM programs WHERE slug=?')
       .bind(match[1])
       .first<ProgramRow>();
+    if (!rawProg) {
+      rawProg = await ensurePublicDemoProgram(match[1]!);
+    }
     if (!rawProg) throw new KadiHttpError(404, 'Not found');
     const p = await ensureProgramJoinCode(env, rawProg);
     const revSummary = await env.DB.prepare(
@@ -3286,22 +3831,29 @@ export async function handleKadiApiRequest(
     )
       .bind(p.id)
       .first<{ avg_r: number | null; cnt: number }>();
-    return jsonResp({
-      program: serializePublicProgram(p),
-      reputation: {
-        avgRating: revSummary?.avg_r ?? null,
-        verifiedPositiveCount: Number(revSummary?.cnt ?? 0),
+    return jsonResp(
+      {
+        program: serializePublicProgram(p),
+        reputation: {
+          avgRating: revSummary?.avg_r ?? null,
+          verifiedPositiveCount: Number(revSummary?.cnt ?? 0),
+        },
+        vapidPublicKey: env.VAPID_PUBLIC_KEY ?? null,
       },
-      vapidPublicKey: env.VAPID_PUBLIC_KEY ?? null,
-    });
+      200,
+      { 'cache-control': 'public, max-age=30, stale-while-revalidate=120' }
+    );
   }
 
   match = path.match(/^\/api\/join\/([a-z0-9-]+)$/);
   if (match && method === 'POST') {
     await throttle(env, `join:${clientIp(req)}`, 25, 3600);
-    const p = await env.DB.prepare('SELECT * FROM programs WHERE slug=?')
+    let p = await env.DB.prepare('SELECT * FROM programs WHERE slug=?')
       .bind(match[1])
       .first<ProgramRow>();
+    if (!p) {
+      p = await ensurePublicDemoProgram(match[1]!);
+    }
     if (!p) throw new KadiHttpError(404, 'Programme not found');
     const input = parseZod(KadiCustomerJoinSchema, await readBoundedJson(req));
     const cleanPhone = input.phone ? input.phone.replace(/[^\d+]/g, '').slice(0, 16) : '';
@@ -3392,13 +3944,16 @@ export async function handleKadiApiRequest(
     return jsonResp({ token: hit.token });
   }
 
-  // TryTappi-UK Signature Tap-to-Review & Service-Recovery Router
+  // Policy-Safe Tap-to-Review & Service-Recovery Router (No Review Gating: public review URL is always available for 1-5 stars)
   match = path.match(/^\/api\/review\/([a-z0-9-]+)$/);
   if (match && method === 'POST') {
     await throttle(env, `review:${clientIp(req)}`, 15, 3600);
-    const p = await env.DB.prepare('SELECT * FROM programs WHERE slug=?')
+    let p = await env.DB.prepare('SELECT * FROM programs WHERE slug=?')
       .bind(match[1])
       .first<ProgramRow>();
+    if (!p) {
+      p = await ensurePublicDemoProgram(match[1]!);
+    }
     if (!p) throw new KadiHttpError(404, 'Programme not found');
     const input = parseZod(KadiTapReviewSubmitSchema, await readBoundedJson(req));
     const t = nowSec();
@@ -3414,28 +3969,28 @@ export async function handleKadiApiRequest(
     }
 
     const isPublicPositive = input.rating >= 4;
-    let routedTo: 'google' | 'tripadvisor' | 'private_recovery' = 'private_recovery';
-    let redirectUrl: string | null = null;
-
-    if (isPublicPositive) {
-      if (input.preferredPlatform === 'tripadvisor' && p.tripadvisor_url) {
-        routedTo = 'tripadvisor';
-        redirectUrl = p.tripadvisor_url;
-      } else if (p.google_review_url) {
-        routedTo = 'google';
-        redirectUrl = p.google_review_url;
-      } else if (p.tripadvisor_url) {
-        routedTo = 'tripadvisor';
-        redirectUrl = p.tripadvisor_url;
-      } else {
-        routedTo = 'google';
-      }
+    let publicPlatform: 'google' | 'tripadvisor' = 'google';
+    let publicReviewUrl: string | null = null;
+    if (input.preferredPlatform === 'tripadvisor' && p.tripadvisor_url) {
+      publicPlatform = 'tripadvisor';
+      publicReviewUrl = p.tripadvisor_url;
+    } else if (p.google_review_url) {
+      publicPlatform = 'google';
+      publicReviewUrl = p.google_review_url;
+    } else if (p.tripadvisor_url) {
+      publicPlatform = 'tripadvisor';
+      publicReviewUrl = p.tripadvisor_url;
     }
 
+    const routedTo: 'google' | 'tripadvisor' | 'private_recovery' = isPublicPositive
+      ? publicPlatform
+      : 'private_recovery';
+    const redirectUrl: string | null = isPublicPositive ? publicReviewUrl : null;
+
+    // Optional feedback thank-you perk applies equally across ALL ratings (1-5) — never conditioned on 4-5 stars
     let bonusAwarded = 0;
     const bonusCfg = p.review_bonus_points ?? 0;
     if (
-      isPublicPositive &&
       customer &&
       bonusCfg > 0 &&
       t - (customer.last_review_bonus_at ?? 0) > 30 * DAY_SEC
@@ -3502,10 +4057,12 @@ export async function handleKadiApiRequest(
       mode: isPublicPositive ? 'public_review' : 'private_recovery',
       routedTo,
       redirectUrl,
+      publicReviewUrl,
+      publicPlatform,
       bonusAwarded,
       message: isPublicPositive
         ? 'Thank you for your feedback!'
-        : 'Sent directly to the manager so our team can make this right immediately.',
+        : 'Your private note was sent directly to the manager — and you can also post a public review anytime below.',
     });
   }
 
@@ -4316,6 +4873,32 @@ export async function handleKadiApiRequest(
       }
       const amt = input.action === 'stamp' ? (input.amount ?? 1) : (input.amount ?? 0);
       if (amt < 1) throw new KadiHttpError(400, 'Enter a valid amount');
+      if (input.action === 'stamp') {
+        const vel = await checkMemberStampVelocity(env.DB, {
+          merchantId: p.merchant_id,
+          programId: pid,
+          customerId: c.id,
+          addedStamps: amt,
+          actorLabel: stf.staffName || 'Venue Staff',
+        });
+        if (!vel.allowed) {
+          throw new KadiHttpError(429, vel.reason || 'Daily member stamp security limit reached.');
+        }
+      } else if (input.action === 'bill') {
+        const govPolicy = await getMerchantGovernancePolicy(env.DB, p.merchant_id);
+        if (amt >= govPolicy.humanApprovalAboveKes) {
+          await appendGovernanceAuditLog(env.DB, {
+            merchantId: p.merchant_id,
+            programId: pid,
+            actorType: 'staff',
+            actorLabel: stf.staffName || 'Venue Staff',
+            eventType: 'governance.high_value_bill_flagged',
+            severity: 'warn',
+            summary: `High-value manual bill logged (${p.currency} ${amt} ≥ review threshold ${govPolicy.humanApprovalAboveKes})`,
+            metadata: { customerId: c.id, amount: amt, threshold: govPolicy.humanApprovalAboveKes },
+          }).catch(() => {});
+        }
+      }
       const n = applyEarnRule(p, c, input.action, amt);
       await env.DB.prepare(
         'UPDATE customers SET stamps=?,points=?,lifetime_points=?,rewards_available=?,visits=visits+1,last_visit=? WHERE id=?'
@@ -4509,6 +5092,11 @@ export async function handleKadiApiRequest(
   throw new KadiHttpError(404, 'Not found');
 }
 
-export function isKadiHttpError(err: unknown): err is KadiHttpError {
-  return err instanceof KadiHttpError;
+export function isKadiHttpError(err: unknown): err is { status: number; message: string } {
+  if (err instanceof KadiHttpError) return true;
+  if (err instanceof Error && 'status' in err) {
+    const st = Number((err as { status?: unknown }).status);
+    return Number.isInteger(st) && st >= 400 && st <= 599 && st !== 500;
+  }
+  return false;
 }

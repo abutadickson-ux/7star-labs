@@ -37,6 +37,14 @@
     {
       "pattern": "kadi.7starlabs.com",
       "custom_domain": true
+    },
+    {
+      "pattern": "manager.kadi.7starlabs.com",
+      "custom_domain": true
+    },
+    {
+      "pattern": "staff.kadi.7starlabs.com",
+      "custom_domain": true
     }
   ]
 }

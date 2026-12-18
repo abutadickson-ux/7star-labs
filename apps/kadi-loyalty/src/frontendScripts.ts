@@ -2,7 +2,6 @@
  * Kadi v2 (TryTappi-UK Parity + 7Star Multi-Rail Engine) — Browser Client Scripts
  * Every dynamic value rendered into HTML passes through `esc()` to enforce zero-XSS safety.
  */
-import { KADI_VECTOR_POSTER_ENGINE_JS } from './vectorPosterAndWizard.ts';
 
 export const KADI_LIB_JS = `const $ = (s, r = document) => r.querySelector(s);
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
@@ -104,8 +103,21 @@ const KIND_LABELS = {
 
 const fmtNum = (n) => Number(n || 0).toLocaleString("en-KE");
 
+function contrastOn(hex) {
+  const m = String(hex || "").trim().match(/^#?([0-9a-f]{6})$/i);
+  if (!m) return "#122636";
+  const n = parseInt(m[1], 16);
+  const srgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  const lum = 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
+  return lum > 0.32 ? "#122636" : "#FFFDF9";
+}
+
 function renderPass(p, c, opts = {}) {
-  const style = "--c1:" + esc(p.c1) + ";--c2:" + esc(p.c2) + ";--fg:" + esc(p.fg);
+  const c2fg = contrastOn(p.c2);
+  const style = "--c1:" + esc(p.c1) + ";--c2:" + esc(p.c2) + ";--c2fg:" + c2fg + ";--fg:" + esc(p.fg);
   const cur = "KSh ";
   let body = "";
 
@@ -155,7 +167,7 @@ function renderPass(p, c, opts = {}) {
   }
 
   const rewards = c && c.rewards_available > 0 && p.kind !== "coupon"
-    ? '<div class="unlocked">🎁 ' + c.rewards_available + " reward" + (c.rewards_available > 1 ? "s" : "") + " ready: " + esc(p.reward) + "</div>"
+    ? '<div class="unlocked"><span aria-hidden="true">🎁</span><span>' + c.rewards_available + " reward" + (c.rewards_available > 1 ? "s" : "") + " ready: " + esc(p.reward) + "</span></div>"
     : '<div class="goal">Perk: ' + esc(p.reward) + "</div>";
 
   const hasRedeemable = Boolean(
@@ -169,37 +181,102 @@ function renderPass(p, c, opts = {}) {
   );
   const nowSec = Math.floor(Date.now() / 1000);
   const remSec = 120 - (nowSec % 120);
-  const dashOffset = (358.14 * (1 - remSec / 120)).toFixed(2);
+  const dashOffset = ((1 - remSec / 120) * 100).toFixed(2);
   const eatNow = formatNairobiEatTime();
+
+  const isAutoStamp = Boolean(
+    opts.demoAutoStamp ||
+    p.auto_stamp_ready ||
+    (p.auto_stamp_ready === undefined && Boolean(p.auto_stamp_enabled) && Boolean(String(p.mpesa_till || "").trim()))
+  );
 
   let qr = "";
   if (c && hasRedeemable && c.single_use_qr) {
     qr = '<div class="totp-ring-wrap">' +
-      '<svg class="totp-svg-ring" viewBox="0 0 124 124" aria-hidden="true"><circle class="ring-bg" cx="62" cy="62" r="57"></circle><circle class="ring-fg" id="totpRingArc" cx="62" cy="62" r="57" style="stroke-dashoffset:' + dashOffset + '"></circle></svg>' +
+      '<svg class="totp-svg-ring" viewBox="0 0 112 112" aria-hidden="true"><rect class="ring-bg" x="3" y="3" width="106" height="106" rx="16" ry="16" pathLength="100"></rect><rect class="ring-fg" id="totpRingArc" x="3" y="3" width="106" height="106" rx="16" ry="16" pathLength="100" style="stroke-dashoffset:' + dashOffset + '"></rect></svg>' +
       '<div class="qrbox" id="liveTotpQrBox">' + qrSvg(c.single_use_qr, 4, "M") + "</div></div>" +
       '<div class="code" id="liveTotpDigits">' + esc(c.totp_display_code || c.single_use_claim_code || "") + "</div>" +
       '<div class="eat-clock"><span class="eat-dot"></span><span id="liveEatClock">' + esc(eatNow) + '</span> · <span id="liveTotpRem">' + remSec + "s</span></div>";
-  } else if (c && c.single_use_qr === null) {
-    qr = '<div style="border:1px solid rgba(255,255,255,.28);border-radius:14px;padding:10px 12px;text-align:center;min-width:110px;background:rgba(0,0,0,.14)">' +
-      '<div style="font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">Auto-Stamp</div>' +
-      '<div class="code" style="font-size:10.5px;opacity:.82;margin-top:4px">' + esc(c.code) + "</div></div>";
   } else {
-    qr = '<div style="border:1px solid rgba(255,255,255,.28);border-radius:14px;padding:10px 12px;text-align:center;min-width:110px;background:rgba(0,0,0,.14)">' +
-      '<div style="font-size:14px;line-height:1">✦</div>' +
-      '<div style="font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-top:4px">Live Pass</div></div>';
+    qr = '<div class="pass-status-pill">' +
+      '<span class="st-top">' + (isAutoStamp ? '<span class="st-dot"></span>Auto-Stamp' : "Member ID") + "</span>" +
+      (c && c.code ? '<span class="st-id">' + esc(c.code) + "</span>" : "") +
+      "</div>";
   }
 
   const passCls = c && hasRedeemable && c.single_use_qr ? "pass live-anti-spoof" : "pass";
   return '<div class="' + passCls + '" style="' + style + '">' +
+    '<div class="kadi-glare" aria-hidden="true"></div>' +
     '<div class="pass-head"><span class="format-chip">' + esc(KIND_LABELS[p.kind] || "Loyalty Card") + '</span><div class="brand">' + esc(p.name || "Your Venue") + '</div><div class="tag">' + esc(p.tagline || "") + "</div></div>" +
     rewards + body +
     '<div class="pass-foot"><div class="who"><small>Member</small><b>' + esc(c ? c.name : (opts.sampleName || "Your Name")) + "</b></div>" +
     '<div class="qrwrap">' + qr + "</div></div></div>";
 }
 
-` + KADI_VECTOR_POSTER_ENGINE_JS;
+function bindKadi3DTilt(triggerEl, targetEl, opts) {
+  if (!triggerEl || !targetEl || triggerEl.dataset.k3dBound) return;
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  triggerEl.dataset.k3dBound = "1";
+  const cfg = opts || {};
+  const maxTilt = Number(cfg.maxTilt) || 8;
+  const restRx = cfg.restRx !== undefined ? cfg.restRx : 0;
+  const restRy = cfg.restRy !== undefined ? cfg.restRy : 0;
+  let rafId = 0;
 
-export const KADI_INDEX_JS = `let mode = "signup";
+  function applyPose(rx, ry, mx, my, active) {
+    targetEl.style.setProperty("--rx", rx.toFixed(2) + "deg");
+    targetEl.style.setProperty("--ry", ry.toFixed(2) + "deg");
+    const glareHost = (cfg.glareSelector && targetEl.querySelector(cfg.glareSelector)) || targetEl;
+    if (glareHost) {
+      glareHost.style.setProperty("--mx", mx.toFixed(1) + "%");
+      glareHost.style.setProperty("--my", my.toFixed(1) + "%");
+      glareHost.style.setProperty("--glare-op", active ? "0.42" : "0.20");
+    }
+  }
+
+  triggerEl.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") return;
+    const rect = triggerEl.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    const ry = (px - 0.5) * 2 * maxTilt;
+    const rx = (0.5 - py) * 2 * maxTilt;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(() => {
+      targetEl.classList.add("is-tilting");
+      applyPose(rx, ry, px * 100, py * 100, true);
+    });
+  }, { passive: true });
+
+  const reset = () => {
+    if (rafId) cancelAnimationFrame(rafId);
+    targetEl.classList.remove("is-tilting");
+    applyPose(restRx, restRy, 28, 18, false);
+  };
+  triggerEl.addEventListener("pointerleave", reset, { passive: true });
+  triggerEl.addEventListener("pointercancel", reset, { passive: true });
+}
+`;
+
+export const KADI_INDEX_JS = `const mobileBtn = $("#mobileMenuBtn");
+const mobileDrawer = $("#mobileNavDrawer");
+if (mobileBtn && mobileDrawer) {
+  const setDrawer = (open) => {
+    mobileDrawer.classList.toggle("open", open);
+    mobileBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    mobileBtn.textContent = open ? "✕" : "☰";
+  };
+  mobileBtn.onclick = () => setDrawer(!mobileDrawer.classList.contains("open"));
+  mobileDrawer.querySelectorAll("a").forEach((a) => {
+    a.addEventListener("click", () => setDrawer(false));
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && mobileDrawer.classList.contains("open")) setDrawer(false);
+  });
+}
+
+let mode = "signup";
 const setMode = (m) => {
   mode = m;
   $("#tabSignup").classList.toggle("on", m === "signup");
@@ -375,10 +452,10 @@ function drawDemo(kind, keepSim) {
     const feed = $("#simEventFeed");
     if (feed) {
       feed.className = "sim-feed";
-      feed.textContent = "Tap above to test live M-Pesa auto-stamping, 2-min anti-fraud QR, and 5★ review routing.";
+      feed.textContent = "Tap above to test live M-Pesa auto-stamping, 2-min anti-fraud QR, and policy-safe guest feedback.";
     }
   }
-  $("#demo").innerHTML = renderPass(d.p, simCustomerState);
+  $("#demo").innerHTML = renderPass(d.p, simCustomerState, { demoAutoStamp: true });
   $("#demoPills").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.dk === activeDemoKind));
 }
 $("#demoPills").addEventListener("click", (e) => {
@@ -443,12 +520,19 @@ if ($("#simMpesaBtn")) {
       void passEl.offsetWidth;
       passEl.classList.add("sim-flash");
     }
+    const mpesaChip = $("#heroMpesaChip");
+    if (mpesaChip) {
+      mpesaChip.classList.remove("sim-burst");
+      void mpesaChip.offsetWidth;
+      mpesaChip.classList.add("sim-burst");
+      setTimeout(() => mpesaChip.classList.remove("sim-burst"), 720);
+    }
 
     const feed = $("#simEventFeed");
     if (feed) {
       if (unlockedNow || simClickCount >= 2) {
         feed.className = "sim-feed rev";
-        feed.textContent = "🎁 Reward Unlocked + 2-Min Anti-Fraud QR Active · ★ 5-Star Google Review Prompt Sent (+25 Bonus Pts)";
+        feed.textContent = "🎁 Reward Unlocked + 2-Min Anti-Fraud QR Active · ★ Policy-Safe Google Review & Manager Feedback Ready";
       } else {
         feed.className = "sim-feed";
         feed.textContent = "✓ M-Pesa Till Confirmed · KSh 500 from 0722 ••• 842 · Pass auto-updated in < 1s";
@@ -457,6 +541,18 @@ if ($("#simMpesaBtn")) {
   };
   $("#simResetBtn").onclick = () => drawDemo(activeDemoKind, false);
 }
+
+setInterval(() => {
+  const arc = $("#totpRingArc");
+  if (!arc) return;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const remSec = 120 - (nowSec % 120);
+  const clk = $("#liveEatClock");
+  if (clk) clk.textContent = formatNairobiEatTime();
+  const rem = $("#liveTotpRem");
+  if (rem) rem.textContent = remSec + "s";
+  arc.style.strokeDashoffset = ((1 - remSec / 120) * 100).toFixed(2);
+}, 1000);
 
 const INDUSTRY_BENCHMARKS = {
   cafe: {
@@ -650,6 +746,22 @@ if (bt) {
   });
 }
 syncPlanLinks();
+
+if (typeof bindKadi3DTilt === "function") {
+  bindKadi3DTilt($("#hero3dStage"), $("#hero3dDeck"), { maxTilt: 9, restRx: 3, restRy: -4.5, glareSelector: ".pass" });
+  bindKadi3DTilt($("#trioStandee"), $("#trioStandee"), { maxTilt: 8, restRx: 4, restRy: -4 });
+  bindKadi3DTilt(document.querySelector(".staff-mock"), document.querySelector(".staff-mock"), { maxTilt: 7, restRx: 3, restRy: 4 });
+  bindKadi3DTilt(document.querySelector(".roi-out-card"), document.querySelector(".roi-out-card"), { maxTilt: 5, restRx: 0, restRy: 0 });
+  const bindTrioPass3d = () => {
+    const tp = $("#trioPassBox .pass");
+    if (tp) {
+      tp.classList.add("is-3d");
+      bindKadi3DTilt(tp, tp, { maxTilt: 7, restRx: 0, restRy: 0 });
+    }
+  };
+  bindTrioPass3d();
+  if ($("#indTabs")) $("#indTabs").addEventListener("click", () => setTimeout(bindTrioPass3d, 0));
+}
 document.querySelectorAll("[data-pick-plan]").forEach((a) => {
   a.addEventListener("click", () => {
     const rawLabel = String(a.dataset.planKey || a.dataset.pickPlan || "").toLowerCase();
@@ -659,7 +771,29 @@ document.querySelectorAll("[data-pick-plan]").forEach((a) => {
 });`;
 
 export const KADI_DASHBOARD_JS = `(() => {
-  let programs = [], cur = null, tab = "overview", draft = null, authed = false, meInfo = null;
+  let programs = [], cur = null, tab = "overview", draft = null, authed = false, meInfo = null, deferredMgrInstall = null;
+  const isKadiLiveHost = (location.hostname || "").toLowerCase().endsWith("7starlabs.com");
+  const publicOrigin = isKadiLiveHost ? "https://kadi.7starlabs.com" : location.origin;
+  const staffAppUrl = (s) => isKadiLiveHost ? ("https://staff.kadi.7starlabs.com/" + s) : (location.origin + "/staff/" + s);
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredMgrInstall = e;
+  });
+  const mgrInstBtn = $("#installMgrBtn");
+  if (mgrInstBtn) {
+    if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) mgrInstBtn.hidden = true;
+    mgrInstBtn.onclick = async () => {
+      if (deferredMgrInstall) {
+        deferredMgrInstall.prompt();
+        await deferredMgrInstall.userChoice;
+        deferredMgrInstall = null;
+      } else {
+        const h = $("#mgrIosHint");
+        if (h) h.hidden = !h.hidden;
+      }
+    };
+  }
   const DEFAULTS = {
     name: "", tagline: "", c1: "#214660", c2: "#e275a0", fg: "#faf5ed", kind: "stamp", currency: "KSh ",
     stamp_goal: 10, stamp_min_spend: 500, spend_per_point: 100, point_goal: 100, point_ttl_days: 365, ksh_per_point: 1, silver_at: 500, gold_at: 1500,
@@ -667,7 +801,7 @@ export const KADI_DASHBOARD_JS = `(() => {
     prepaid_topup_price: 2500, prepaid_bonus_pct: 10,
     membership_price: 3000, membership_days: 30,
     pass_visits: 10, pass_price: 4500,
-    google_review_url: "", tripadvisor_url: "", review_bonus_points: 25,
+    google_review_url: "", tripadvisor_url: "", review_bonus_points: 0,
     latitude: "", longitude: "", geofence_radius_m: 150,
     geofence_message: "Welcome back! Pop in today and scan your loyalty card.",
     auto_birthday_enabled: true,
@@ -773,7 +907,8 @@ export const KADI_DASHBOARD_JS = `(() => {
     draft = normProg(cur);
     const bootQs = new URLSearchParams(location.search);
     if (bootQs.get("tab") === "account" || bootQs.get("card_invoice")) tab = "account";
-    if (!cur && tab !== "account") tab = "settings";
+    if (bootQs.get("tab") === "security") tab = "security";
+    if (!cur && tab !== "account" && tab !== "security") tab = "settings";
     render();
   }
 
@@ -785,7 +920,7 @@ export const KADI_DASHBOARD_JS = `(() => {
       const el = $("#dEmail"); if (el) el.focus();
       return;
     }
-    if (!cur && b.dataset.t !== "settings" && b.dataset.t !== "account") return toast("Create your first loyalty card first", true);
+    if (!cur && b.dataset.t !== "settings" && b.dataset.t !== "account" && b.dataset.t !== "security") return toast("Create your first loyalty card first", true);
     tab = b.dataset.t; render();
   };
 
@@ -820,7 +955,7 @@ export const KADI_DASHBOARD_JS = `(() => {
     const np = $("#newProg"); if (np) np.onclick = () => { cur = null; draft = { ...DEFAULTS }; tab = "settings"; render(); };
     const qu = $("#quickUpgradeBtn"); if (qu) qu.onclick = () => { tab = "account"; render(); };
     renderPreview();
-    ({ overview, customers, settings, till, reviews, push, share, account })[tab]();
+    ({ overview, customers, settings, till, reviews, push, share, security, account })[tab]();
   }
 
   function renderPreview() {
@@ -850,14 +985,14 @@ export const KADI_DASHBOARD_JS = `(() => {
     const ago = (t) => Math.floor((Date.now() / 1000 - t) / 86400) + "d ago";
     const needsSetup = !cur.mpesa_till || (meInfo && meInfo.planTier === "trial_paylock");
     const selfServeStrip = needsSetup
-      ? '<div class="card-box" style="margin-bottom:14px;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">' +
-          '<div><strong style="font-size:14.5px">Quick Setup</strong>' +
-          '<div class="muted" style="font-size:13px">Connect your M-Pesa Till for automatic stamping or print your counter QR poster.</div></div>' +
+      ? '<div class="card-box" style="margin-bottom:14px;padding:15px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">' +
+          '<div><strong style="font-size:14.5px">Quick Launch</strong>' +
+          '<div class="muted" style="font-size:13px">Print your QR poster to start today. M-Pesa Till linking is optional.</div></div>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-            '<button type="button" class="btn small primary" id="ovLinkTillBtn">Connect Till</button>' +
-            '<a class="btn small" target="_blank" href="/poster/' + esc(cur.slug) + '">Print Poster</a>' +
+            '<a class="btn small primary" target="_blank" href="/poster/' + esc(cur.slug) + '">Print Poster</a>' +
+            '<button type="button" class="btn small" id="ovLinkTillBtn">Till Setup (Optional)</button>' +
             (meInfo && meInfo.planTier === "trial_paylock"
-              ? '<button type="button" class="btn small brand" id="ovUpgradePlanBtn">Upgrade Plan</button>'
+              ? '<button type="button" class="btn small brand" id="ovUpgradePlanBtn">Upgrade</button>'
               : "") +
           "</div></div>"
       : "";
@@ -868,8 +1003,8 @@ export const KADI_DASHBOARD_JS = `(() => {
         '<div class="stat"><b>' + s.visits7 + '</b><span>Visits (7d)</span></div>' +
         '<div class="stat"><b>' + s.redeemed + '</b><span>Redeemed</span></div>' +
         '<div class="stat"><b>' + (s.avgRating ? s.avgRating + "★" : "—") + '</b><span>' + s.totalReviews + ' Reviews</span></div>' +
-        '<div class="stat"><b>' + s.unresolvedRecovery + '</b><span>Private Alerts</span></div>' +
-        '<div class="stat"><b>KSh ' + fmtNum(s.prepaidRevenue) + '</b><span>Pass Sales</span></div>' +
+        (s.unresolvedRecovery > 0 ? '<div class="stat"><b>' + s.unresolvedRecovery + '</b><span>Private Alerts</span></div>' : "") +
+        (s.prepaidRevenue > 0 ? '<div class="stat"><b>KSh ' + fmtNum(s.prepaidRevenue) + '</b><span>Pass Sales</span></div>' : "") +
       "</div>" +
       '<div class="card-box"><h3 style="font-size:16px">Visits (Last 14 Days)</h3>' +
         '<div class="spark">' + (s.daily.map((d) => '<div title="' + esc(d.d) + ": " + d.n + '" style="height:' + ((d.n / max) * 100) + '%"></div>').join("") || '<span class="muted">No visits yet — print your QR poster in Poster &amp; Staff.</span>') + "</div></div>" +
@@ -950,7 +1085,13 @@ export const KADI_DASHBOARD_JS = `(() => {
       if (!confirm("Delete " + b.dataset.name + " and their history?")) return;
       try { await api("/api/programs/" + cur.id + "/customers/" + b.dataset.del, { method: "DELETE" }); toast("Member removed"); load(); } catch (err) { toast(err.message, true); }
     };
-    load();
+    try {
+    const instant = JSON.parse(localStorage.getItem("kadi:card:" + token) || "null");
+    if (instant && instant.program && instant.customer) {
+      draw(instant.program, instant.customer, [], navigator.onLine ? null : instant.at);
+    }
+  } catch {}
+  load();
   }
 
   function settings() {
@@ -990,7 +1131,7 @@ export const KADI_DASHBOARD_JS = `(() => {
       f("mpesa_till", "M-Pesa Till or Paybill Number", "text", 'maxlength="32" placeholder="e.g. Till 5123456"') +
 
       '<label for="staffPin">Master Staff PIN ' + (creating ? "(4–8 digits)" : "(leave blank to keep current)") + "</label>" +
-      '<input id="staffPin" type="text" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" title="Enter 4 to 8 digits (0-9)" placeholder="' + (creating ? "e.g. 1234" : "••••") + '" autocomplete="off" ' + (creating ? "required" : "") + ">" +
+      '<input id="staffPin" type="text" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" title="Enter 4 to 8 digits (0-9)" placeholder="' + (creating ? "e.g. 4829" : "••••") + '" autocomplete="off" ' + (creating ? "required" : "") + ">" +
 
       '<details class="adv-details" style="margin-bottom:8px">' +
         '<summary>Advanced Rules &amp; Card Payment Links</summary>' +
@@ -1084,7 +1225,7 @@ export const KADI_DASHBOARD_JS = `(() => {
             '<button type="button" data-prov="pesapal_ipn">Pesapal</button>' +
           "</div>" +
           '<div class="row" style="grid-template-columns:1fr auto;align-items:end">' +
-            '<div><label for="twTill" style="margin-top:2px">Till or Paybill Number</label>' +
+            '<div><label for="twTill" style="margin-top:2px">Customer-Facing Till or Paybill Number</label>' +
               '<input id="twTill" maxlength="32" value="' + esc(w.mpesaTill || "") + '" placeholder="e.g. 6956726"></div>' +
             '<button type="button" class="btn primary" id="twSaveBtn">Save</button>' +
           "</div>" +
@@ -1092,11 +1233,41 @@ export const KADI_DASHBOARD_JS = `(() => {
 
         '<div style="padding:16px;border-radius:14px;border:1px solid var(--line);background:#FFFFFF;margin-bottom:12px">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">' +
-            '<strong style="font-size:13.5px">2. Paste This Webhook URL in Your Gateway</strong>' +
+            '<strong style="font-size:13.5px">2. Connect Webhook URL</strong>' +
             '<button type="button" class="btn small" id="twRotBtn">Rotate Key</button>' +
           "</div>" +
           '<div class="linkbox"><input readonly id="twUrl" aria-label="Venue webhook URL" value="' + esc(w.webhookUrlWithKey) + '"><button type="button" class="btn brand" id="twCopyBtn">Copy</button></div>' +
           '<div id="twGuideBox" class="muted" style="margin-top:10px;font-size:13px;line-height:1.55"></div>' +
+          '<details id="darajaOneClick" class="adv-details" style="margin-top:12px;padding:12px 14px">' +
+            '<summary style="font-size:13.5px;font-weight:700;color:var(--ink)">1-Click Register on Safaricom Daraja (No Postman Needed)</summary>' +
+            '<form id="darajaRegF" class="adv-body" style="margin-top:10px">' +
+              '<p class="muted" style="margin:0 0 10px;font-size:12.5px">Registers clean, query-free Confirmation &amp; Validation URLs with Safaricom Daraja C2B v2 (supports plain, SHA-256 hashed, and masked <code>2547 ***** 123</code> + FirstName matching). Your Daraja app must have <b>C2B</b> approved. For Buy Goods Tills, enter your <b>Store / Head Office Shortcode</b> below (your customer Till in Step 1 is preserved). Credentials are used once and <b>never stored</b>.</p>' +
+              '<div class="row" style="grid-template-columns:1fr 1fr">' +
+                '<div><label for="drShort" style="margin-top:0">Store / Head Office / Paybill Shortcode</label><input id="drShort" inputmode="numeric" maxlength="12" value="' + esc(w.mpesaTill || "") + '" placeholder="e.g. 8376817" required></div>' +
+                '<div><label for="drEnv" style="margin-top:0">Daraja Environment</label><select id="drEnv"><option value="production">Production (Live)</option><option value="sandbox">Sandbox (Test)</option></select></div>' +
+              "</div>" +
+              '<div class="row" style="grid-template-columns:1fr 1fr">' +
+                '<div><label for="drKey">Daraja Consumer Key</label><input id="drKey" type="password" autocomplete="off" placeholder="Paste Consumer Key" required></div>' +
+                '<div><label for="drSec">Daraja Consumer Secret</label><input id="drSec" type="password" autocomplete="off" placeholder="Paste Consumer Secret" required></div>' +
+              "</div>" +
+              '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px">' +
+                '<button type="submit" class="btn primary" id="drBtn">Register URLs with Safaricom</button>' +
+              "</div>" +
+              '<div id="drOut" class="netbar ok" hidden style="margin-top:10px;margin-bottom:0"></div>' +
+            "</form>" +
+          "</details>" +
+          '<details id="tillSmsGuide" class="adv-details" style="margin-top:10px;padding:12px 14px">' +
+            '<summary style="font-size:13.5px;font-weight:700;color:var(--ink)">Option B: Instant Till Phone SMS Forwarder (Works Today — No Daraja Wait)</summary>' +
+            '<div class="adv-body" style="margin-top:10px;font-size:12.5px;line-height:1.55;color:var(--muted)">' +
+              '<p style="margin:0 0 8px">If Safaricom Daraja C2B is still pending or locked on your Buy Goods Till, install any Android SMS Forwarder (e.g. <b>SMS Forwarder</b> or <b>MacroDroid</b>) on the phone that receives your Till M-Pesa SMS and add one webhook rule:</p>' +
+              '<ol style="margin:0 0 8px;padding-left:18px">' +
+                '<li>Filter Sender: <b><code>MPESA</code></b> (keeps personal SMS private on your phone).</li>' +
+                '<li>Webhook URL (POST): paste your exact Venue Webhook URL copied above.</li>' +
+                '<li>Body: JSON <code>{"sms":"%body%"}</code>, form-encoded <code>sms=%body%</code>, or raw <code>text/plain</code>.</li>' +
+              '</ol>' +
+              '<p style="margin:0"><b>100% Pay-First &amp; Double-Stamp Safe:</b> Kadi strictly credits incoming <i>received</i> payments only (ignores sent/paid/reversed SMS) and deduplicates by the 10-character M-Pesa receipt code — safe to run alongside Daraja C2B.</p>' +
+            '</div>' +
+          '</details>' +
         "</div>" +
 
         '<div style="padding:16px;border-radius:14px;border:1.5px solid rgba(200,62,118,.35);background:var(--rose-soft)">' +
@@ -1111,10 +1282,10 @@ export const KADI_DASHBOARD_JS = `(() => {
       "</div>" +
 
       (w.recentPings && w.recentPings.length
-        ? '<details class="adv-details"><summary>Recent Test Pings (' + w.recentPings.length + ')</summary><div class="adv-body"><div class="table-wrap"><table><tr><th>Reference</th><th>Provider</th><th>Phone</th><th>Match</th></tr>' +
+        ? '<details class="adv-details" open><summary>Recent Live Webhooks &amp; Pings (' + w.recentPings.length + ')</summary><div class="adv-body"><div class="table-wrap"><table><tr><th>Reference</th><th>Amount</th><th>Phone</th><th>Result</th></tr>' +
           w.recentPings.map((p) =>
-            "<tr><td><code>" + esc(p.ping_ref) + "</code></td><td>" + esc(p.provider) + "</td><td>" + esc(p.phone_e164) +
-            "</td><td>" + (p.matched_customer_code ? ('✓ ' + esc(p.matched_customer_code)) : "Verified") + "</td></tr>"
+            "<tr><td><code>" + esc(p.ping_ref) + "</code></td><td>KSh " + fmtNum(p.amount_kes || 0) + "</td><td>" + esc(p.phone_e164) +
+            "</td><td>" + (p.matched_customer_code ? (String(p.matched_customer_code).startsWith("UNMATCHED:") || String(p.matched_customer_code).startsWith("BELOW_MIN:") ? ('⚠ ' + esc(p.matched_customer_code)) : ('✓ ' + esc(p.matched_customer_code))) : "Verified") + "</td></tr>"
           ).join("") + "</table></div></div></details>"
         : "");
 
@@ -1124,10 +1295,16 @@ export const KADI_DASHBOARD_JS = `(() => {
       const g = $("#twGuideBox");
       if (activeProv === "paystack_webhook") {
         g.innerHTML = 'In <b>Paystack → Settings → API Keys &amp; Webhooks</b>, paste the URL above into <b>Live Webhook URL</b> and save.';
+        $("#darajaOneClick").hidden = true;
+        if ($("#tillSmsGuide")) $("#tillSmsGuide").hidden = true;
       } else if (activeProv === "pesapal_ipn") {
         g.innerHTML = 'In <b>Pesapal → IPN Settings</b>, register the URL above as a <code>POST</code> notification endpoint.';
+        $("#darajaOneClick").hidden = true;
+        if ($("#tillSmsGuide")) $("#tillSmsGuide").hidden = true;
       } else {
-        g.innerHTML = 'In <b>Safaricom Daraja C2B</b> for <b>' + esc(tillVal) + '</b>, set the URL above as your <code>ConfirmationURL</code>.';
+        g.innerHTML = 'For <b>Safaricom Daraja C2B v2</b> (<b>' + esc(tillVal) + '</b>): use the 1-click button below to register automatically, or register the URL above as your <code>ConfirmationURL</code> and <code>' + esc(w.validationUrlWithKey || "") + '</code> as your <code>ValidationURL</code> (zero query parameters). Supports plain, SHA-256, and masked MSISDN + Name.';
+        $("#darajaOneClick").hidden = false;
+        if ($("#tillSmsGuide")) $("#tillSmsGuide").hidden = false;
       }
     }
     syncProvGuide();
@@ -1138,7 +1315,52 @@ export const KADI_DASHBOARD_JS = `(() => {
       activeProv = b.dataset.prov;
       syncProvGuide();
     };
-    $("#twTill").oninput = syncProvGuide;
+    $("#twTill").oninput = () => {
+      syncProvGuide();
+      const drS = $("#drShort");
+      if (drS && !drS.dataset.touched) drS.value = $("#twTill").value.trim();
+    };
+    $("#drShort").oninput = () => { $("#drShort").dataset.touched = "1"; };
+    $("#darajaRegF").onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = $("#drBtn");
+      const out = $("#drOut");
+      btn.disabled = true;
+      out.hidden = true;
+      try {
+        const r = await api("/api/programs/" + cur.id + "/till-wizard/daraja-register", {
+          method: "POST",
+          body: {
+            shortCode: $("#drShort").value.trim(),
+            environment: $("#drEnv").value,
+            consumerKey: $("#drKey").value.trim(),
+            consumerSecret: $("#drSec").value.trim(),
+          },
+        });
+        $("#drKey").value = "";
+        $("#drSec").value = "";
+        if (!$("#twTill").value.trim()) {
+          $("#twTill").value = r.shortCode;
+          cur.mpesa_till = r.shortCode;
+        }
+        out.style.borderColor = "";
+        out.style.background = "";
+        out.style.color = "";
+        out.textContent = r.message || "✓ Registered with Safaricom Daraja C2B v2!";
+        out.hidden = false;
+        toast("✓ Safaricom Daraja C2B v2 URLs registered!");
+        setTimeout(() => { if (tab === "till") till(); }, 1800);
+      } catch (err) {
+        const msg = (err && err.message) ? err.message : "Safaricom registration failed";
+        out.style.borderColor = "#fca5a5";
+        out.style.background = "#fef2f2";
+        out.style.color = "#991b1b";
+        out.textContent = "⚠ " + msg;
+        out.hidden = false;
+        toast(msg, true);
+      }
+      btn.disabled = false;
+    };
     $("#twCopyBtn").onclick = () => {
       $("#twUrl").select();
       navigator.clipboard.writeText($("#twUrl").value).then(() => toast("✓ Venue Till Webhook URL copied!"));
@@ -1194,14 +1416,14 @@ export const KADI_DASHBOARD_JS = `(() => {
 
   async function reviews() {
     const c = $("#content");
-    const revUrl = location.origin + "/review/" + cur.slug;
+    const revUrl = publicOrigin + "/review/" + cur.slug;
     c.innerHTML =
-      '<div class="card-box"><h3>Tap-to-Review Routing &amp; Bonus Points</h3>' +
-      '<p class="muted">4–5★ guests are sent to Google Reviews or TripAdvisor and earn bonus loyalty points. 1–3★ guests are intercepted privately below so you can recover the guest before a bad public review.</p>' +
+      '<div class="card-box"><h3>Guest Feedback &amp; Policy-Safe Review Links</h3>' +
+      '<p class="muted">Every guest (1–5★) gets direct access to your Google or TripAdvisor review page plus a private note inbox for your manager — zero review gating and 100% Google-policy compliant.</p>' +
       '<form id="revCfgF">' +
         '<div class="row"><div><label for="gUrl">Google Review Link (https://...)</label><input id="gUrl" type="url" value="' + esc(cur.google_review_url || "") + '" placeholder="https://g.page/r/..."></div>' +
         '<div><label for="tUrl">TripAdvisor Review Link (https://...)</label><input id="tUrl" type="url" value="' + esc(cur.tripadvisor_url || "") + '" placeholder="https://www.tripadvisor.com/..."></div></div>' +
-        '<label for="rBonus">Bonus Points Awarded for 4–5★ Review (max 1× per 30d)</label><input id="rBonus" type="number" min="0" max="500" value="' + (cur.review_bonus_points ?? 25) + '">' +
+        '<label for="rBonus">Optional Feedback Thank-You Points (equal for any 1–5★ feedback · 0 recommended for Google compliance)</label><input id="rBonus" type="number" min="0" max="500" value="' + (cur.review_bonus_points ?? 0) + '">' +
         '<button class="btn primary" style="margin-top:12px">Save Review Links</button>' +
       "</form>" +
       '<div class="linkbox" style="margin-top:14px"><input readonly id="rvLink" aria-label="Tap to review URL" value="' + esc(revUrl) + '"><button type="button" class="btn" id="copyRv">Copy NFC / QR Link</button><a class="btn" target="_blank" href="/review/' + esc(cur.slug) + '">Test Stand</a></div></div>' +
@@ -1304,10 +1526,10 @@ export const KADI_DASHBOARD_JS = `(() => {
   }
 
   function share() {
-    const baseJoin = location.origin + "/j/" + cur.slug;
-    const rev = location.origin + "/review/" + cur.slug;
-    const staff = location.origin + "/staff/" + cur.slug;
-    const autoHook = location.origin + "/api/webhooks/auto-stamp";
+    const baseJoin = publicOrigin + "/j/" + cur.slug;
+    const rev = publicOrigin + "/review/" + cur.slug;
+    const staff = staffAppUrl(cur.slug);
+    const autoHook = publicOrigin + "/api/webhooks/auto-stamp";
     const joinCode = cur.join_code || "";
     $("#content").innerHTML =
       '<div class="card-box"><h3>Counter QR Poster &amp; Venue Code</h3>' +
@@ -1465,6 +1687,154 @@ export const KADI_DASHBOARD_JS = `(() => {
     });
 
     loadStaffTable();
+  }
+
+  async function security() {
+    $("#content").innerHTML = '<div class="card-box"><p class="muted" style="margin:0">Loading AI Governance &amp; Security controls…</p></div>';
+    let gov;
+    try {
+      gov = await api("/api/governance/overview");
+    } catch (err) {
+      $("#content").innerHTML = '<div class="card-box"><p class="err" style="margin:0">' + esc(err.message) + "</p></div>";
+      return;
+    }
+    const p = gov.policy || {};
+    const m = gov.metrics || {};
+    const ch = gov.chain || { valid: true, checkedCount: 0, latestHash: "GENESIS" };
+    const scoreTone = gov.score >= 90 ? "#166534" : gov.score >= 70 ? "#92400e" : "#991b1b";
+    const scoreBg = gov.score >= 90 ? "#dcfce7" : gov.score >= 70 ? "#fef3c7" : "#fee2e2";
+
+    const checksHtml = (gov.checks || []).map((c) =>
+      '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)">' +
+        '<div><div style="font-weight:700;font-size:13.5px">' + (c.ok ? "✓ " : "⚠ ") + esc(c.label) + '</div>' +
+        '<div class="muted" style="font-size:12.5px;margin-top:2px">' + esc(c.detail) + "</div></div>" +
+        '<span class="badge-pill" style="flex-shrink:0;background:' + (c.ok ? "#dcfce7;color:#166534" : "#fef3c7;color:#92400e") + '">' + (c.ok ? "+" + c.points : "0/" + c.points) + "</span>" +
+      "</div>"
+    ).join("");
+
+    const sevStyle = (s) => {
+      if (s === "high" || s === "critical") return "background:#fee2e2;color:#991b1b";
+      if (s === "warn") return "background:#fef3c7;color:#92400e";
+      return "background:#e0f2fe;color:#075985";
+    };
+
+    const logsHtml = (gov.logs && gov.logs.length)
+      ? gov.logs.map((row) =>
+          "<tr>" +
+            '<td style="white-space:nowrap;font-size:12px">' + esc(new Date(row.createdAt * 1000).toLocaleString("en-KE", { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" })) + "</td>" +
+            '<td><span class="badge-pill" style="font-size:11px;' + sevStyle(row.severity) + '">' + esc(String(row.severity).toUpperCase()) + "</span></td>" +
+            '<td style="font-size:12.5px"><b>' + esc(row.eventType) + '</b><br><span class="muted">' + esc(row.summary) + "</span></td>" +
+            '<td style="font-size:12px;font-family:ui-monospace,Consolas,monospace">' + esc(String(row.entryHash || "").slice(0, 10)) + "…</td>" +
+          "</tr>"
+        ).join("")
+      : '<tr><td colspan="4" class="muted" style="text-align:center;padding:14px">No governance events recorded yet. Actions like logins, policy updates, and velocity blocks appear here automatically.</td></tr>';
+
+    $("#content").innerHTML =
+      '<div class="card-box">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">' +
+          '<div><h3 style="margin:0">AI Governance &amp; Security</h3><p class="muted" style="margin:4px 0 0;font-size:13px">Real-time AI guardrails, anti-collusion fraud protection, KDPA 2019 privacy compliance, and tamper-evident SHA-256 audit ledger.</p></div>' +
+          '<div style="padding:10px 16px;border-radius:14px;background:' + scoreBg + ';color:' + scoreTone + ';font-weight:800;text-align:center"><div style="font-size:22px;line-height:1">' + esc(String(gov.score)) + '/100</div><div style="font-size:11.5px;margin-top:2px">Grade ' + esc(gov.grade) + "</div></div>" +
+        "</div>" +
+        '<div class="stats" style="margin-top:14px">' +
+          '<div class="stat"><div class="k">Audit Chain</div><div class="v" style="font-size:18px;color:' + (ch.valid ? "#166534" : "#991b1b") + '">' + (ch.valid ? "✓ Verified" : "⚠ Alert") + '</div><div class="muted" style="font-size:11.5px">' + esc(String(ch.checkedCount)) + " entries</div></div>" +
+          '<div class="stat"><div class="k">Active Sessions</div><div class="v" style="font-size:18px">' + esc(String((m.activeManagerSessions || 0) + (m.activeStaffSessions || 0))) + '</div><div class="muted" style="font-size:11.5px">' + esc(String(m.activeManagerSessions || 0)) + " mgr · " + esc(String(m.activeStaffSessions || 0)) + " staff</div></div>" +
+          '<div class="stat"><div class="k">7-Day Alerts</div><div class="v" style="font-size:18px">' + esc(String(m.highAlerts7d || 0)) + '</div><div class="muted" style="font-size:11.5px">High/Critical blocks</div></div>' +
+          '<div class="stat"><div class="k">Named Staff</div><div class="v" style="font-size:18px">' + esc(String(m.activeNamedStaff || 0)) + '</div><div class="muted" style="font-size:11.5px">Individual PINs</div></div>' +
+        "</div>" +
+        '<div style="margin-top:12px">' + checksHtml + "</div>" +
+      "</div>" +
+
+      '<form class="card-box" id="govPolicyF" style="margin-top:14px">' +
+        '<h3 style="margin-top:0">Enforced AI &amp; Security Guardrails</h3>' +
+        '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600"><input type="checkbox" id="gAiGuard" style="width:auto"' + (p.aiSupportGuardrails ? " checked" : "") + '> AI Support &amp; Broadcast Firewall (blocks prompt injection, XSS, SQLi &amp; secret leaks)</label>' +
+        '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;margin-top:10px"><input type="checkbox" id="gVelGuard" style="width:auto"' + (p.fraudVelocityGuard ? " checked" : "") + '> Anti-Collusion Stamp Velocity Guard (blocks rapid-fire manual stamp farming)</label>' +
+        '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;margin-top:10px"><input type="checkbox" id="gPii" style="width:auto"' + (p.autoPiiRedaction ? " checked" : "") + '> Automatic PII Redaction in Support Tickets &amp; Audit Logs</label>' +
+        '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;margin-top:10px"><input type="checkbox" id="gKdpa" style="width:auto"' + (p.kdpaConsentEnforced ? " checked" : "") + '> KDPA 2019 Marketing Consent Enforcement (honours STOP/TOKA opt-outs on all broadcasts)</label>' +
+        '<div class="row" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-top:12px">' +
+          '<div><label for="gMaxStamps">Max stamps / member / 24h</label><input id="gMaxStamps" type="number" min="1" max="50" value="' + esc(String(p.maxStampsPerMemberDay || 5)) + '"></div>' +
+          '<div><label for="gRetention">KDPA retention (days)</label><input id="gRetention" type="number" min="30" max="1095" value="' + esc(String(p.dataRetentionDays || 365)) + '"></div>' +
+          '<div><label for="gHumanKes">Flag manual bill ≥ (KSh)</label><input id="gHumanKes" type="number" min="500" max="500000" value="' + esc(String(p.humanApprovalAboveKes || 10000)) + '"></div>' +
+        "</div>" +
+        '<button type="submit" class="btn brand" style="margin-top:14px">Save Governance Policy</button>' +
+      "</form>" +
+
+      '<div class="card-box" style="margin-top:14px">' +
+        '<h3 style="margin-top:0">Emergency Controls &amp; KDPA Rights</h3>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">' +
+          '<button type="button" class="btn small primary" id="gVerifyChain">Verify Audit Chain</button>' +
+          '<a class="btn small" href="/api/governance/export">Download Compliance JSON</a>' +
+          '<button type="button" class="btn small" id="gRevokeAll" style="color:#991b1b;border-color:#fecaca">Revoke All Staff &amp; Other Sessions</button>' +
+        "</div>" +
+        '<form id="gEraseF" style="padding-top:12px;border-top:1px solid var(--line)">' +
+          '<div style="font-weight:700;font-size:13.5px;margin-bottom:4px">KDPA Member Right-to-Erasure</div>' +
+          '<p class="muted" style="margin:0 0 8px;font-size:12.5px">Anonymizes a member&rsquo;s personal data (name, phone, birthday, push token) across all your programmes while keeping anonymized ledger totals intact.</p>' +
+          '<div class="row" style="grid-template-columns:1fr 1fr auto;align-items:end">' +
+            '<div><label for="gErasePhone" style="margin-top:0">Member phone</label><input id="gErasePhone" type="tel" placeholder="0712 345 678" required></div>' +
+            '<div><label for="gEraseReason" style="margin-top:0">Reason</label><input id="gEraseReason" maxlength="180" value="Member KDPA erasure request"></div>' +
+            '<button type="submit" class="btn small" style="color:#991b1b;border-color:#fecaca;height:42px">Anonymize</button>' +
+          "</div>" +
+        "</form>" +
+      "</div>" +
+
+      '<div class="card-box" style="margin-top:14px">' +
+        '<h3 style="margin-top:0">Immutable Security &amp; AI Audit Log</h3>' +
+        '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse">' +
+          '<thead><tr><th style="text-align:left">Time</th><th style="text-align:left">Level</th><th style="text-align:left">Event</th><th style="text-align:left">SHA-256</th></tr></thead>' +
+          "<tbody>" + logsHtml + "</tbody>" +
+        "</table></div>" +
+      "</div>";
+
+    $("#govPolicyF").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api("/api/governance/policy", {
+          method: "PATCH",
+          body: {
+            aiSupportGuardrails: $("#gAiGuard").checked,
+            fraudVelocityGuard: $("#gVelGuard").checked,
+            autoPiiRedaction: $("#gPii").checked,
+            kdpaConsentEnforced: $("#gKdpa").checked,
+            maxStampsPerMemberDay: Math.max(1, Math.min(50, +$("#gMaxStamps").value || 5)),
+            dataRetentionDays: Math.max(30, Math.min(1095, +$("#gRetention").value || 365)),
+            humanApprovalAboveKes: Math.max(500, Math.min(500000, +$("#gHumanKes").value || 10000)),
+          },
+        });
+        toast("✓ Governance policy saved (Score: " + res.score + "/100)");
+        security();
+      } catch (err) { toast(err.message, true); }
+    };
+
+    $("#gVerifyChain").onclick = async () => {
+      try {
+        const r = await api("/api/governance/verify-chain", { method: "POST" });
+        if (r.valid) toast("✓ Audit chain verified: " + r.checkedCount + " entries intact");
+        else toast("⚠ Chain tampering detected at entry #" + r.brokenAtId, true);
+      } catch (err) { toast(err.message, true); }
+    };
+
+    $("#gRevokeAll").onclick = async () => {
+      if (!confirm("Sign out all active staff counters and every other manager session immediately?")) return;
+      try {
+        const r = await api("/api/governance/revoke-sessions", { method: "POST" });
+        toast("✓ Revoked " + r.revokedStaffSessions + " staff & " + r.revokedMerchantSessions + " other manager session(s)");
+        security();
+      } catch (err) { toast(err.message, true); }
+    };
+
+    $("#gEraseF").onsubmit = async (e) => {
+      e.preventDefault();
+      const ph = $("#gErasePhone").value.trim();
+      if (!ph) return;
+      if (!confirm("Permanently anonymize member PII for " + ph + " under KDPA?")) return;
+      try {
+        const r = await api("/api/governance/kdpa-erase", {
+          method: "POST",
+          body: { phone: ph, reason: $("#gEraseReason").value.trim() || "Member KDPA erasure request" },
+        });
+        toast("✓ Anonymized " + r.erasedMembers + " card(s) & removed " + r.removedPushSubs + " push sub(s)");
+        security();
+      } catch (err) { toast(err.message, true); }
+    };
   }
 
   async function account() {
@@ -1725,26 +2095,41 @@ export const KADI_JOIN_JS = `(async () => {
   if (saved) {
     if (tableLabel) {
       try {
-        await api("/api/card/" + encodeURIComponent(saved) + "/table-checkin", { method: "POST", body: { tableLabel } });
-        location.replace(cardDest(saved));
-        return;
-      } catch (e) {
-        if (e.status === 404) {
-          localStorage.removeItem("kadi:" + slug);
-        } else {
-          location.replace(cardDest(saved));
-          return;
-        }
-      }
-    } else {
-      location.replace(cardDest(saved));
-      return;
+        fetch("/api/card/" + encodeURIComponent(saved) + "/table-checkin", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ tableLabel }),
+          credentials: "same-origin",
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
     }
+    location.replace(cardDest(saved));
+    return;
   }
 
-  let program;
-  try { program = (await api("/api/public/" + encodeURIComponent(slug))).program; }
-  catch { $("#missing").hidden = false; return; }
+  let program = null;
+  try {
+    const preEl = document.getElementById("kadi-preload");
+    if (preEl && preEl.textContent) {
+      const pre = JSON.parse(preEl.textContent);
+      if (pre && pre.program && pre.program.slug === slug) program = pre.program;
+    }
+  } catch {}
+  if (!program) {
+    try {
+      program = (await api("/api/public/" + encodeURIComponent(slug))).program;
+      try { localStorage.setItem("kadi:pub:" + slug, JSON.stringify({ program, at: Date.now() })); } catch {}
+    } catch {
+      try {
+        const cached = JSON.parse(localStorage.getItem("kadi:pub:" + slug) || "null");
+        if (cached && cached.program && cached.program.slug === slug) program = cached.program;
+      } catch {}
+      if (!program) { $("#missing").hidden = false; return; }
+    }
+  } else {
+    try { localStorage.setItem("kadi:pub:" + slug, JSON.stringify({ program, at: Date.now() })); } catch {}
+  }
   document.title = "Join " + program.name;
   if (tableLabel) {
     const tp = $("#tablePill");
@@ -1981,9 +2366,11 @@ export const KADI_CARDPAGE_JS = `(() => {
 
   function setupPurchaseBox(p, customer, pending) {
     const box = $("#buyBox");
+    const summaryEl = $("#buySummary");
     const billFields = $("#billFields");
     const isPassPurchase = ["prepaid", "membership", "multivisit"].includes(p.kind);
-    const isBillAutoStamp = ["stamp", "points", "tier"].includes(p.kind) && Boolean(p.auto_stamp_enabled ?? true);
+    const hasConfiguredBillRail = Boolean(p.auto_stamp_ready || p.stripe_enabled || p.pesapal_enabled);
+    const isBillAutoStamp = ["stamp", "points", "tier"].includes(p.kind) && Boolean(p.auto_stamp_enabled ?? true) && hasConfiguredBillRail;
 
     if (!isPassPurchase && !isBillAutoStamp) {
       box.hidden = true;
@@ -1996,28 +2383,36 @@ export const KADI_CARDPAGE_JS = `(() => {
     let minSpend = 1;
 
     if (isPassPurchase) {
+      box.open = true;
       const kindMap = { prepaid: "prepaid_topup", membership: "membership", multivisit: "multivisit_pass" };
       pKind = kindMap[p.kind];
       $("#buyBtn").textContent = "Continue to Payment";
       if (p.kind === "prepaid") {
         const bonus = Math.round((p.prepaid_topup_price * (p.prepaid_bonus_pct || 0)) / 100);
+        if (summaryEl) summaryEl.textContent = "Top Up Prepaid Wallet (" + p.currency + p.prepaid_topup_price + ")";
         $("#buyTitle").textContent = "Top Up Prepaid Wallet (" + p.currency + p.prepaid_topup_price + ")";
         $("#buyDesc").textContent = "Receive " + p.currency + (p.prepaid_topup_price + bonus) + " card credit (0% commission).";
       } else if (p.kind === "membership") {
+        if (summaryEl) summaryEl.textContent = "Activate " + p.membership_days + "-Day VIP Membership";
         $("#buyTitle").textContent = "Activate " + p.membership_days + "-Day VIP Membership (" + p.currency + p.membership_price + ")";
         $("#buyDesc").textContent = "Unlocks: " + p.reward;
       } else {
+        if (summaryEl) summaryEl.textContent = "Buy " + p.pass_visits + "-Visit Pass";
         $("#buyTitle").textContent = "Buy " + p.pass_visits + "-Visit Pass (" + p.currency + p.pass_price + ")";
         $("#buyDesc").textContent = p.reward;
       }
     } else {
+      if (!box.dataset.userToggled) {
+        box.open = Boolean(pending && pending.length);
+        box.dataset.userToggled = "1";
+      }
       minSpend = p.kind === "stamp" ? Math.max(1, p.stamp_min_spend || 1) : Math.max(1, p.spend_per_point || 1);
-      $("#buyTitle").textContent = p.kind === "stamp" ? "⚡ Pay Bill & Auto-Tick Stamp" : "⚡ Pay Bill & Auto-Earn Points";
-      $("#buyDesc").textContent = p.kind === "stamp"
-        ? (p.stamp_min_spend > 0
-            ? "Pay your bill (" + p.currency + p.stamp_min_spend + "+) — +1 stamp ticks automatically the moment payment settles."
-            : "Pay your bill below — +1 stamp ticks automatically on your card the moment payment settles.")
-        : ("Pay your bill (" + p.currency + minSpend + "+) — points are added automatically as soon as payment settles.");
+      if (summaryEl) summaryEl.textContent = "Optional: Pay Bill from This Card (Not Required for Auto-Stamp)";
+      $("#buyTitle").textContent = p.kind === "stamp" ? "Optional: Pay Bill from Your Phone" : "Optional: Pay Bill & Earn Points";
+      const tillHint = p.mpesa_till
+        ? "Already paying via M-Pesa Till/Paybill " + p.mpesa_till + "? Skip this form — your stamp ticks automatically when you pay from your registered number."
+        : "Already paying normally at the counter? Skip this form — your stamp ticks automatically once your payment settles.";
+      $("#buyDesc").textContent = tillHint;
       $("#billAmtLbl").textContent = "Bill Amount (" + p.currency + ")";
       $("#billAmt").min = String(minSpend);
       $("#billAmt").placeholder = "Min " + p.currency + minSpend;
@@ -2025,7 +2420,7 @@ export const KADI_CARDPAGE_JS = `(() => {
         $("#billTable").value = urlTable || customer.active_table || "";
         $("#billTable").dataset.init = "1";
       }
-      $("#buyBtn").textContent = p.kind === "stamp" ? "Pay Bill & Auto-Tick Stamp" : "Pay Bill & Auto-Earn Points";
+      $("#buyBtn").textContent = "Send Payment Prompt";
     }
 
     if (pending && pending.length) {
@@ -2154,7 +2549,7 @@ export const KADI_CARDPAGE_JS = `(() => {
     const remEl = $("#liveTotpRem");
     if (remEl) remEl.textContent = remSec + "s";
     const arcEl = $("#totpRingArc");
-    if (arcEl) arcEl.style.strokeDashoffset = (358.14 * (1 - remSec / 120)).toFixed(2);
+    if (arcEl) arcEl.style.strokeDashoffset = ((1 - remSec / 120) * 100).toFixed(2);
     const step = Math.floor(nowSec / 120);
     if (step !== activeTotpStep) {
       refreshOfflineTotpIfNeeded(false);
@@ -2179,8 +2574,12 @@ export const KADI_CARDPAGE_JS = `(() => {
     );
     if (hasRedeemable && (customer.totp_display_code || customer.totp_seed_hex)) {
       $("#hint").textContent = "Show this live pass code to staff to claim your reward.";
-    } else if (["stamp", "points", "tier"].includes(program.kind) && Boolean(program.auto_stamp_enabled ?? true)) {
-      $("#hint").textContent = "Stamps automatically when you pay with your registered number.";
+    } else if (["stamp", "points", "tier"].includes(program.kind) && Boolean(program.auto_stamp_ready)) {
+      $("#hint").textContent = program.mpesa_till
+        ? "No form needed — just pay M-Pesa Till " + program.mpesa_till + " with your registered number and stamps tick automatically."
+        : "No form needed — stamps tick automatically when you pay with your registered M-Pesa number.";
+    } else if (["stamp", "points", "tier"].includes(program.kind)) {
+      $("#hint").textContent = "Show your Member ID (" + customer.code + ") to staff at checkout to earn stamps.";
     } else {
       $("#hint").textContent = "Your redemption QR appears automatically once a reward is ready.";
     }
@@ -2191,7 +2590,15 @@ export const KADI_CARDPAGE_JS = `(() => {
       ? '<div class="offline-note">Offline: showing saved card from ' + esc(new Date(offlineAt).toLocaleTimeString()) + ". 2-minute rotating pass continues working offline!</div>"
       : "";
     const html = banner + renderPass(program, customer);
-    if (html !== last) { $("#pass").innerHTML = html; last = html; }
+    if (html !== last) {
+      $("#pass").innerHTML = html;
+      last = html;
+      const cardEl = $("#pass .pass");
+      if (cardEl && typeof bindKadi3DTilt === "function") {
+        cardEl.classList.add("is-3d");
+        bindKadi3DTilt(cardEl, cardEl, { maxTilt: 6, restRx: 0, restRy: 0 });
+      }
+    }
     document.title = program.name + " · Wallet Card";
     $("#theme").content = program.c1;
     document.body.style.background = program.c1 + "18";
@@ -2228,6 +2635,7 @@ export const KADI_CARDPAGE_JS = `(() => {
       draw(program, customer, pendingCheckouts, null);
     } catch (e) {
       if (e.status === 404) {
+        if (slug) localStorage.removeItem("kadi:" + slug);
         localStorage.removeItem("kadi:card:" + token);
         $("#pass").innerHTML = ""; $("#extras").hidden = true; $("#err").textContent = "Card not found or deleted.";
         return;
@@ -2238,6 +2646,12 @@ export const KADI_CARDPAGE_JS = `(() => {
       else $("#err").textContent = "Offline — connect once to cache your card on this phone.";
     }
   }
+  try {
+    const instant = JSON.parse(localStorage.getItem("kadi:card:" + token) || "null");
+    if (instant && instant.program && instant.customer) {
+      draw(instant.program, instant.customer, [], navigator.onLine ? null : instant.at);
+    }
+  } catch {}
   load();
   setInterval(tickLiveAntiSpoofClock, 1000);
   setInterval(() => { if (!document.hidden) load(); }, 4500);
@@ -2267,13 +2681,30 @@ export const KADI_REVIEW_JS = `(async () => {
     $("#revForm").hidden = false;
     const happy = n >= 4;
     $("#revContactWrap").hidden = happy;
-    $("#revPlatWrap").hidden = !happy || (!prog.google_review_url && !prog.tripadvisor_url);
+    const hasGoogle = Boolean(prog.google_review_url);
+    const hasTrip = Boolean(prog.tripadvisor_url);
+    $("#revPlatWrap").hidden = !(hasGoogle && hasTrip);
+
+    const direct = $("#revPublicDirect");
+    if (direct) {
+      const links = [];
+      if (hasGoogle) links.push('<a class="btn small" href="' + esc(prog.google_review_url) + '" target="_blank" rel="noopener">Post Public Review on Google →</a>');
+      if (hasTrip) links.push('<a class="btn small" href="' + esc(prog.tripadvisor_url) + '" target="_blank" rel="noopener">Post Public Review on TripAdvisor →</a>');
+      if (links.length) {
+        direct.hidden = false;
+        direct.innerHTML = '<div style="display:flex;gap:8px;flex-wrap:wrap">' + links.join("") + "</div>";
+      } else {
+        direct.hidden = true;
+        direct.innerHTML = "";
+      }
+    }
+
     $("#revRouteNote").className = happy ? "netbar ok" : "offline-note";
     $("#revRouteNote").style.maxWidth = "none";
     $("#revRouteNote").textContent = happy
-      ? "🌟 Love hearing that! Share publicly" + (prog.review_bonus_points ? " & earn +" + prog.review_bonus_points + " bonus loyalty points!" : "!")
-      : "💬 So sorry we missed the mark — this message goes privately to the manager so we can fix it right away.";
-    $("#revSubmit").textContent = happy ? "Continue & Claim Bonus" : "Send Private Message to Manager";
+      ? "🌟 Thanks for rating your visit! Share a quick note below or post a public review directly above."
+      : "💬 Sorry we missed the mark — send a private note below so our manager can follow up, or post publicly anytime using the link above.";
+    $("#revSubmit").textContent = happy ? "Submit Feedback" : "Send Note to Manager";
   }
 
   $("#starRow").addEventListener("click", (e) => {
@@ -2301,9 +2732,12 @@ export const KADI_REVIEW_JS = `(async () => {
       $("#starRow").hidden = true;
       const done = $("#revDone");
       done.hidden = false;
+      const pubUrl = r.publicReviewUrl || r.redirectUrl;
+      const pubName = (r.publicPlatform || r.routedTo) === "tripadvisor" ? "TripAdvisor" : "Google";
       done.innerHTML = "<h3>" + esc(r.message) + "</h3>" +
-        (r.bonusAwarded ? '<p class="badge-pill" style="margin:8px 0">🎁 +' + r.bonusAwarded + " bonus reward added to your card!</p>" : "") +
-        (r.redirectUrl ? '<p style="margin-top:12px"><a class="btn brand" href="' + esc(r.redirectUrl) + '" target="_blank" rel="noopener">Post Your Review on ' + (r.routedTo === "tripadvisor" ? "TripAdvisor" : "Google") + " →</a></p>" : '<p class="muted">Our manager has been alerted and will follow up shortly.</p>');
+        (r.bonusAwarded ? '<p class="badge-pill" style="margin:8px 0">🎁 +' + r.bonusAwarded + " thank-you points added to your card!</p>" : "") +
+        (r.mode === "private_recovery" ? '<p class="muted">Our manager has been alerted and will follow up shortly.</p>' : "") +
+        (pubUrl ? '<p style="margin-top:12px"><a class="btn brand" href="' + esc(pubUrl) + '" target="_blank" rel="noopener">Post Your Review on ' + pubName + " →</a></p>" : "");
     } catch (err) {
       $("#revErr").textContent = err.message;
       $("#revSubmit").disabled = false;
@@ -2312,7 +2746,9 @@ export const KADI_REVIEW_JS = `(async () => {
 })();`;
 
 export const KADI_STAFF_JS = `(() => {
-  const urlSlug = (location.pathname.split("/")[2] || "").trim().toLowerCase();
+  const staffHostMode = (location.hostname || "").toLowerCase().startsWith("staff.") || (location.hostname || "").toLowerCase().startsWith("kadi-staff.");
+  const pathParts = location.pathname.split("/").filter(Boolean);
+  const urlSlug = (staffHostMode ? (pathParts[0] === "staff" ? pathParts[1] : pathParts[0]) : pathParts[1] || "").trim().toLowerCase();
   let slug = urlSlug || (localStorage.getItem("kadi:last_staff_slug") || "").trim().toLowerCase();
   const keyProg = () => "kadi:staffprog:" + (slug || "default");
   const keyWho = () => "kadi:staffwho:" + (slug || "default");
@@ -2796,9 +3232,10 @@ export const KADI_POSTER_JS = `(async () => {
   $("#tableIn").oninput = () => draw();
 
   function currentQrUrl() {
-    if (!prog) return location.origin;
+    const pubOrigin = (location.hostname || "").toLowerCase().endsWith("7starlabs.com") ? "https://kadi.7starlabs.com" : location.origin;
+    if (!prog) return pubOrigin;
     const tbl = $("#tableIn").value.trim().replace(/[^a-zA-Z0-9 _#-]/g, "").slice(0, 24);
-    return location.origin + (mode === "join"
+    return pubOrigin + (mode === "join"
       ? ("/j/" + prog.slug + (tbl ? "?table=" + encodeURIComponent(tbl) : ""))
       : ("/review/" + prog.slug));
   }
@@ -2853,7 +3290,7 @@ export const KADI_POSTER_JS = `(async () => {
     const cta = mode === "join" ? "First Scan Joins · M-Pesa Auto-Stamps" : "Scan or Tap · Rate in 15s";
     const sub = mode === "join"
       ? (esc(p.reward) + " · zero app download")
-      : ("Share a quick review" + (p.review_bonus_points ? " & earn +" + p.review_bonus_points + " bonus pts" : ""));
+      : "Share a Google review or send private feedback to our manager";
     const tblChip = mode === "join" && tbl
       ? '<div style="display:inline-block;margin-top:3mm;padding:1.5mm 4.5mm;border-radius:99mm;background:rgba(255,255,255,.22);font-weight:900;font-size:4.2mm;letter-spacing:.08em">TABLE ' + esc(tbl.toUpperCase()) + "</div>"
       : "";

@@ -16,13 +16,26 @@ h1,h2,h3{line-height:1.16;margin:0 0 .45em;color:var(--ink);letter-spacing:-.025
 .nav-links{display:flex;align-items:center;gap:24px;font-size:14px;font-weight:600}
 .nav-links a{text-decoration:none;color:var(--mute);transition:color .15s}
 .nav-links a:hover{color:var(--ink)}
+.nav-menu-btn{display:none;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:18px;font-weight:700;cursor:pointer}
+.nav-menu-btn:hover{background:var(--linen)}
+.mobile-nav-drawer{display:none;flex-direction:column;gap:4px;padding:10px 22px 16px;border-top:1px solid rgba(33,70,96,.10);background:rgba(246,241,233,.97)}
+.mobile-nav-drawer.open{display:flex}
+.mobile-nav-drawer a{padding:10px 12px;border-radius:10px;text-decoration:none;font-size:15px;font-weight:600;color:var(--ink)}
+.mobile-nav-drawer a:hover{background:var(--linen)}
+section[id],#auth{scroll-margin-top:84px}
+.link-btn{background:transparent;border:0;padding:2px 4px;font:inherit;font-size:13px;font-weight:600;color:var(--brand);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.link-btn:hover{color:var(--brand-dark)}
 .skip-link{position:absolute;left:-9999px;top:8px;z-index:99;background:var(--brand);color:#FFFDF9;padding:10px 16px;border-radius:10px;font-weight:700;text-decoration:none}
 .skip-link:focus{left:16px}
-@media(max-width:860px){.nav-links{display:none}}
+@media(max-width:860px){.nav-links{display:none}.nav-menu-btn{display:inline-flex}}
+@media(max-width:520px){.nav{flex-wrap:nowrap;gap:8px;padding:12px 0}.nav-sub-badge{display:none}.nav .btn.small{padding:6px 10px;font-size:12.5px;white-space:nowrap}}
+#joinCodeIn{letter-spacing:.08em}
+#joinCodeIn::placeholder{letter-spacing:normal;font-family:inherit;font-weight:500;font-size:13.5px}
 .serif-em{font-family:"Instrument Serif","Iowan Old Style","Palatino Linotype",Georgia,serif;font-style:italic;font-weight:400;color:var(--rose);letter-spacing:-.01em}
 .mono{font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Consolas,monospace}
 
-.logo{font-weight:900;font-size:23px;letter-spacing:-.035em;text-decoration:none;color:var(--ink);display:inline-flex;align-items:center;gap:8px}
+.logo{font-weight:900;font-size:23px;letter-spacing:-.035em;text-decoration:none;color:var(--ink);display:inline-flex;align-items:center}
+.logo .badge-pill{margin-left:8px}
 .logo span{color:var(--rose)}
 .badge-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:600;background:var(--rose-soft);color:#9E2757;border:1px solid rgba(200,62,118,.20)}
 
@@ -30,8 +43,9 @@ h1,h2,h3{line-height:1.16;margin:0 0 .45em;color:var(--ink);letter-spacing:-.025
 .btn:hover{background:var(--linen);border-color:rgba(33,70,96,.28)}
 .btn.primary{background:var(--brand);color:#FFFDF9;border-color:var(--brand)}
 .btn.primary:hover{background:var(--brand-dark)}
-.btn.brand{background:linear-gradient(135deg,#214660 0%,#18354B 62%,#C83E76 145%);color:#FFFDF9;border-color:transparent;box-shadow:0 8px 22px rgba(33,70,96,.18)}
-.btn.brand:hover{filter:brightness(1.05);transform:translateY(-1px)}
+.btn.brand{background:linear-gradient(135deg,#214660 0%,#18354B 62%,#C83E76 145%);color:#FFFDF9;border-color:transparent;box-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 10px 24px -4px rgba(33,70,96,.26)}
+.btn.brand:hover{filter:brightness(1.06);transform:translateY(-2px);box-shadow:inset 0 1px 0 rgba(255,255,255,.32),0 14px 30px -6px rgba(33,70,96,.34)}
+.btn.brand:active{transform:translateY(0)}
 .btn.ghost{background:transparent;border-color:transparent;color:var(--mute)}
 .btn.ghost:hover{background:rgba(33,70,96,.06);color:var(--ink)}
 .btn.small{padding:7px 12px;font-size:13px;border-radius:9px}
@@ -68,17 +82,19 @@ details.adv-details>.adv-body{margin-top:14px;padding-top:14px;border-top:1px so
 .sec-title{text-align:center;max-width:640px;margin:0 auto 28px}
 .sec-title h2{font-size:clamp(26px,3.4vw,35px);letter-spacing:-.03em;margin-top:8px}
 .features{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;margin-bottom:56px}
-.features .card-box{padding:22px}
+.features .card-box{padding:22px;box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 10px 28px -8px rgba(18,38,54,.08);transition:transform .22s cubic-bezier(.22,1,.36,1),box-shadow .22s ease,border-color .22s ease}
+.features .card-box:hover{transform:translateY(-4px);border-color:rgba(33,70,96,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 20px 38px -12px rgba(18,38,54,.15)}
 .features .card-box h3{font-size:16.5px;margin-bottom:6px}
 .features .card-box p{margin:0;font-size:14px;line-height:1.55}
 .bill-toggle{display:inline-flex;gap:4px;padding:4px;border-radius:999px;background:var(--linen);border:1px solid var(--line);margin-top:12px}
 .bill-toggle button{border:0;background:transparent;padding:7px 16px;border-radius:999px;font:600 13px inherit;color:var(--mute);cursor:pointer}
 .bill-toggle button.on{background:var(--brand);color:#FFFDF9;box-shadow:0 3px 10px rgba(33,70,96,.18)}
 .tier-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(285px,1fr));gap:18px;margin-bottom:56px}
-.tier-card{background:var(--surface);border:1px solid rgba(33,70,96,.12);border-radius:22px;padding:26px;display:flex;flex-direction:column;justify-content:space-between;position:relative;box-shadow:0 10px 30px rgba(18,38,54,.04);transition:transform .16s,border-color .16s}
-.tier-card:hover{transform:translateY(-2px);border-color:rgba(33,70,96,.28)}
-.tier-card.pop{border:2px solid var(--rose);background:linear-gradient(180deg,#FFFDF9 0%,#FDF3F7 100%);box-shadow:0 18px 42px rgba(200,62,118,.11)}
-.tier-pop-tag{position:absolute;top:-12px;right:22px;background:var(--rose);color:#FFFDF9;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:4px 12px;border-radius:999px}
+.tier-card{background:var(--surface);border:1px solid rgba(33,70,96,.12);border-radius:22px;padding:26px;display:flex;flex-direction:column;justify-content:space-between;position:relative;box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 12px 32px -8px rgba(18,38,54,.08);transition:transform .24s cubic-bezier(.22,1,.36,1),border-color .2s,box-shadow .24s ease;transform-style:preserve-3d}
+.tier-card:hover{transform:translateY(-6px);border-color:rgba(33,70,96,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 24px 48px -14px rgba(18,38,54,.16)}
+.tier-card.pop{border:2px solid var(--rose);background:linear-gradient(180deg,#FFFDF9 0%,#FDF3F7 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.92),0 22px 48px -12px rgba(200,62,118,.20)}
+.tier-card.pop:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.98),0 28px 56px -12px rgba(200,62,118,.28)}
+.tier-pop-tag{position:absolute;top:-12px;right:22px;background:linear-gradient(135deg,#D94A86,#B83268);color:#FFFDF9;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:4px 12px;border-radius:999px;box-shadow:0 6px 16px rgba(200,62,118,.32);transform:translateZ(18px)}
 .tier-price{font-size:32px;font-weight:900;color:var(--ink);letter-spacing:-.035em;margin:10px 0 2px}
 .tier-price small{font-size:14px;font-weight:500;color:var(--mute)}
 .tier-sub{font-size:12.5px;font-weight:600;color:var(--rose);margin-bottom:10px}
@@ -86,14 +102,32 @@ details.adv-details>.adv-body{margin-top:14px;padding-top:14px;border-top:1px so
 .tier-list li{display:flex;gap:9px;align-items:flex-start}
 .tier-list li::before{content:"✓";color:var(--ok);font-weight:800;flex-shrink:0}
 .auth-section{max-width:460px;margin:0 auto 56px}
-@keyframes kadiStampPop{0%{transform:scale(.76);opacity:.45}62%{transform:scale(1.14)}100%{transform:scale(1);opacity:1}}
-.pass.sim-flash .stamp.full:last-of-type,.pass.sim-flash .unlocked,.pass.sim-flash .big{animation:kadiStampPop .42s cubic-bezier(.22,1,.36,1)}
-.sim-bar{max-width:360px;margin:12px auto 0;background:var(--surface);border:1px solid rgba(33,70,96,.14);border-radius:16px;padding:11px 13px;box-shadow:0 8px 22px rgba(18,38,54,.06)}
+@keyframes kadiStampPop{0%{transform:scale(.72) translateZ(0);opacity:.45}62%{transform:scale(1.16) translateZ(16px)}100%{transform:scale(1) translateZ(0);opacity:1}}
+@keyframes kadi3dPress{0%{transform:scale(1)}35%{transform:scale(.978) rotateX(6deg)}72%{transform:scale(1.015) rotateX(-2deg)}100%{transform:scale(1) rotateX(0)}}
+.pass.sim-flash{animation:kadi3dPress .42s cubic-bezier(.22,1,.36,1)}
+.pass.sim-flash .stamp.full:last-of-type,.pass.sim-flash .unlocked,.pass.sim-flash .big{animation:kadiStampPop .46s cubic-bezier(.22,1,.36,1)}
+.hero-3d-stage{position:relative;perspective:1300px;max-width:392px;margin:10px auto 0;padding:18px 12px 22px}
+.hero-3d-glow{position:absolute;inset:12px 10px 8px;border-radius:32px;background:radial-gradient(ellipse at 28% 24%,rgba(200,62,118,.22),transparent 62%),radial-gradient(ellipse at 76% 78%,rgba(33,70,96,.24),transparent 65%);filter:blur(24px);pointer-events:none;z-index:0}
+.hero-3d-deck{position:relative;z-index:1;transform-style:preserve-3d;transform:rotateX(var(--rx,3deg)) rotateY(var(--ry,-4.5deg));transition:transform .46s cubic-bezier(.22,1,.36,1);will-change:transform}
+.hero-3d-deck.is-tilting{transition:transform .08s ease-out}
+.hero-deck-back{position:absolute;inset:6px 10px;border-radius:24px;pointer-events:none;border:1px solid rgba(255,255,255,.20);box-shadow:0 20px 38px -12px rgba(18,38,54,.28);transition:transform .46s cubic-bezier(.22,1,.36,1)}
+.hero-deck-back-1{background:linear-gradient(135deg,#2A1829 0%,#492341 64%,#E5A93C 165%);transform:translate3d(-12px,-9px,-26px) rotateZ(-4.2deg)}
+.hero-deck-back-2{background:linear-gradient(135deg,#0F172A 0%,#1A3650 68%,#34D399 175%);transform:translate3d(13px,-13px,-50px) rotateZ(4.4deg)}
+.hero-3d-stage:hover .hero-deck-back-1{transform:translate3d(-18px,-13px,-30px) rotateZ(-6.2deg)}
+.hero-3d-stage:hover .hero-deck-back-2{transform:translate3d(19px,-17px,-56px) rotateZ(6.2deg)}
+.hero-deck-front{position:relative;transform-style:preserve-3d;transform:translateZ(0)}
+.hero-float-chip{position:absolute;z-index:4;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.01em;pointer-events:none;transform:translateZ(38px);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:transform .34s cubic-bezier(.22,1,.36,1),box-shadow .34s ease,background .34s ease}
+.hero-float-mpesa{top:-11px;right:-6px;background:rgba(255,253,249,.93);color:#0D5232;border:1px solid rgba(30,142,90,.28);box-shadow:0 12px 26px rgba(18,38,54,.18)}
+.hero-float-mpesa .chip-dot{width:7px;height:7px;border-radius:50%;background:#1E8E5A;box-shadow:0 0 0 3px rgba(30,142,90,.24);animation:kadiEatPulse 1.5s ease-in-out infinite}
+.hero-float-mpesa.sim-burst{transform:translateZ(56px) scale(1.07);box-shadow:0 16px 34px rgba(30,142,90,.34);background:#EAF7F0;border-color:#1E8E5A}
+.hero-float-shield{bottom:-11px;left:-4px;background:rgba(18,38,54,.92);color:#FAF6F0;border:1px solid rgba(255,255,255,.20);box-shadow:0 12px 26px rgba(18,38,54,.24)}
+.sim-bar{max-width:360px;margin:10px auto 0;background:var(--surface);border:1px solid rgba(33,70,96,.14);border-radius:16px;padding:11px 13px;box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 10px 26px -8px rgba(18,38,54,.08)}
 .sim-actions{display:flex;gap:7px;align-items:center}
 .sim-feed{margin-top:8px;padding:8px 11px;border-radius:11px;font-size:12.5px;font-weight:600;background:#EAF7F0;color:#0D5232;border:1px solid #B7DFC9;line-height:1.45}
 .sim-feed.rev{background:var(--rose-soft);color:#9E2757;border-color:rgba(200,62,118,.24)}
 .steps-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:54px}
-.step-card{background:var(--surface);border:1px solid rgba(33,70,96,.11);border-radius:20px;padding:22px;box-shadow:0 8px 26px rgba(18,38,54,.04)}
+.step-card{background:var(--surface);border:1px solid rgba(33,70,96,.11);border-radius:20px;padding:22px;box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 10px 28px -8px rgba(18,38,54,.07);transition:transform .22s cubic-bezier(.22,1,.36,1),box-shadow .22s ease,border-color .22s ease}
+.step-card:hover{transform:translateY(-4px);border-color:rgba(33,70,96,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 20px 38px -12px rgba(18,38,54,.14)}
 .step-num{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;font:800 11.5px ui-monospace,Consolas,monospace;letter-spacing:.08em;background:var(--linen);color:var(--brand);border:1px solid var(--line);margin-bottom:10px}
 .step-card h3{font-size:17.5px;margin-bottom:6px}
 .step-card p{margin:0;font-size:14px;color:var(--mute);line-height:1.55}
@@ -102,16 +136,21 @@ details.adv-details>.adv-body{margin-top:14px;padding-top:14px;border-top:1px so
 .ind-tab:hover{border-color:var(--brand);color:var(--ink)}
 .ind-tab.on{background:var(--brand);color:#FFFDF9;border-color:var(--brand);box-shadow:0 6px 16px rgba(33,70,96,.18)}
 .trio-grid{display:grid;grid-template-columns:1fr 1.1fr 1fr;gap:18px;align-items:stretch;margin-bottom:22px}
-.trio-panel{background:var(--surface);border:1px solid rgba(33,70,96,.12);border-radius:22px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 10px 28px rgba(18,38,54,.045)}
+.trio-panel{background:var(--surface);border:1px solid rgba(33,70,96,.12);border-radius:22px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;perspective:1100px;box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 12px 30px -8px rgba(18,38,54,.07);transition:transform .24s cubic-bezier(.22,1,.36,1),box-shadow .24s ease,border-color .24s ease}
+.trio-panel:hover{transform:translateY(-4px);border-color:rgba(33,70,96,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 22px 44px -14px rgba(18,38,54,.15)}
 .trio-tag{font:700 11px ui-monospace,Consolas,monospace;letter-spacing:.07em;text-transform:uppercase;color:var(--mute);margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
-.acrylic-stand{border-radius:16px;padding:15px 13px 12px;color:#FAF6F0;text-align:center;position:relative;overflow:hidden;border:3px solid rgba(255,255,255,.82);box-shadow:0 14px 28px rgba(18,38,54,.18)}
-.acrylic-base{height:10px;width:74%;margin:0 auto;background:linear-gradient(90deg,#7F5539,#B08968,#7F5539);border-radius:0 0 10px 10px}
-.acrylic-qr{width:102px;height:102px;background:#FFF;border-radius:12px;padding:7px;margin:9px auto;color:#000;box-shadow:0 4px 12px rgba(0,0,0,.16)}
+.acrylic-stand{border-radius:16px;padding:15px 13px 12px;color:#FAF6F0;text-align:center;position:relative;overflow:hidden;border:3px solid rgba(255,255,255,.84);box-shadow:inset 0 1px 1px rgba(255,255,255,.65),0 18px 34px -8px rgba(18,38,54,.28),0 3px 0 rgba(255,255,255,.45);transform:perspective(900px) rotateX(var(--rx,4deg)) rotateY(var(--ry,-4deg));transition:transform .38s cubic-bezier(.22,1,.36,1),box-shadow .38s ease;will-change:transform}
+.acrylic-stand.is-tilting{transition:transform .08s ease-out}
+.acrylic-stand::after{content:"";position:absolute;inset:0;background:linear-gradient(125deg,rgba(255,255,255,.26) 0%,rgba(255,255,255,.06) 34%,transparent 52%,rgba(255,255,255,.08) 100%);pointer-events:none}
+.acrylic-base{height:11px;width:74%;margin:0 auto;background:linear-gradient(90deg,#7F5539,#C09A77,#7F5539);border-radius:0 0 10px 10px;box-shadow:0 10px 18px -4px rgba(18,38,54,.30),inset 0 2px 3px rgba(255,255,255,.28)}
+.acrylic-qr{width:102px;height:102px;background:#FFF;border-radius:12px;padding:7px;margin:9px auto;color:#000;box-shadow:0 6px 14px rgba(0,0,0,.20)}
 .acrylic-qr svg{width:100%;height:100%;display:block}
 .acrylic-fallback{background:#FFFDF9;color:#122636;border-radius:9px;padding:6px 8px;font-size:10.5px;font-weight:700;margin-top:8px;line-height:1.35}
-.staff-mock{background:#081521;color:#FAF6F0;border-radius:18px;padding:15px;border:1px solid #1E3A54;box-shadow:0 14px 28px rgba(8,21,33,.24)}
+.staff-mock{background:#081521;color:#FAF6F0;border-radius:18px;padding:15px;border:1px solid #264866;box-shadow:inset 0 1px 1px rgba(255,255,255,.16),0 18px 34px -8px rgba(8,21,33,.32);transform:perspective(900px) rotateX(var(--rx,3deg)) rotateY(var(--ry,4deg));transition:transform .38s cubic-bezier(.22,1,.36,1);will-change:transform}
+.staff-mock.is-tilting{transition:transform .08s ease-out}
 .roi-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:20px;align-items:stretch;margin-bottom:56px}
-.roi-out-card{background:linear-gradient(145deg,#214660 0%,#152F44 68%,#9E2757 160%);color:#FFFDF9;border-radius:22px;padding:26px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 18px 40px rgba(18,38,54,.18)}
+.roi-out-card{background:linear-gradient(145deg,#214660 0%,#152F44 68%,#9E2757 160%);color:#FFFDF9;border-radius:22px;padding:26px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:inset 0 1px 1px rgba(255,255,255,.24),0 24px 48px -12px rgba(18,38,54,.28);transform:perspective(1000px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .38s cubic-bezier(.22,1,.36,1)}
+.roi-out-card.is-tilting{transition:transform .08s ease-out}
 .roi-big{font-size:clamp(28px,3.6vw,38px);font-weight:900;letter-spacing:-.03em;line-height:1.1;margin:6px 0}
 input[type=range].roi-range{accent-color:var(--rose);height:7px;padding:0;border:0;background:var(--linen);cursor:pointer}
 .faq-wrap{max-width:840px;margin:0 auto 56px}
@@ -123,16 +162,25 @@ footer{padding:28px 0;color:var(--mute);font-size:13px;text-align:center;border-
 /* ---- Digital Wallet Pass ---- */
 @keyframes kadiHoloShimmer{0%{transform:translateX(-130%) skewX(-18deg)}100%{transform:translateX(230%) skewX(-18deg)}}
 @keyframes kadiEatPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.42;transform:scale(.82)}}
-.pass{width:100%;max-width:360px;margin:0 auto;border-radius:24px;padding:22px;background:var(--c1);color:var(--fg);box-shadow:0 20px 44px rgba(18,38,54,.22);position:relative;overflow:hidden}
-.pass::before{content:"";position:absolute;right:-60px;top:-70px;width:205px;height:205px;border-radius:50%;background:var(--c2);opacity:.88}
+.pass{width:100%;max-width:360px;margin:0 auto;border-radius:24px;padding:22px;background:var(--c1);color:var(--fg);box-shadow:inset 0 1px 1px rgba(255,255,255,.32),inset 0 -1px 2px rgba(0,0,0,.22),0 24px 52px -12px rgba(18,38,54,.30);position:relative;overflow:hidden;border:1px solid rgba(255,255,255,.14)}
+.pass.is-3d{transform:perspective(1000px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .38s cubic-bezier(.22,1,.36,1);will-change:transform}
+.pass.is-3d.is-tilting{transition:transform .08s ease-out}
+.pass::before{content:"";position:absolute;right:-60px;top:-70px;width:205px;height:205px;border-radius:50%;background:var(--c2);opacity:.22;pointer-events:none}
+.pass .kadi-glare{position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:2;opacity:var(--glare-op,.20);background:radial-gradient(circle 230px at var(--mx,28%) var(--my,18%),rgba(255,255,255,.38),rgba(255,255,255,.08) 42%,transparent 72%);transition:opacity .25s ease}
 .pass.live-anti-spoof::after{content:"";position:absolute;inset:0;width:55%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.15),rgba(255,255,255,.04),transparent);pointer-events:none;animation:kadiHoloShimmer 4.6s ease-in-out infinite}
-.pass>*{position:relative;z-index:1}
-.totp-ring-wrap{position:relative;width:116px;height:116px;margin:0 auto;display:grid;place-items:center}
-.totp-svg-ring{position:absolute;inset:0;width:116px;height:116px;transform:rotate(-90deg);pointer-events:none}
-.totp-svg-ring circle{fill:none;stroke-width:4}
+.pass>*:not(.kadi-glare){position:relative;z-index:1}
+@media(max-width:520px){.hero-3d-stage{padding:16px 6px 20px}.hero-deck-back-1{transform:translate3d(-7px,-7px,-22px) rotateZ(-3deg)}.hero-deck-back-2{transform:translate3d(7px,-10px,-42px) rotateZ(3deg)}.hero-float-mpesa{right:6px}.hero-float-shield{left:6px}}
+@media(prefers-reduced-motion:reduce){.hero-3d-deck,.hero-deck-back,.hero-float-chip,.pass.is-3d,.acrylic-stand,.staff-mock,.roi-out-card,.tier-card,.step-card,.features .card-box,.trio-panel{transform:none!important;transition:none!important;animation:none!important}.pass.live-anti-spoof::after,.eat-dot,.hero-float-mpesa .chip-dot{animation:none!important}}
+.totp-ring-wrap{position:relative;width:112px;height:112px;margin:0 auto;display:grid;place-items:center}
+.totp-svg-ring{position:absolute;inset:0;width:112px;height:112px;pointer-events:none}
+.totp-svg-ring rect{fill:none;stroke-width:3.5}
 .totp-svg-ring .ring-bg{stroke:rgba(255,255,255,.22)}
-.totp-svg-ring .ring-fg{stroke:var(--c2);stroke-linecap:round;stroke-dasharray:358.14;stroke-dashoffset:0;transition:stroke-dashoffset .45s linear}
-.totp-ring-wrap .qrbox{width:92px;height:92px;border-radius:12px;padding:6px;box-shadow:0 6px 18px rgba(0,0,0,.2)}
+.totp-svg-ring .ring-fg{stroke:var(--c2);stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:0;transition:stroke-dashoffset .45s linear}
+.totp-ring-wrap .qrbox{width:92px;height:92px;border-radius:12px;padding:6px;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.pass-status-pill{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px;padding:6px 10px;border-radius:11px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);text-align:right;white-space:nowrap}
+.pass-status-pill .st-top{display:inline-flex;align-items:center;gap:5px;font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.92}
+.pass-status-pill .st-dot{width:6px;height:6px;border-radius:50%;background:#34D399;display:inline-block}
+.pass-status-pill .st-id{font:700 10.5px ui-monospace,Consolas,monospace;letter-spacing:.08em;opacity:.78}
 .eat-clock{display:inline-flex;align-items:center;gap:5px;margin-top:5px;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,.24);font:600 10px ui-monospace,Consolas,monospace;letter-spacing:.03em;white-space:nowrap}
 .eat-dot{width:6px;height:6px;border-radius:50%;background:#34D399;display:inline-block;animation:kadiEatPulse 1.2s ease-in-out infinite}
 .join-code-strip{margin-top:16px;max-width:380px}
@@ -153,12 +201,13 @@ footer{padding:28px 0;color:var(--mute);font-size:13px;text-align:center;border-
 .pass .format-chip{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;padding:3px 9px;border-radius:99px;background:rgba(255,255,255,.18);margin-bottom:6px}
 .pass .brand{font-weight:900;font-size:21px;letter-spacing:-.01em;line-height:1.1;word-break:break-word}
 .pass .tag{font-size:12.5px;opacity:.88;margin-top:3px}
-.goal,.unlocked{margin:14px 0 6px;font-size:13px;font-weight:600;padding:8px 12px;border-radius:11px;background:rgba(255,255,255,.15)}
-.unlocked{background:var(--c2);color:var(--c1);font-weight:700}
-.stamps{display:grid;gap:8px;margin:14px 0 6px}
-.stamp{aspect-ratio:1;border-radius:50%;border:1.8px dashed rgba(255,255,255,.65);display:grid;place-items:center;font-weight:800;font-size:13.5px;opacity:.92}
-.stamp.full{background:var(--c2);color:var(--c1);border:2px solid var(--c2);opacity:1}
-.stamp.gift:not(.full){border-color:var(--c2);color:var(--c2);border-style:solid}
+.goal,.unlocked{margin:14px 0 6px;font-size:13px;font-weight:600;padding:9px 12px;border-radius:11px;background:rgba(255,255,255,.15);line-height:1.35}
+.unlocked{display:flex;align-items:flex-start;gap:7px;background:#FFFDF9;color:#122636;border-left:4px solid var(--c2);font-weight:700;box-shadow:0 6px 16px rgba(0,0,0,.16)}
+.stamps{display:grid;gap:9px;margin:14px 0 6px}
+.stamp{aspect-ratio:1;border-radius:50%;border:1.8px dashed rgba(255,255,255,.65);display:grid;place-items:center;font-weight:800;font-size:14.5px;line-height:1;opacity:.92}
+.stamp.full{background:var(--c2);color:var(--c2fg,#122636);border:2px solid rgba(255,255,255,.35);opacity:1;font-size:16px;box-shadow:0 3px 8px rgba(0,0,0,.18)}
+.stamp.gift:not(.full){border-color:var(--c2);color:var(--c2);border-style:solid;font-size:16px}
+.stamp.gift.full{background:linear-gradient(135deg,#F59E0B,#FDE047);color:#122636;border:2px solid #FFFDF9;box-shadow:0 0 0 3px rgba(253,224,71,.34);font-size:18px}
 .coupon-box{border:1.8px dashed var(--c2);border-radius:14px;padding:14px;text-align:center;margin:14px 0 6px;background:rgba(0,0,0,.15)}
 .coupon-box b{display:block;font-size:19px;letter-spacing:.02em}
 .note{font-size:12px;opacity:.86;margin:6px 0 0}
@@ -168,9 +217,11 @@ footer{padding:28px 0;color:var(--mute);font-size:13px;text-align:center;border-
 .tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:12px}
 .tier{border:1.5px solid rgba(255,255,255,.55);border-radius:10px;padding:7px 8px;font-size:12px;opacity:.7}
 .tier.on{opacity:1;background:var(--c2);color:var(--c1);border-color:var(--c2)}.tier b{display:block;font-size:13.5px}
-.pass-foot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:18px;gap:10px}
-.who small{display:block;opacity:.76;font-size:11px}.who b{font-size:16px;word-break:break-word}
-.qrwrap{text-align:center}.qrbox{width:94px;height:94px;background:#fff;border-radius:11px;padding:7px;color:#000}
+.pass-foot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:18px;gap:12px}
+.who{flex:1 1 auto;min-width:0}
+.who small{display:block;opacity:.78;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em}
+.who b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:15.5px;line-height:1.22;word-break:normal;overflow-wrap:break-word}
+.qrwrap{text-align:center;flex-shrink:0}.qrbox{width:94px;height:94px;background:#fff;border-radius:11px;padding:7px;color:#000}
 .qrbox svg{width:100%;height:100%;display:block}.qrbox.ghost{opacity:.35}
 .code{font:700 12px ui-monospace,Consolas,monospace;letter-spacing:.12em;margin-top:5px}
 .offline-note,.netbar{background:#FFF8E6;color:#664D03;border:1px solid #F5DC9B;border-radius:12px;padding:10px 13px;font-size:13px;margin:0 auto 12px;max-width:360px}
@@ -233,6 +284,33 @@ body.staff-pwa th{color:#E5B567}
 .verdict-card{border-radius:18px;padding:18px;margin-top:14px;border:1.5px solid #2AB673;background:rgba(42,182,115,.13);color:#FAF6F0}
 .verdict-card.bad{border-color:#FB7185;background:rgba(190,18,60,.20)}
 
+/* ---- 24/7 Support Center Drawer & Floating Pill ---- */
+.sup-fab{position:fixed;right:18px;bottom:18px;z-index:60;display:inline-flex;align-items:center;gap:8px;padding:10px 15px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:linear-gradient(135deg,#214660 0%,#152F44 65%,#C83E76 155%);color:#FFFDF9;font:700 13px inherit;cursor:pointer;box-shadow:0 12px 28px rgba(18,38,54,.26);transition:transform .14s,filter .14s}
+.sup-fab:hover{transform:translateY(-2px);filter:brightness(1.06)}
+.sup-dot{width:8px;height:8px;border-radius:50%;background:#34D399;display:inline-block;box-shadow:0 0 0 3px rgba(52,211,153,.25)}
+.sup-backdrop{position:fixed;inset:0;z-index:70;background:rgba(8,21,33,.46);backdrop-filter:blur(3px)}
+.sup-drawer{position:fixed;top:0;right:0;bottom:0;z-index:75;width:min(410px,100vw);background:var(--surface);color:var(--ink);box-shadow:-16px 0 42px rgba(8,21,33,.22);display:flex;flex-direction:column;border-left:1px solid var(--line)}
+.sup-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 18px;border-bottom:1px solid var(--line)}
+.sup-live{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#0F6B41}
+.sup-tabs{margin:12px 18px 0}
+.sup-body{padding:14px 18px 24px;overflow-y:auto;flex:1}
+.sup-steps{list-style:none;padding:0;margin:0;display:grid;gap:9px;counter-reset:st}
+.sup-steps li{counter-increment:st;position:relative;padding:10px 12px 10px 40px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+.sup-steps li::before{content:counter(st);position:absolute;left:11px;top:11px;width:20px;height:20px;border-radius:50%;background:var(--brand);color:#FFFDF9;font:800 11px ui-monospace,Consolas,monospace;display:grid;place-items:center}
+.sup-steps li b{display:block;font-size:13.5px;margin-bottom:2px}
+.sup-steps li span{display:block;font-size:12.5px;color:var(--mute);line-height:1.45}
+.sup-chips{display:flex;flex-wrap:wrap;gap:6px}
+.sup-chip{padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:600 12px inherit;cursor:pointer;transition:border-color .12s,background .12s}
+.sup-chip:hover{border-color:var(--brand);background:var(--linen)}
+.sup-answer{padding:13px 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg)}
+body.staff-pwa .sup-drawer{background:#0E2030;color:#FAF6F0;border-color:#1E3A54}
+body.staff-pwa .sup-head{border-color:#1E3A54}
+body.staff-pwa .sup-live{color:#6EE7B7}
+body.staff-pwa .sup-steps li,body.staff-pwa .sup-answer,body.staff-pwa .sup-chip{background:#091724;border-color:#24435E;color:#FAF6F0}
+body.staff-pwa .sup-steps li span{color:#B8C7D6}
+body.staff-pwa .sup-drawer textarea{background:#091724;border-color:#24435E;color:#FAF6F0}
+@media print{.sup-fab,.sup-drawer,.sup-backdrop{display:none!important}}
+
 /* ---- Printable A5 Counter & Table Standee ---- */
 .poster{width:148mm;min-height:210mm;margin:20px auto;background:var(--c1);color:var(--fg);border-radius:6mm;padding:14mm;text-align:center;position:relative;overflow:hidden}
 .poster::before{content:"";position:absolute;right:-40mm;top:-40mm;width:110mm;height:110mm;border-radius:50%;background:var(--c2)}
@@ -249,8 +327,20 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kadi — Digital Loyalty Cards, M-Pesa Auto-Stamp &amp; Reviews for Kenya</title>
-<meta name="description" content="No-app digital loyalty cards that stamp themselves when customers pay via M-Pesa or card. Built in Nairobi for cafes, restaurants, salons, lounges, and retail. Plans from KSh 1,500/month.">
-<link rel="stylesheet" href="/style.css?v=36">
+<meta name="description" content="No-app digital loyalty cards for Apple Wallet, Google Wallet &amp; Web that stamp themselves when customers pay via M-Pesa or card. Built in Nairobi for cafés, restaurants, salons, lounges, and retail. Plans from KSh 1,500/month.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kadi by 7Star Labs">
+<meta property="og:url" content="https://kadi.7starlabs.com/">
+<meta property="og:title" content="Kadi — Loyalty Cards That Stamp Themselves via M-Pesa">
+<meta property="og:description" content="Apple Wallet, Google Wallet &amp; Web loyalty cards with M-Pesa Till auto-stamping, 2-min anti-fraud QR codes, and policy-safe Google reviews. Plans from KSh 1,500/mo.">
+<meta property="og:image" content="https://kadi.7starlabs.com/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Kadi — Loyalty Cards That Stamp Themselves via M-Pesa">
+<meta name="twitter:description" content="No-app digital loyalty cards for Kenyan cafés, lounges, salons &amp; shops. Apple Wallet, Google Wallet, 0% commission.">
+<meta name="twitter:image" content="https://kadi.7starlabs.com/og-image.png">
+<link rel="stylesheet" href="/style.css?v=46">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head>
 <body>
@@ -259,33 +349,43 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
   <div class="wrap nav">
     <div style="display:flex;align-items:center;gap:10px">
       <a class="logo" href="/">Kadi<span>.</span></a>
-      <a href="https://7starlabs.com/" class="badge-pill" style="text-decoration:none;font-size:11px">by 7Star Labs</a>
+      <a href="https://7starlabs.com/" class="badge-pill nav-sub-badge" style="text-decoration:none;font-size:11px">by 7Star Labs</a>
     </div>
     <nav class="nav-links" aria-label="Primary">
       <a href="#how">How It Works</a>
-      <a href="#industries">Counter &amp; ROI</a>
-      <a href="#features">Features</a>
+      <a href="#industries">Preview &amp; ROI</a>
       <a href="#pricing">Pricing</a>
       <a href="#faq">FAQ</a>
-      <a href="/staff">Staff App</a>
+      <a href="https://manager.kadi.7starlabs.com">Manager App</a>
+      <a href="https://staff.kadi.7starlabs.com">Staff App</a>
     </nav>
     <div style="display:flex;gap:8px;align-items:center">
-      <a class="btn ghost small" href="#auth" id="navLogin">Sign in</a>
+      <a class="btn ghost small" href="https://manager.kadi.7starlabs.com" id="navLogin">Manager App</a>
       <a class="btn brand small" href="/start">Start Free →</a>
+      <button type="button" class="nav-menu-btn" id="mobileMenuBtn" aria-expanded="false" aria-controls="mobileNavDrawer" aria-label="Open navigation menu">☰</button>
     </div>
   </div>
+  <nav class="mobile-nav-drawer" id="mobileNavDrawer" aria-label="Mobile navigation">
+    <a href="#how">How It Works</a>
+    <a href="#industries">Preview &amp; ROI</a>
+    <a href="#pricing">Pricing</a>
+    <a href="#faq">FAQ</a>
+    <a href="https://manager.kadi.7starlabs.com">Manager Web App</a>
+    <a href="https://staff.kadi.7starlabs.com">Staff Web App</a>
+    <a href="/j/westlands-roast">Try Live Demo Card (ROAS42)</a>
+  </nav>
 </header>
 
 <main id="mainContent" class="wrap">
   <section class="hero">
     <div>
-      <span class="badge-pill" style="margin-bottom:14px">14-Day Free Trial · No App Download · 0% Commission</span>
+      <span class="badge-pill" style="margin-bottom:14px">14-Day Free Trial · Apple &amp; Google Wallet · 0% Commission</span>
       <h1>Loyalty cards that <span class="serif-em">stamp themselves</span> when customers pay.</h1>
-      <p class="lead">Guests scan your table QR once. Every M-Pesa Till, Paybill, or card payment updates their digital wallet pass automatically — built for busy Kenyan cafés, lounges, salons, car washes, and shops.</p>
+      <p class="lead">Guests scan your QR once. Stamps add automatically on M-Pesa Till payments — or manually in 1 tap via the Staff App. Built in Nairobi for cafés, lounges, salons, car washes, and shops.</p>
 
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <a class="btn brand" href="/start">Create Your Card in 5 Min →</a>
-        <a class="btn" href="#industries">Calculate Your KSh ROI</a>
+        <a class="btn" href="/j/westlands-roast">Try Live Demo Card →</a>
       </div>
 
       <details class="adv-details join-code-strip">
@@ -293,7 +393,7 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
         <div class="adv-body">
           <form id="joinCodeForm" autocomplete="off">
             <div style="display:flex;gap:8px">
-              <input id="joinCodeIn" aria-label="6-character venue join code" placeholder="e.g. ROAS42" maxlength="24" autocapitalize="characters" style="font:800 15px ui-monospace,Consolas,monospace;letter-spacing:.12em" required>
+              <input id="joinCodeIn" aria-label="6-character venue join code" placeholder="Try ROAS42" maxlength="24" autocapitalize="characters" style="font:800 15px ui-monospace,Consolas,monospace" required>
               <button class="btn primary small" type="submit" id="joinCodeBtn" style="white-space:nowrap">Open Card</button>
             </div>
             <div class="err" id="joinCodeErr" role="alert" style="min-height:0;margin:4px 0 0"></div>
@@ -312,23 +412,37 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
         <button type="button" data-dk="multivisit">Punch Pass</button>
         <button type="button" data-dk="coupon">Voucher</button>
       </div>
-      <div id="demo"></div>
+      <div class="hero-3d-stage" id="hero3dStage">
+        <div class="hero-3d-glow" aria-hidden="true"></div>
+        <div class="hero-3d-deck" id="hero3dDeck">
+          <div class="hero-deck-back hero-deck-back-2" aria-hidden="true"></div>
+          <div class="hero-deck-back hero-deck-back-1" aria-hidden="true"></div>
+          <div id="demo" class="hero-deck-front"></div>
+          <div class="hero-float-chip hero-float-mpesa" id="heroMpesaChip" aria-hidden="true"><span class="chip-dot"></span><span>M-Pesa Auto-Stamp</span></div>
+          <div class="hero-float-chip hero-float-shield" aria-hidden="true"><span>🔒 2-Min Anti-Fraud QR</span></div>
+        </div>
+      </div>
       <div class="sim-bar" id="heroSimWrap" aria-live="polite">
         <div class="sim-actions">
           <button type="button" class="btn brand small" id="simMpesaBtn" style="flex:1">⚡ Simulate KSh 500 M-Pesa Pay</button>
           <button type="button" class="btn small" id="simResetBtn">Reset</button>
         </div>
-        <div id="simEventFeed" class="sim-feed">Tap above to test live M-Pesa auto-stamping, 2-min anti-fraud QR, and 5★ review routing.</div>
+        <div id="simEventFeed" class="sim-feed">Tap above to test live M-Pesa auto-stamping, 2-min anti-fraud QR, and policy-safe guest feedback.</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(33,70,96,.10);font-size:11.5px;color:var(--mute);flex-wrap:wrap">
+          <span> Apple Wallet · Google Wallet · PWA</span>
+          <a href="/j/westlands-roast" style="font-weight:700;text-decoration:none">Open real pass (ROAS42) →</a>
+        </div>
       </div>
     </div>
   </section>
 
-  <div class="rail-strip" aria-label="Supported Payment Methods">
-    <span class="muted" style="font-size:12.5px;font-weight:600;margin-right:4px">Works seamlessly with</span>
+  <div class="rail-strip" aria-label="Supported Payment Methods and Wallets">
+    <span class="muted" style="font-size:12.5px;font-weight:600;margin-right:4px">Built for Kenya</span>
     <span class="rail-chip">M-Pesa Till &amp; Paybill</span>
-    <span class="rail-chip">M-Pesa STK &amp; Ratiba</span>
-    <span class="rail-chip">Airtel Money</span>
-    <span class="rail-chip">Paystack &amp; Pesapal Cards</span>
+    <span class="rail-chip">Apple &amp; Google Wallet</span>
+    <span class="rail-chip">Airtel Money &amp; Cards</span>
+    <span class="rail-chip">QR + Web NFC</span>
+    <span class="rail-chip">KDPA 2019 Compliant</span>
   </div>
 
   <section id="how">
@@ -340,8 +454,8 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
     <div class="steps-grid">
       <article class="step-card">
         <span class="step-num">STEP 01 · ENROLL ONCE</span>
-        <h3>Guest scans your table QR</h3>
-        <p>Takes 10 seconds on any Android or iPhone camera — or via the 6-character code printed on your standee. Saves straight to Google Wallet or Home Screen.</p>
+        <h3>Guest scans QR or taps NFC</h3>
+        <p>Takes 10 seconds on any Android or iPhone camera — or via the 6-character code printed on your standee. Saves straight to Apple Wallet, Google Wallet, or Home Screen.</p>
       </article>
       <article class="step-card">
         <span class="step-num">STEP 02 · PAY NORMALLY</span>
@@ -350,17 +464,17 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
       </article>
       <article class="step-card">
         <span class="step-num">STEP 03 · RETAIN &amp; PROTECT</span>
-        <h3>Anti-fraud rewards &amp; 5★ reviews</h3>
-        <p>Redemption QR codes rotate every 2 minutes so WhatsApp screenshots fail. Happy 4–5★ regulars go to Google Reviews while 1–3★ notes route privately to you.</p>
+        <h3>Anti-fraud rewards &amp; honest reviews</h3>
+        <p>Redemption QR codes rotate every 2 minutes so WhatsApp screenshots fail. Every guest gets equal access to post a public Google review or message your manager privately — zero review gating.</p>
       </article>
     </div>
   </section>
 
   <section id="industries">
     <div class="sec-title">
-      <span class="badge-pill">Built for Kenyan Venues</span>
+      <span class="badge-pill">Interactive Industry Previews</span>
       <h2>See how Kadi looks on <span class="serif-em">your counter</span> — and what it earns</h2>
-      <p class="muted">Pick your business type to preview your counter standee, guest pass, cashier terminal, and projected KSh repeat revenue.</p>
+      <p class="muted">Explore sample Nairobi venue setups to preview your counter standee, guest pass, cashier terminal, and projected KSh repeat revenue — or test live code <code>ROAS42</code>.</p>
     </div>
 
     <div class="ind-tabs" id="indTabs" role="tablist" aria-label="Business industry presets">
@@ -389,10 +503,10 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
 
       <div class="trio-panel">
         <div>
-          <div class="trio-tag"><span>02 · Guest Phone Pass</span><span>Google Wallet + Web</span></div>
+          <div class="trio-tag"><span>02 · Guest Phone Pass</span><span>Apple &amp; Google Wallet</span></div>
           <div id="trioPassBox"></div>
         </div>
-        <p class="muted" style="font-size:12.5px;margin:12px 0 0;text-align:center">Updates automatically on payment + sends encrypted push alerts.</p>
+        <p class="muted" style="font-size:12.5px;margin:12px 0 0;text-align:center">Updates automatically on payment with lock-screen geofence &amp; encrypted push alerts.</p>
       </div>
 
       <div class="trio-panel">
@@ -463,12 +577,12 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
   </section>
 
   <section id="features" class="features">
-    <div class="card-box"><h3>Automatic M-Pesa Stamps</h3><p class="muted">Guests register their phone once. Future Till, Paybill, or card payments add stamps or points automatically.</p></div>
-    <div class="card-box"><h3>Google &amp; Web Wallet</h3><p class="muted">Passes save directly to your customer&#39;s phone with zero app store friction and encrypted push updates.</p></div>
-    <div class="card-box"><h3>Screenshot-Proof Rewards</h3><p class="muted">Redemption codes rotate every 2 minutes and burn after one scan, with named PINs for every cashier.</p></div>
-    <div class="card-box"><h3>7 Revenue Card Formats</h3><p class="muted">Run stamp cards, points, VIP tiers, prepaid KSh wallets, monthly memberships, punch passes, or vouchers.</p></div>
-    <div class="card-box"><h3>Smart Review Routing</h3><p class="muted">4–5★ guests head to Google Reviews for bonus points, while 1–3★ feedback goes privately to the manager.</p></div>
-    <div class="card-box"><h3>365-Day FIFO &amp; Win-Backs</h3><p class="muted">Bring quiet regulars back automatically with birthday treats, lapsed-guest nudges, and point expiry alerts.</p></div>
+    <div class="card-box"><h3>M-Pesa Auto-Stamp or Manual</h3><p class="muted">Connect your Till for hands-free stamping, or start immediately with 1-tap manual stamping in the Staff App.</p></div>
+    <div class="card-box"><h3>Apple &amp; Google Wallet</h3><p class="muted">Saves straight to iPhone Wallet, Google Wallet, or phone browser — zero app store download required.</p></div>
+    <div class="card-box"><h3>Screenshot-Proof Rewards</h3><p class="muted">Redemption QR codes rotate every 2 minutes and lock after one scan, with named PINs for every cashier.</p></div>
+    <div class="card-box"><h3>7 Card Formats</h3><p class="muted">Stamp cards, points, VIP tiers, prepaid KSh wallets, monthly memberships, punch passes, and vouchers.</p></div>
+    <div class="card-box"><h3>Honest Google Reviews</h3><p class="muted">Every guest can post a public Google or TripAdvisor review or message your manager privately — zero gating.</p></div>
+    <div class="card-box"><h3>Dedicated Manager &amp; Staff Apps</h3><p class="muted">Installable web apps for owners (<code>manager.kadi.7starlabs.com</code>) and counter staff (<code>staff.kadi.7starlabs.com</code>) with 24/7 support.</p></div>
   </section>
 
   <section id="pricing">
@@ -581,8 +695,8 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
       <div class="err" id="authErr" role="alert"></div>
       <button class="btn brand" style="width:100%" id="authBtn">Create business account</button>
     </form>
-    <p style="margin:12px 0 0;font-size:13px;text-align:center" id="whatsappLoginWrap"><a href="#" id="openWhatsappOtp">Sign in or start with WhatsApp verification code</a></p>
-    <p style="margin:8px 0 0;font-size:13px;text-align:center" id="forgotWrap" hidden><a href="#" id="forgot">Forgot password? Reset with recovery key</a></p>
+    <p style="margin:12px 0 0;font-size:13px;text-align:center" id="whatsappLoginWrap"><button type="button" class="link-btn" id="openWhatsappOtp">Sign in or start with WhatsApp verification code</button></p>
+    <p style="margin:8px 0 0;font-size:13px;text-align:center" id="forgotWrap" hidden><button type="button" class="link-btn" id="forgot">Forgot password? Reset with recovery key</button></p>
     <div id="otpLoginBox" hidden>
       <label for="loginPhone">Your Mobile / WhatsApp Number</label>
       <div class="row" style="grid-template-columns:1fr auto">
@@ -596,7 +710,7 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
         <button type="button" class="btn brand" id="loginVerifyOtpBtn" style="width:100%;margin-top:10px">Open Studio →</button>
       </div>
       <div class="err" id="loginOtpErr" role="alert"></div>
-      <p style="margin:10px 0 0;font-size:13px;text-align:center"><a href="#" id="backEmailAuth">Use email &amp; password instead</a></p>
+      <p style="margin:10px 0 0;font-size:13px;text-align:center"><button type="button" class="link-btn" id="backEmailAuth">Use email &amp; password instead</button></p>
     </div>
     <form id="resetForm" hidden autocomplete="off">
       <h3 style="margin-top:6px">Reset password</h3>
@@ -605,53 +719,82 @@ export const KADI_INDEX_HTML = `<!DOCTYPE html>
       <label for="rPass">New password (8+ characters)</label><input id="rPass" type="password" minlength="8" autocomplete="new-password" required>
       <div class="err" id="rErr" role="alert"></div>
       <button class="btn brand" style="width:100%">Reset password</button>
-      <p style="margin:10px 0 0;font-size:13px;text-align:center"><a href="#" id="backLogin">Back to sign in</a></p>
+      <p style="margin:10px 0 0;font-size:13px;text-align:center"><button type="button" class="link-btn" id="backLogin">Back to sign in</button></p>
     </form>
     <div id="keyBox" hidden></div>
   </section>
 
-  <footer>© 2026 Kadi by <a href="https://7starlabs.com/">7Star Labs</a> · Nairobi, Kenya · <a href="/start">Card Builder</a> · <a href="/staff">Staff App</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></footer>
+  <section class="card-box" style="margin-bottom:36px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+    <div>
+      <span class="badge-pill">24/7 Support &amp; Dedicated Web Apps</span>
+      <h3 style="margin:8px 0 4px">Ready to manage your venue or need setup help?</h3>
+      <p class="muted" style="margin:0">Open the Manager App, Staff Counter App, or our 24/7 step-by-step Card Guide anytime.</p>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn primary small" href="https://manager.kadi.7starlabs.com">Manager App</a>
+      <a class="btn small" href="https://staff.kadi.7starlabs.com">Staff App</a>
+      <button type="button" class="btn brand small" data-open-support="guide">24/7 Card Setup Help</button>
+    </div>
+  </section>
+
+  <footer>© 2026 Kadi by <a href="https://7starlabs.com/">7Star Labs</a> · Nairobi, Kenya · <a href="https://manager.kadi.7starlabs.com">Manager App</a> · <a href="https://staff.kadi.7starlabs.com">Staff App</a> · <a href="/start">Card Builder</a> · <a href="mailto:support@7starlabs.com">24/7 Support</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></footer>
 </main>
-<script src="/qrcode.js?v=36"></script>
-<script src="/lib.js?v=36"></script>
-<script src="/index.js?v=36"></script>
+<script defer src="/qrcode.js?v=43"></script>
+<script defer src="/lib.js?v=46"></script>
+<script defer src="/index.js?v=46"></script>
+<script defer src="/support.js?v=43"></script>
 </body>
 </html>`;
 
 export const KADI_DASHBOARD_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Merchant Studio · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=36">
-<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kadi Manager App</title><meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kadi Manager">
+<meta name="theme-color" content="#214660">
+<link rel="stylesheet" href="/style.css?v=46">
+<link rel="manifest" href="/manager-manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
 </head><body>
-<div class="wrap">
-  <nav class="nav"><a class="logo" href="/">Kadi<span>.</span> <span class="badge-pill">Studio</span></a>
-    <div style="display:flex;gap:10px;align-items:center"><span class="muted" style="font-size:13px" id="who"></span><button class="btn small" id="logout">Sign out</button></div></nav>
+<div class="wrap" style="padding-bottom:64px">
+  <nav class="nav">
+    <a class="logo" href="/">Kadi<span>.</span> <span class="badge-pill">Manager</span></a>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span class="muted nav-sub-badge" style="font-size:12.5px" id="who"></span>
+      <button type="button" class="btn small" id="openSupportBtn" data-open-support="guide">24/7 Help</button>
+      <a class="btn small nav-sub-badge" href="https://staff.kadi.7starlabs.com" target="_blank" rel="noopener">Staff App ↗</a>
+      <button type="button" class="btn small" id="installMgrBtn">Install</button>
+      <button type="button" class="btn small" id="logout">Sign out</button>
+    </div>
+  </nav>
+  <div id="mgrIosHint" class="netbar" hidden style="margin-bottom:12px">
+    On iPhone tap <b>Share → Add to Home Screen</b>. On Android tap menu <b>→ Install App</b>.
+  </div>
   <div id="progbar" style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"></div>
   <div class="tabs" id="tabs">
     <button type="button" data-t="overview" class="on">Overview</button>
-    <button type="button" data-t="customers">Customers</button>
+    <button type="button" data-t="customers">Members</button>
     <button type="button" data-t="settings">Card Design</button>
-    <button type="button" data-t="till">Connect Till</button>
+    <button type="button" data-t="till">Till Setup</button>
     <button type="button" data-t="reviews">Reviews</button>
-    <button type="button" data-t="push">Campaigns</button>
-    <button type="button" data-t="share">Poster &amp; Staff</button>
-    <button type="button" data-t="account">Billing &amp; Account</button>
+    <button type="button" data-t="push">Alerts</button>
+    <button type="button" data-t="share">Posters &amp; Staff</button>
+    <button type="button" data-t="security">Security</button>
+    <button type="button" data-t="account">Billing</button>
   </div>
   <div class="dash">
-    <div id="content"><div class="card-box"><p class="muted" style="margin:0">Loading Studio…</p></div></div>
+    <div id="content"><div class="card-box"><p class="muted" style="margin:0">Loading Manager App…</p></div></div>
     <aside><div style="position:sticky;top:20px"><p class="muted" style="margin:0 0 8px;font-size:12.5px;font-weight:600;text-align:center">Live Card Preview</p><div id="preview"></div></div></aside>
   </div>
 </div>
-<script src="/qrcode.js?v=36"></script><script src="/lib.js?v=36"></script><script src="/dashboard.js?v=36"></script>
+<script defer src="/qrcode.js?v=44"></script><script defer src="/lib.js?v=46"></script><script defer src="/dashboard.js?v=45"></script><script defer src="/support.js?v=43"></script>
 </body></html>`;
 
 export const KADI_JOIN_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Get Your Loyalty Card · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=36">
+<link rel="stylesheet" href="/style.css?v=46">
 </head><body>
 <div class="center"><div class="panel">
   <div id="tablePill" class="badge-pill" hidden style="margin:0 auto 12px;display:table"></div>
@@ -678,7 +821,7 @@ export const KADI_JOIN_HTML = `<!DOCTYPE html>
   </div>
   <p id="missing" class="muted" hidden style="text-align:center">This link is no longer active.</p>
 </div></div>
-<script src="/qrcode.js?v=36"></script><script src="/lib.js?v=36"></script><script src="/join.js?v=36"></script>
+<script defer src="/lib.js?v=46"></script><script defer src="/join.js?v=43"></script>
 </body></html>`;
 
 export const KADI_CARD_HTML = `<!DOCTYPE html>
@@ -687,7 +830,7 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
 <title>My Loyalty Card</title><meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#214660" id="theme">
-<link rel="stylesheet" href="/style.css?v=36">
+<link rel="stylesheet" href="/style.css?v=46">
 </head><body>
 <div class="center"><div class="panel">
   <div id="tableBanner" class="badge-pill" hidden style="margin:0 auto 10px;display:table"></div>
@@ -708,43 +851,46 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
       <button type="button" class="btn small" id="btnPush">Enable Perks</button>
     </div>
 
-    <div id="buyBox" class="card-box" hidden style="margin-top:14px;padding:18px">
-      <h3 id="buyTitle" style="font-size:15.5px;margin-bottom:3px">Pay or Top Up</h3>
-      <p class="muted" id="buyDesc" style="margin:0 0 10px;font-size:13px"></p>
-      <div id="billFields" hidden>
-        <div class="row" style="grid-template-columns:1fr 1fr">
-          <div>
-            <label for="billAmt" id="billAmtLbl" style="margin-top:0">Bill Amount</label>
-            <input id="billAmt" type="number" inputmode="numeric" min="1" placeholder="Amount">
-          </div>
-          <div>
-            <label for="billTable" style="margin-top:0">Table (optional)</label>
-            <input id="billTable" maxlength="24" placeholder="e.g. VIP-1">
+    <details id="buyBox" class="adv-details" hidden style="margin-top:14px;padding:15px 18px" open>
+      <summary id="buySummary" style="font-size:14px;color:var(--ink)">Pay or Top Up</summary>
+      <div class="adv-body">
+        <h3 id="buyTitle" style="font-size:15.5px;margin:0 0 3px">Pay or Top Up</h3>
+        <p class="muted" id="buyDesc" style="margin:0 0 10px;font-size:13px"></p>
+        <div id="billFields" hidden>
+          <div class="row" style="grid-template-columns:1fr 1fr">
+            <div>
+              <label for="billAmt" id="billAmtLbl" style="margin-top:0">Bill Amount</label>
+              <input id="billAmt" type="number" inputmode="numeric" min="1" placeholder="Amount">
+            </div>
+            <div>
+              <label for="billTable" style="margin-top:0">Table (optional)</label>
+              <input id="billTable" maxlength="24" placeholder="e.g. VIP-1">
+            </div>
           </div>
         </div>
-      </div>
-      <label for="buyRail">Payment Method</label>
-      <select id="buyRail">
-        <option value="mpesa_stk">M-Pesa Till / STK Push</option>
-        <option value="mpesa_paybill">M-Pesa Paybill</option>
-        <option value="airtel_money">Airtel Money</option>
-        <option value="pesapal_card">Visa / Mastercard (KSh)</option>
-        <option value="till_verified">Counter PDQ / Cash</option>
-      </select>
-      <div id="buyPhoneWrap">
-        <label for="buyPhone">M-Pesa / Mobile Number to Prompt</label>
-        <input id="buyPhone" type="tel" inputmode="tel" placeholder="0712 345 678">
-      </div>
-      <button type="button" class="btn brand" id="buyBtn" style="width:100%;margin-top:10px">Continue</button>
-      <div id="buyConfirmBox" class="card-box" hidden style="margin-top:10px;padding:12px">
-        <div id="buyConfirmText" style="font-size:13px;font-weight:600;margin-bottom:8px"></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn brand small" id="buyConfirmBtn">Confirm &amp; Pay</button>
-          <button type="button" class="btn small" id="buyEditPhoneBtn">Type Different Number</button>
+        <label for="buyRail">Payment Method</label>
+        <select id="buyRail">
+          <option value="mpesa_stk">M-Pesa Till / STK Push</option>
+          <option value="mpesa_paybill">M-Pesa Paybill</option>
+          <option value="airtel_money">Airtel Money</option>
+          <option value="pesapal_card">Visa / Mastercard (KSh)</option>
+          <option value="till_verified">Counter PDQ / Cash</option>
+        </select>
+        <div id="buyPhoneWrap">
+          <label for="buyPhone">M-Pesa / Mobile Number to Prompt</label>
+          <input id="buyPhone" type="tel" inputmode="tel" placeholder="0712 345 678">
         </div>
+        <button type="button" class="btn brand" id="buyBtn" style="width:100%;margin-top:10px">Continue</button>
+        <div id="buyConfirmBox" class="card-box" hidden style="margin-top:10px;padding:12px">
+          <div id="buyConfirmText" style="font-size:13px;font-weight:600;margin-bottom:8px"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn brand small" id="buyConfirmBtn">Confirm &amp; Pay</button>
+            <button type="button" class="btn small" id="buyEditPhoneBtn">Type Different Number</button>
+          </div>
+        </div>
+        <div id="buyStatus" class="muted" style="margin-top:8px;font-size:12.5px"></div>
       </div>
-      <div id="buyStatus" class="muted" style="margin-top:8px;font-size:12.5px"></div>
-    </div>
+    </details>
 
     <p class="muted" id="iosHint" hidden style="font-size:12.5px;text-align:center;margin-top:10px">On iPhone: tap <b>Share</b> → <b>Add to Home Screen</b> for 1-tap access.</p>
 
@@ -760,14 +906,14 @@ export const KADI_CARD_HTML = `<!DOCTYPE html>
   </div>
   <p class="err" id="err" style="text-align:center"></p>
 </div></div>
-<script src="/qrcode.js?v=36"></script><script src="/lib.js?v=36"></script><script src="/cardpage.js?v=36"></script>
+<script defer src="/qrcode.js?v=43"></script><script defer src="/lib.js?v=46"></script><script defer src="/cardpage.js?v=46"></script>
 </body></html>`;
 
 export const KADI_REVIEW_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Rate Your Visit · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=36">
+<link rel="stylesheet" href="/style.css?v=46">
 </head><body>
 <div class="center"><div class="panel">
   <div class="card-box" id="revBox">
@@ -785,16 +931,17 @@ export const KADI_REVIEW_HTML = `<!DOCTYPE html>
 
     <form id="revForm" hidden>
       <div id="revRouteNote" class="netbar ok" style="max-width:none;margin-bottom:10px"></div>
+      <div id="revPublicDirect" hidden style="margin-bottom:12px"></div>
       <label for="revName">Your name</label>
       <input id="revName" maxlength="60" required placeholder="Your name">
-      <label for="revCode">Card code <span class="muted" style="font-weight:400">(optional, for bonus points)</span></label>
+      <label for="revCode">Card code <span class="muted" style="font-weight:400">(optional)</span></label>
       <input id="revCode" maxlength="16" autocapitalize="characters" placeholder="e.g. AB23CD45">
       <div id="revContactWrap" hidden>
         <label for="revContact">Phone or email so the manager can reach you</label>
         <input id="revContact" maxlength="80" placeholder="Mobile or email">
       </div>
       <div id="revPlatWrap" hidden>
-        <label for="revPlat">Preferred review site</label>
+        <label for="revPlat">Preferred public review site</label>
         <select id="revPlat">
           <option value="google">Google Reviews</option>
           <option value="tripadvisor">TripAdvisor</option>
@@ -803,13 +950,13 @@ export const KADI_REVIEW_HTML = `<!DOCTYPE html>
       <label for="revComment" id="revCommentLbl">Your note</label>
       <textarea id="revComment" rows="3" maxlength="500" placeholder="What stood out?"></textarea>
       <div class="err" id="revErr" role="alert"></div>
-      <button class="btn brand" id="revSubmit" style="width:100%;margin-top:8px">Submit</button>
+      <button class="btn brand" id="revSubmit" style="width:100%;margin-top:8px">Submit Feedback</button>
     </form>
 
     <div id="revDone" hidden style="text-align:center;padding:12px 0"></div>
   </div>
 </div></div>
-<script src="/qrcode.js?v=36"></script><script src="/lib.js?v=36"></script><script src="/review.js?v=36"></script>
+<script defer src="/lib.js?v=46"></script><script defer src="/review.js?v=43"></script>
 </body></html>`;
 
 export const KADI_STAFF_HTML = `<!DOCTYPE html>
@@ -822,12 +969,13 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
 <meta name="theme-color" content="#081521">
 <link rel="manifest" id="staffManifest" href="/staff-manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css?v=36">
+<link rel="stylesheet" href="/style.css?v=46">
 </head><body class="staff-pwa">
 <div class="wrap" style="max-width:460px;padding-top:16px;padding-bottom:44px">
   <div class="nav">
     <span class="logo">Kadi<span>.</span> <span class="badge-pill" id="biz">Staff</span></span>
     <div style="display:flex;gap:8px;align-items:center">
+      <button type="button" class="btn small" id="openSupportBtn" data-open-support="ask">24/7 Help</button>
       <button type="button" class="btn small" id="installStaffBtn">Install</button>
       <button type="button" class="btn small" id="logout" hidden>Lock</button>
     </div>
@@ -849,6 +997,10 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
     <input id="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" title="Enter 4 to 8 digits (0-9)" autocomplete="off" placeholder="••••" required>
     <div class="err" id="loginErr" role="alert"></div>
     <button class="btn brand" style="width:100%;margin-top:8px">Unlock Terminal</button>
+    <p class="muted" style="margin:12px 0 0;font-size:12.5px;line-height:1.5">
+      Forgot your PIN? Ask your manager to reset it in <a href="/dashboard" style="color:#F5A3C0">Kadi Manager App</a>.
+      Need help? <button type="button" class="link-btn" data-open-support="ask" style="color:#F5A3C0">24/7 Support</button>.
+    </p>
   </form>
 
   <div id="main" hidden>
@@ -897,14 +1049,14 @@ export const KADI_STAFF_HTML = `<!DOCTYPE html>
     </details>
   </div>
 </div>
-<script src="/qrcode.js?v=36"></script><script src="/lib.js?v=36"></script><script src="/staff.js?v=36"></script>
+<script defer src="/qrcode.js?v=43"></script><script defer src="/lib.js?v=46"></script><script defer src="/staff.js?v=43"></script><script defer src="/support.js?v=43"></script>
 </body></html>`;
 
 export const KADI_POSTER_HTML = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Counter QR Poster · Kadi</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="/style.css?v=36">
+<link rel="stylesheet" href="/style.css?v=46">
 </head><body>
 <div class="noprint" style="text-align:center;padding:12px 16px;display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);background:var(--surface)">
   <button type="button" class="btn primary small" id="modeJoin">Loyalty Poster</button>
@@ -917,14 +1069,18 @@ export const KADI_POSTER_HTML = `<!DOCTYPE html>
   <button type="button" class="btn small" id="print">Print</button>
 </div>
 <div id="poster"></div>
-<script src="/qrcode.js?v=36"></script><script src="/lib.js?v=36"></script><script src="/poster.js?v=36"></script>
+<script defer src="/qrcode.js?v=43"></script><script defer src="/lib.js?v=46"></script><script defer src="/poster-engine.js?v=43"></script><script defer src="/poster.js?v=43"></script>
 </body></html>`;
 
-export const KADI_SW_JS = `const CACHE = "kadi-7star-v3.6-paystack-card";
+export const KADI_SW_JS = `const CACHE = "kadi-7star-v4.6-3d-depth";
+const ASSET_VER = "43";
 const SHELL = [
   "/", "/start", "/dashboard", "/card", "/join", "/review", "/staff", "/poster", "/privacy", "/terms",
-  "/style.css", "/lib.js", "/qrcode.js", "/index.js", "/start.js", "/dashboard.js", "/cardpage.js", "/join.js", "/review.js", "/staff.js", "/poster.js",
-  "/icon.svg", "/manifest.webmanifest", "/staff-manifest.webmanifest"
+  "/style.css?v=46", "/lib.js?v=46", "/qrcode.js?v=" + ASSET_VER,
+  "/poster-engine.js?v=" + ASSET_VER, "/index.js?v=46", "/start.js?v=" + ASSET_VER,
+  "/dashboard.js?v=45", "/cardpage.js?v=46", "/join.js?v=" + ASSET_VER,
+  "/review.js?v=" + ASSET_VER, "/staff.js?v=" + ASSET_VER, "/poster.js?v=" + ASSET_VER, "/support.js?v=" + ASSET_VER,
+  "/icon.svg", "/manifest.webmanifest", "/manager-manifest.webmanifest", "/staff-manifest.webmanifest"
 ];
 function shellFor(path) {
   if (path.startsWith("/c/")) return "/card";
@@ -951,15 +1107,41 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET" || url.origin !== location.origin) return;
   if (url.pathname.startsWith("/api/") || url.pathname === "/sw.js") return;
   if (url.pathname.length > 20 && /\\/(manifest\\.webmanifest|icon\\.svg)$/.test(url.pathname)) return;
-  const key = req.mode === "navigate" ? shellFor(url.pathname) : url.pathname;
+
+  const isStaticAsset = url.searchParams.has("v") || /\\.(css|js|svg|png|webmanifest)$/.test(url.pathname);
+  if (req.mode !== "navigate" && isStaticAsset) {
+    const cacheKey = url.pathname + url.search;
+    e.respondWith(
+      caches.match(cacheKey).then((hit) => {
+        if (hit) return hit;
+        return fetch(req).then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(cacheKey, copy));
+          }
+          return res;
+        }).catch(() => caches.match(url.pathname).then((f) => f || new Response("Offline", { status: 503 })));
+      })
+    );
+    return;
+  }
+
+  const key = req.mode === "navigate" ? shellFor(url.pathname) : (url.pathname + url.search);
   e.respondWith(
-    fetch(req).then((res) => {
-      if (res.ok) {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(key, copy));
+    caches.match(key).then((cached) => {
+      const netFetch = fetch(req).then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(key, copy));
+        }
+        return res;
+      });
+      if (cached) {
+        e.waitUntil(netFetch.catch(() => {}));
+        return cached;
       }
-      return res;
-    }).catch(async () => (await caches.match(key)) || new Response("Offline", { status: 503 }))
+      return netFetch.catch(() => new Response("Offline", { status: 503 }));
+    })
   );
 });
 self.addEventListener("push", (e) => {

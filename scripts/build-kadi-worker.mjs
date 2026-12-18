@@ -22,6 +22,7 @@ async function main() {
   const termsHtml = readFileSync(join(VENDOR, 'terms.html'), 'utf8');
   const iconSvg = readFileSync(join(VENDOR, 'icon.svg'), 'utf8');
   const manifestJson = readFileSync(join(VENDOR, 'manifest.webmanifest'), 'utf8');
+  const ogImageB64 = readFileSync(join(VENDOR, 'og-image.png')).toString('base64');
 
   await build({
     entryPoints: [join(ROOT, 'apps/kadi-loyalty/src/worker.ts')],
@@ -37,6 +38,7 @@ async function main() {
       __KADI_TERMS_HTML__: JSON.stringify(termsHtml),
       __KADI_ICON_SVG__: JSON.stringify(iconSvg),
       __KADI_MANIFEST_JSON__: JSON.stringify(manifestJson),
+      __KADI_OG_IMAGE_B64__: JSON.stringify(ogImageB64),
     },
   });
 

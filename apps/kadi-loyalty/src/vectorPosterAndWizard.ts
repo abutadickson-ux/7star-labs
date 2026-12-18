@@ -214,7 +214,7 @@ export const KADI_VECTOR_POSTER_ENGINE_JS = `window.KadiPosterEngine = (() => {
     ops.push(pdfCenteredText(hLine2, cx, h1Y - 30 * scale, 24 * scale, true, fg));
 
     const rewardText = isReview
-      ? ("Share feedback" + (opts.reviewBonus ? " & earn +" + opts.reviewBonus + " bonus points" : ""))
+      ? "Share a Google review or send private feedback to our manager"
       : (String(opts.reward || "Unlock VIP loyalty rewards") + " - Zero App Download");
     const rewardLines = wrapLines(rewardText, 44);
     for (let i = 0; i < rewardLines.length; i++) {
@@ -272,7 +272,7 @@ export const KADI_VECTOR_POSTER_ENGINE_JS = `window.KadiPosterEngine = (() => {
 
     // 5. Call to Action below QR
     const ctaLine = isReview
-      ? "4-5* Routes to Google / TripAdvisor - 1-3* Private Manager Alert"
+      ? "Post a Public Google / TripAdvisor Review or Message the Manager Privately"
       : "First Scan Joins Once - Every M-Pesa Payment Auto-Ticks Your Stamp";
     ops.push(pdfCenteredText(ctaLine, cx, qrBoxY - 22 * scale, 11.5 * scale, true, fg));
 
@@ -515,8 +515,15 @@ export const KADI_START_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Create Your Loyalty Card · Kadi</title>
-<meta name="description" content="Create your digital loyalty card and download a print-ready A5 or A4 counter QR poster in minutes. 14-day free trial.">
-<link rel="stylesheet" href="/style.css?v=36">
+<meta name="description" content="Create your Apple Wallet, Google Wallet &amp; Web loyalty card and download a print-ready A5 or A4 counter QR poster in minutes. 14-day free trial.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kadi by 7Star Labs">
+<meta property="og:url" content="https://kadi.7starlabs.com/start">
+<meta property="og:title" content="Create Your Digital Loyalty Card in 5 Minutes · Kadi">
+<meta property="og:description" content="Launch an M-Pesa auto-stamping loyalty card for Apple Wallet, Google Wallet &amp; Web. 14-day free trial, 0% commission.">
+<meta property="og:image" content="https://kadi.7starlabs.com/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/style.css?v=46">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#214660">
 </head>
 <body>
@@ -551,8 +558,8 @@ export const KADI_START_HTML = `<!DOCTYPE html>
         <label for="wBizName">Business Name</label>
         <input id="wBizName" maxlength="48" placeholder="e.g. Westlands Roast &amp; Bakery" required>
 
-        <label for="wPin">Staff PIN <span class="muted" style="font-weight:400">(4–8 digits for your counter staff)</span></label>
-        <input id="wPin" type="text" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" placeholder="e.g. 2580" value="2580" required>
+        <label for="wPin">Staff PIN <span class="muted" style="font-weight:400">(choose a private 4–8 digit PIN for counter staff)</span></label>
+        <input id="wPin" type="text" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" placeholder="Choose 4–8 digits (e.g. 4917)" autocomplete="off" required>
 
         <div id="wOtpWrap">
           <label for="wPhone">Your Mobile Number</label>
@@ -722,9 +729,11 @@ export const KADI_START_HTML = `<!DOCTYPE html>
     </aside>
   </div>
 </main>
-<script src="/qrcode.js?v=36"></script>
-<script src="/lib.js?v=36"></script>
-<script src="/start.js?v=36"></script>
+<script defer src="/qrcode.js?v=43"></script>
+<script defer src="/lib.js?v=46"></script>
+<script defer src="/poster-engine.js?v=43"></script>
+<script defer src="/start.js?v=43"></script>
+<script defer src="/support.js?v=43"></script>
 </body>
 </html>`;
 
@@ -767,7 +776,7 @@ export const KADI_START_JS = `(() => {
   let publishedProg = null;
   const state = {
     name: "Westlands Roast & Bakery",
-    staffPin: "2580",
+    staffPin: "",
     logo_monogram: "WR",
     mpesa_till: "",
     ...PRESETS.cafe,
@@ -877,7 +886,13 @@ export const KADI_START_JS = `(() => {
     }
     const pin = ($("#wPin").value || "").replace(/[^0-9]/g, "");
     if (pin.length < 4 || pin.length > 8) {
-      $("#wErr1").textContent = "Counter Staff PIN must be 4 to 8 numbers (0–9).";
+      $("#wErr1").textContent = "Choose a private Counter Staff PIN of 4 to 8 numbers (0–9).";
+      $("#wPin").focus();
+      return false;
+    }
+    const WEAK_PINS = new Set(["0000", "1111", "1234", "2222", "2580", "4321", "5555", "9999", "000000", "123456"]);
+    if (WEAK_PINS.has(pin)) {
+      $("#wErr1").textContent = "Please choose a private Staff PIN — avoid common defaults like 1234 or 2580.";
       $("#wPin").focus();
       return false;
     }
@@ -1075,7 +1090,7 @@ export const KADI_START_JS = `(() => {
       c1: state.c1,
       c2: state.c2,
       fg: state.fg,
-      qrUrl: location.origin + "/j/" + slug,
+      qrUrl: ((location.hostname || "").toLowerCase().endsWith("7starlabs.com") ? "https://kadi.7starlabs.com" : location.origin) + "/j/" + slug,
     };
   }
 
@@ -1116,7 +1131,9 @@ export const KADI_START_JS = `(() => {
       });
       const pub = (await api("/api/public/" + encodeURIComponent(created.slug))).program;
       publishedProg = pub;
-      const joinUrl = location.origin + "/j/" + pub.slug;
+      const pubOrigin = location.hostname.endsWith("7starlabs.com") ? "https://kadi.7starlabs.com" : location.origin;
+      const staffOrigin = location.hostname.endsWith("7starlabs.com") ? "https://staff.kadi.7starlabs.com/" : (location.origin + "/staff/");
+      const joinUrl = pubOrigin + "/j/" + pub.slug;
       $("#wPublishBox").hidden = true;
       $("#wLivePosterBox").hidden = false;
       $("#wLiveJoinCode").textContent = pub.join_code || created.joinCode || "";
@@ -1124,7 +1141,7 @@ export const KADI_START_JS = `(() => {
       $("#wLiveJoinUrl").href = joinUrl;
       $("#wPosterQrPreview").innerHTML = qrSvgWithMonogram(joinUrl, pub.logo_monogram || state.logo_monogram, pub.c1, pub.fg);
       $("#wOpenPosterPage").href = "/poster/" + encodeURIComponent(pub.slug);
-      $("#wOpenStaffPwa").href = "/staff/" + encodeURIComponent(pub.slug);
+      $("#wOpenStaffPwa").href = staffOrigin + encodeURIComponent(pub.slug);
       toast("🎉 Card live! Download your print-ready vector A5/A4 PDF below.");
     } catch (err) {
       $("#wErr4").textContent = err.message;

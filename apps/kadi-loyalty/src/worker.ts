@@ -19,13 +19,20 @@ import {
   KADI_REVIEW_JS,
   KADI_STAFF_JS,
 } from './frontendScripts.ts';
-import { KADI_START_HTML, KADI_START_JS } from './vectorPosterAndWizard.ts';
+import {
+  KADI_START_HTML,
+  KADI_START_JS,
+  KADI_VECTOR_POSTER_ENGINE_JS,
+} from './vectorPosterAndWizard.ts';
+import { KADI_SUPPORT_JS } from './supportWidget.ts';
 import { runDailyFifoExpiryAndWarningSweep } from './fifoExpiryPipeline.ts';
 import {
   handleKadiApiRequest,
   isKadiHttpError,
   runAutomatedRetentionSweep,
+  serializePublicProgram,
   type KadiWorkerEnv,
+  type ProgramRow,
 } from './workerApi.ts';
 
 declare const __KADI_QRCODE_JS__: string | undefined;
@@ -33,6 +40,7 @@ declare const __KADI_PRIVACY_HTML__: string | undefined;
 declare const __KADI_TERMS_HTML__: string | undefined;
 declare const __KADI_ICON_SVG__: string | undefined;
 declare const __KADI_MANIFEST_JSON__: string | undefined;
+declare const __KADI_OG_IMAGE_B64__: string | undefined;
 
 export interface KadiVendorAssets {
   readonly qrcodeJs: string;
@@ -40,11 +48,12 @@ export interface KadiVendorAssets {
   readonly termsHtml: string;
   readonly iconSvg: string;
   readonly manifestJson: string;
+  readonly ogImageB64?: string | undefined;
 }
 
 const KADI_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
-  "connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+  "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+  "connect-src 'self' https://cloudflareinsights.com; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 function applySecurityHeaders(res: Response): Response {
   const out = new Response(res.body, res);
@@ -56,6 +65,7 @@ function applySecurityHeaders(res: Response): Response {
   const ct = out.headers.get('content-type') ?? '';
   if (ct.includes('text/html')) {
     out.headers.set('content-security-policy', KADI_CSP);
+    out.headers.set('cross-origin-opener-policy', 'same-origin');
   }
   return out;
 }
@@ -132,14 +142,45 @@ export function createKadiWorkerHandler(vendorOverride?: Partial<KadiVendorAsset
       (typeof __KADI_MANIFEST_JSON__ !== 'undefined'
         ? __KADI_MANIFEST_JSON__
         : '{"name":"Kadi Loyalty","short_name":"Kadi","start_url":"/","display":"standalone"}'),
+    ogImageB64:
+      vendorOverride?.ogImageB64 ??
+      (typeof __KADI_OG_IMAGE_B64__ !== 'undefined' ? __KADI_OG_IMAGE_B64__ : undefined),
   };
+
+  function decodeBase64Bytes(b64: string): Uint8Array {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  const isManagerHost = (hostname: string) => {
+    const h = hostname.toLowerCase();
+    return h.startsWith('manager.') || h.startsWith('kadi-manager.');
+  };
+  const isStaffHost = (hostname: string) => {
+    const h = hostname.toLowerCase();
+    return h.startsWith('staff.') || h.startsWith('kadi-staff.');
+  };
+
+  const managerManifestJson = JSON.stringify({
+    name: 'Kadi Manager Studio',
+    short_name: 'Kadi Manager',
+    description: 'Manage loyalty cards, counter QR posters, staff PINs, and M-Pesa Auto-Stamp',
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+    background_color: '#F6F1E9',
+    theme_color: '#214660',
+    icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
+  });
 
   const staffManifestJson = JSON.stringify({
     name: 'Kadi Staff Rewards Scanner',
     short_name: 'Kadi Staff',
     description: 'PIN-locked single-scan customer reward verification PWA for venue staff',
     start_url: '/staff',
-    scope: '/staff',
+    scope: '/',
     display: 'standalone',
     background_color: '#07131E',
     theme_color: '#0D1E2D',
@@ -150,6 +191,7 @@ export function createKadiWorkerHandler(vendorOverride?: Partial<KadiVendorAsset
     '/': { body: KADI_INDEX_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
     '/start': { body: KADI_START_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
     '/dashboard': { body: KADI_DASHBOARD_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
+    '/manager-manifest.webmanifest': { body: managerManifestJson, type: 'application/manifest+json; charset=utf-8', cache: 'no-cache' },
     '/join': { body: KADI_JOIN_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
     '/card': { body: KADI_CARD_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
     '/review': { body: KADI_REVIEW_HTML, type: 'text/html; charset=utf-8', cache: 'no-cache' },
@@ -169,13 +211,37 @@ export function createKadiWorkerHandler(vendorOverride?: Partial<KadiVendorAsset
     '/review.js': { body: KADI_REVIEW_JS, type: 'application/javascript; charset=utf-8', cache: 'no-cache' },
     '/staff.js': { body: KADI_STAFF_JS, type: 'application/javascript; charset=utf-8', cache: 'no-cache' },
     '/poster.js': { body: KADI_POSTER_JS, type: 'application/javascript; charset=utf-8', cache: 'no-cache' },
+    '/poster-engine.js': {
+      body: KADI_VECTOR_POSTER_ENGINE_JS,
+      type: 'application/javascript; charset=utf-8',
+      cache: 'no-cache',
+    },
+    '/support.js': { body: KADI_SUPPORT_JS, type: 'application/javascript; charset=utf-8', cache: 'no-cache' },
     '/sw.js': { body: KADI_SW_JS, type: 'application/javascript; charset=utf-8', cache: 'no-cache, no-store, must-revalidate' },
     '/icon.svg': { body: vendor.iconSvg, type: 'image/svg+xml', cache: 'public, max-age=86400' },
     '/manifest.webmanifest': { body: vendor.manifestJson, type: 'application/manifest+json; charset=utf-8', cache: 'public, max-age=3600' },
+    '/.well-known/security.txt': {
+      body: [
+        'Contact: mailto:security@7starlabs.com',
+        'Contact: mailto:support@7starlabs.com',
+        'Canonical: https://kadi.7starlabs.com/.well-known/security.txt',
+        'Policy: https://kadi.7starlabs.com/privacy',
+        'Preferred-Languages: en, sw',
+        'Expires: 2028-12-31T23:59:59.000Z',
+        '',
+      ].join('\n'),
+      type: 'text/plain; charset=utf-8',
+      cache: 'public, max-age=86400',
+    },
   };
 
-  function resolveShellRoute(pathname: string): string {
+  function resolveShellRoute(pathname: string, hostname: string): string {
     const clean = pathname !== '/' ? pathname.replace(/\/+$/, '') : '/';
+    if (isManagerHost(hostname) && clean === '/') return '/dashboard';
+    if (isStaffHost(hostname)) {
+      if (clean === '/') return '/staff';
+      if (!staticMap[clean] && /^\/[a-z0-9-]+$/.test(clean)) return '/staff';
+    }
     if (/^\/j\/[a-z0-9-]+$/.test(clean)) return '/join';
     if (/^\/c\/[A-Za-z0-9_-]+$/.test(clean)) return '/card';
     if (/^\/review\/[a-z0-9-]+$/.test(clean)) return '/review';
@@ -196,15 +262,78 @@ export function createKadiWorkerHandler(vendorOverride?: Partial<KadiVendorAsset
         const dyn = await renderDynamicCardManifestOrIcon(env, url);
         if (dyn) return applySecurityHeaders(dyn);
 
-        const routeKey = resolveShellRoute(url.pathname);
+        if (url.pathname === '/og-image.png' && (req.method === 'GET' || req.method === 'HEAD')) {
+          const fallbackPng =
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+          const pngBytes = decodeBase64Bytes(vendor.ogImageB64 || fallbackPng);
+          return applySecurityHeaders(
+            new Response(req.method === 'HEAD' ? null : pngBytes.slice(), {
+              status: 200,
+              headers: {
+                'content-type': 'image/png',
+                'cache-control': 'public, max-age=86400',
+              },
+            })
+          );
+        }
+
+        const routeKey = resolveShellRoute(url.pathname, url.hostname);
+        if (isStaffHost(url.hostname) && routeKey === '/staff-manifest.webmanifest' && (req.method === 'GET' || req.method === 'HEAD')) {
+          const staffHostManifest = JSON.stringify({
+            name: 'Kadi Staff Terminal',
+            short_name: 'Kadi Staff',
+            description: 'PIN-locked single-scan reward verification & manual stamping PWA for venue staff',
+            start_url: '/',
+            scope: '/',
+            display: 'standalone',
+            background_color: '#07131E',
+            theme_color: '#0D1E2D',
+            icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
+          });
+          return applySecurityHeaders(
+            new Response(req.method === 'HEAD' ? null : staffHostManifest, {
+              status: 200,
+              headers: { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': 'no-cache' },
+            })
+          );
+        }
         const asset = staticMap[routeKey];
         if (asset && (req.method === 'GET' || req.method === 'HEAD')) {
+          const isVersionedStatic =
+            url.searchParams.has('v') &&
+            (asset.type.startsWith('application/javascript') || asset.type.startsWith('text/css'));
+          const cacheHeader = isVersionedStatic ? 'public, max-age=31536000, immutable' : asset.cache;
+          let responseBody: string | null = req.method === 'HEAD' ? null : asset.body;
+          if (routeKey === '/join' && req.method === 'GET') {
+            const joinMatch = url.pathname.replace(/\/+$/, '').match(/^\/j\/([a-z0-9-]+)$/);
+            if (joinMatch) {
+              try {
+                const rawProg = await env.DB.prepare('SELECT * FROM programs WHERE slug=?')
+                  .bind(joinMatch[1])
+                  .first<ProgramRow>();
+                if (rawProg) {
+                  const safeJson = JSON.stringify({ program: serializePublicProgram(rawProg) })
+                    .replace(/</g, '\\u003c')
+                    .replace(/>/g, '\\u003e')
+                    .replace(/&/g, '\\u0026')
+                    .replace(/\u2028/g, '\\u2028')
+                    .replace(/\u2029/g, '\\u2029');
+                  responseBody = asset.body.replace(
+                    '</body>',
+                    `<script type="application/json" id="kadi-preload">${safeJson}</script></body>`
+                  );
+                }
+              } catch {
+                // Fall back to standard client fetch if edge preload query fails
+              }
+            }
+          }
           return applySecurityHeaders(
-            new Response(req.method === 'HEAD' ? null : asset.body, {
+            new Response(responseBody, {
               status: 200,
               headers: {
                 'content-type': asset.type,
-                'cache-control': asset.cache,
+                'cache-control': cacheHeader,
               },
             })
           );

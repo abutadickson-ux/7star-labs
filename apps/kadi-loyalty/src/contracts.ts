@@ -127,7 +127,7 @@ export const KadiProgramUpsertSchema = z
     require_phone_on_join: z.coerce.boolean().default(true),
     google_review_url: OptionalSafeHttpsUrlSchema,
     tripadvisor_url: OptionalSafeHttpsUrlSchema,
-    review_bonus_points: z.coerce.number().int().min(0).max(500).default(25),
+    review_bonus_points: z.coerce.number().int().min(0).max(500).default(0),
     latitude: z
       .union([z.number().min(-90).max(90), z.string().trim(), z.null(), z.undefined()])
       .transform((v) => {
@@ -494,6 +494,37 @@ export const KadiTillWizardTestPingSchema = z.object({
   provider: KadiTillProviderEnum.default('daraja_c2b'),
   mpesaTill: z.string().trim().max(32).default(''),
   samplePhone: z.string().trim().max(24).default(''),
+});
+
+export const KadiSupportTicketSchema = z.object({
+  sourceApp: z.enum(['manager', 'staff', 'builder', 'public']).default('public'),
+  name: z.string().trim().min(2, 'Enter your name').max(80),
+  contact: z.string().trim().min(5, 'Enter your phone number or email').max(120),
+  topic: z.enum(['card_setup', 'mpesa_till', 'staff_app', 'billing', 'general']).default('card_setup'),
+  message: z.string().trim().min(8, 'Briefly describe how we can help (8+ characters)').max(1000),
+});
+
+export const KadiGovernancePolicyUpdateSchema = z.object({
+  aiSupportGuardrails: z.boolean().optional(),
+  fraudVelocityGuard: z.boolean().optional(),
+  maxStampsPerMemberDay: z.number().int().min(1).max(50).optional(),
+  autoPiiRedaction: z.boolean().optional(),
+  kdpaConsentEnforced: z.boolean().optional(),
+  dataRetentionDays: z.number().int().min(30).max(1095).optional(),
+  humanApprovalAboveKes: z.number().int().min(500).max(500_000).optional(),
+  sessionIdleTimeoutMins: z.number().int().min(15).max(1440).optional(),
+});
+
+export const KadiKdpaEraseMemberSchema = z.object({
+  phone: z.string().trim().min(7).max(32),
+  reason: z.string().trim().min(3).max(200).optional().default('Member KDPA Right-to-Erasure request'),
+});
+
+export const KadiDarajaRegisterUrlSchema = z.object({
+  shortCode: z.string().trim().regex(/^[0-9]{5,12}$/, 'Enter a valid 5–12 digit M-Pesa Shortcode / Till / Paybill'),
+  consumerKey: z.string().trim().min(10).max(200),
+  consumerSecret: z.string().trim().min(10).max(200),
+  environment: z.enum(['production', 'sandbox']).optional().default('production'),
 });
 
 export function computeHaversineMeters(
