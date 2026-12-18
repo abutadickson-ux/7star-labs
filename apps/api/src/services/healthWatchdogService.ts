@@ -153,19 +153,24 @@ async function sendOwnerMailerAlert(
   const html = `<!doctype html><html><body style="font-family:Inter,Arial,sans-serif;background:#0b1220;color:#e5e7eb;padding:24px"><div style="max-width:600px;margin:0 auto;background:#111827;border:1px solid #ef4444;border-radius:14px;padding:22px"><div style="color:#f87171;font-weight:800;font-size:13px;letter-spacing:.08em;text-transform:uppercase">7STAR CLOUDFLARE EDGE DEAD-MAN'S SWITCH</div><h2 style="margin:8px 0 12px;color:#fff">${escapeHtml(subject)}</h2><ul style="padding-left:18px;margin:0 0 16px;color:#fecaca">${listItems}</ul><div style="font-size:12px;color:#9ca3af">Checked from Cloudflare Edge at ${escapeHtml(checkedAt)} • Independent of GCE / n8n</div></div></body></html>`;
 
   try {
-    const res = await fetchFn(mailerUrl, {
+    const requestInit: RequestInit = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Mailer-Token': mailerToken,
+        Authorization: `Bearer ${mailerToken}`,
       },
       body: JSON.stringify({
         to: toEmail,
+        senderName: '7Star Cloudflare Edge Watchdog',
         subject: subject.slice(0, 180),
         html,
       }),
       signal: AbortSignal.timeout(8_000),
-    });
+    };
+    // Prefer Cloudflare Worker Service Binding (0ms internal edge IPC; avoids same-account *.workers.dev 404)
+    const res = env.STUDIO_MAILER
+      ? await env.STUDIO_MAILER.fetch('https://studio-mailer.internal/send', requestInit)
+      : await fetchFn(mailerUrl, requestInit);
     return res.ok;
   } catch {
     return false;

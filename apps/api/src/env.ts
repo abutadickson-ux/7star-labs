@@ -2,11 +2,16 @@ export interface WorkersAiBinding {
   run(model: string, inputs: Record<string, unknown>): Promise<unknown>;
 }
 
+export interface ServiceFetcher {
+  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+}
+
 export interface AppEnv {
   DB: D1Database;
   RATE_LIMIT_KV: KVNamespace;
   DR_BACKUP_KV?: KVNamespace;
   AI?: WorkersAiBinding;
+  STUDIO_MAILER?: ServiceFetcher;
   ENVIRONMENT: string;
   ALLOWED_ORIGINS: string;
   ACCESS_TOKEN_TTL_SECONDS: string;

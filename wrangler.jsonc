@@ -21,6 +21,12 @@
   "ai": {
     "binding": "AI"
   },
+  "services": [
+    {
+      "binding": "STUDIO_MAILER",
+      "service": "7star-studio-mailer"
+    }
+  ],
   "vars": {
     "ENVIRONMENT": "production",
     "ALLOWED_ORIGINS": "https://7starlabs.com,https://www.7starlabs.com,https://hq.7starlabs.com,https://app.7starlabs.com,https://kadi.7starlabs.com,https://marketing.7starlabs.com,https://studio.7starlabs.com,https://vip.7starlabs.com,https://tribe.7starlabs.com",

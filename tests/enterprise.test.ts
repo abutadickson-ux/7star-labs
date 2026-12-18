@@ -9058,8 +9058,23 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     env.FOUNDER_ALERT_EMAIL = 'abutadickson@gmail.com';
 
     const waSent: Array<{ to?: string; body?: string }> = [];
-    const mailSent: Array<{ to?: string; subject?: string; token?: string }> = [];
+    const mailSent: Array<{ to?: string; senderName?: string; subject?: string; authHeader?: string; viaServiceBinding: boolean }> = [];
     let n8nDown = true;
+
+    env.STUDIO_MAILER = {
+      fetch: (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const parsed = JSON.parse(String(init?.body || '{}')) as { to?: string; senderName?: string; subject?: string };
+        const hdrs = (init?.headers ?? {}) as Record<string, string>;
+        mailSent.push({
+          to: parsed.to,
+          senderName: parsed.senderName,
+          subject: parsed.subject,
+          authHeader: hdrs['Authorization'],
+          viaServiceBinding: true,
+        });
+        return new Response(JSON.stringify({ ok: true, delivered: true }), { status: 200 });
+      }) as typeof fetch,
+    };
 
     const empireTargets = [
       { key: 'n8n_engine', name: 'n8n Engine', url: 'https://n8n.7starlabs.com/healthz', critical: true },
@@ -9092,9 +9107,15 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
         );
       }
       if (url === 'https://7star-studio-mailer.7starai.workers.dev/send' && init?.method === 'POST') {
-        const parsed = JSON.parse(String(init.body || '{}')) as { to?: string; subject?: string };
+        const parsed = JSON.parse(String(init.body || '{}')) as { to?: string; senderName?: string; subject?: string };
         const hdrs = (init.headers ?? {}) as Record<string, string>;
-        mailSent.push({ to: parsed.to, subject: parsed.subject, token: hdrs['X-Mailer-Token'] });
+        mailSent.push({
+          to: parsed.to,
+          senderName: parsed.senderName,
+          subject: parsed.subject,
+          authHeader: hdrs['Authorization'],
+          viaServiceBinding: false,
+        });
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
       return new Response('not found', { status: 404 });
@@ -9118,7 +9139,9 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     expect(waSent[0]?.body).toContain('n8n Engine DOWN');
     expect(mailSent).toHaveLength(1);
     expect(mailSent[0]?.to).toBe('abutadickson@gmail.com');
-    expect(mailSent[0]?.token).toBe('mailer_deadman_test_secret_token');
+    expect(mailSent[0]?.senderName).toBe('7Star Cloudflare Edge Watchdog');
+    expect(mailSent[0]?.authHeader).toBe('Bearer mailer_deadman_test_secret_token');
+    expect(mailSent[0]?.viaServiceBinding).toBe(true);
 
     // 2) Immediate repeat is suppressed by 60-minute cooldown
     const run2 = await runHealthWatchdog(env, {
