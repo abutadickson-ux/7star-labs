@@ -9051,6 +9051,122 @@ describe('7Star Enterprise Hospitality OS — Security, Ledger & Multi-Tenant Su
     expect(weekly.topCampaign?.campaignRef).toBe(pack.campaignRef);
     expect(weekly.directAdBuyingAvailable).toBe(false);
   });
+
+  it('59. Phase 24: Cloudflare off-host Empire Dead-Man Switch probes services, alerts WhatsApp + Studio Mailer with cooldown & sanitizes /v1/health', async () => {
+    env.META_WHATSAPP_TOKEN = 'EAAG_EMPIRE_DEADMAN_TEST_TOKEN';
+    env.STUDIO_MAILER_TOKEN = 'mailer_deadman_test_secret_token';
+    env.FOUNDER_ALERT_EMAIL = 'abutadickson@gmail.com';
+
+    const waSent: Array<{ to?: string; body?: string }> = [];
+    const mailSent: Array<{ to?: string; subject?: string; token?: string }> = [];
+    let n8nDown = true;
+
+    const empireTargets = [
+      { key: 'n8n_engine', name: 'n8n Engine', url: 'https://n8n.7starlabs.com/healthz', critical: true },
+      { key: 'wananchi_civic', name: 'Wananchi CivicStudio KE', url: 'https://wananchi.7starlabs.com/api/health', critical: true },
+      { key: 'kadi_loyalty', name: 'Kadi Loyalty', url: 'https://kadi.7starlabs.com', critical: true },
+    ] as const;
+
+    const mockDeadmanFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://n8n.7starlabs.com/healthz') {
+        return n8nDown
+          ? new Response('Bad Gateway', { status: 502 })
+          : new Response(JSON.stringify({ status: 'ok' }), { status: 200 });
+      }
+      if (url === 'https://wananchi.7starlabs.com/api/health' || url === 'https://kadi.7starlabs.com') {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (url.endsWith('/healthz')) {
+        return new Response(JSON.stringify({ status: 'ok' }), { status: 200 });
+      }
+      if (url.startsWith('https://graph.facebook.com/') && init?.method === 'POST') {
+        const parsed = JSON.parse(String(init.body || '{}')) as { to?: string; text?: { body?: string } };
+        waSent.push({ to: parsed.to, body: parsed.text?.body });
+        return new Response(JSON.stringify({ messages: [{ id: 'wamid.deadman_1' }] }), { status: 200 });
+      }
+      if (url.startsWith('https://graph.facebook.com/')) {
+        return new Response(
+          JSON.stringify({ id: '1365302496667215', verified_name: 'sonny ai agency', quality_rating: 'GREEN', status: 'CONNECTED' }),
+          { status: 200 }
+        );
+      }
+      if (url === 'https://7star-studio-mailer.7starai.workers.dev/send' && init?.method === 'POST') {
+        const parsed = JSON.parse(String(init.body || '{}')) as { to?: string; subject?: string };
+        const hdrs = (init.headers ?? {}) as Record<string, string>;
+        mailSent.push({ to: parsed.to, subject: parsed.subject, token: hdrs['X-Mailer-Token'] });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    // 1) Outage run: detects n8n down and dispatches direct WhatsApp + Cloudflare Mailer alerts
+    const run1 = await runHealthWatchdog(env, {
+      force: true,
+      empireTargets,
+      fetchImpl: mockDeadmanFetch,
+    });
+    expect(run1.ran).toBe(true);
+    expect(run1.empire?.ok).toBe(false);
+    expect(run1.empire?.total).toBe(3);
+    expect(run1.empire?.healthy).toBe(2);
+    expect(run1.empire?.downKeys).toEqual(['n8n_engine']);
+    expect(run1.infraIssues).toContain('empire_down:n8n_engine');
+    expect(run1.alertsSent).toBe(1);
+    expect(waSent).toHaveLength(1);
+    expect(waSent[0]?.to).toBe('254758667974');
+    expect(waSent[0]?.body).toContain('n8n Engine DOWN');
+    expect(mailSent).toHaveLength(1);
+    expect(mailSent[0]?.to).toBe('abutadickson@gmail.com');
+    expect(mailSent[0]?.token).toBe('mailer_deadman_test_secret_token');
+
+    // 2) Immediate repeat is suppressed by 60-minute cooldown
+    const run2 = await runHealthWatchdog(env, {
+      force: true,
+      empireTargets,
+      fetchImpl: mockDeadmanFetch,
+    });
+    expect(run2.alertsSent).toBe(0);
+    expect(waSent).toHaveLength(1);
+    expect(mailSent).toHaveLength(1);
+
+    // 3) Public /v1/health exposes sanitized empire summary with zero raw URLs or secrets
+    const healthDegraded = await req('GET', '/v1/health');
+    expect(healthDegraded.status).toBe(200);
+    expect(healthDegraded.text).not.toContain('https://n8n.7starlabs.com');
+    expect(healthDegraded.text).not.toContain('mailer_deadman_test_secret_token');
+    const wdPub = (healthDegraded.json as {
+      watchdog?: {
+        overall?: string;
+        empireOk?: boolean;
+        empireChecked?: number;
+        empireHealthy?: number;
+        empireDownKeys?: string[];
+        empireServices?: Array<{ key: string; ok: boolean; status: number | null }>;
+      };
+    }).watchdog;
+    expect(wdPub?.overall).toBe('degraded');
+    expect(wdPub?.empireOk).toBe(false);
+    expect(wdPub?.empireChecked).toBe(3);
+    expect(wdPub?.empireHealthy).toBe(2);
+    expect(wdPub?.empireDownKeys).toEqual(['n8n_engine']);
+    expect(wdPub?.empireServices?.find((s) => s.key === 'n8n_engine')?.ok).toBe(false);
+
+    // 4) Recovery run flips /v1/health back to healthy
+    n8nDown = false;
+    const run3 = await runHealthWatchdog(env, {
+      force: true,
+      empireTargets,
+      fetchImpl: mockDeadmanFetch,
+    });
+    expect(run3.empire?.ok).toBe(true);
+    expect(run3.infraIssues).toEqual([]);
+    const healthRecovered = await req('GET', '/v1/health');
+    const wdRec = (healthRecovered.json as { watchdog?: { overall?: string; empireOk?: boolean; empireHealthy?: number } }).watchdog;
+    expect(wdRec?.overall).toBe('healthy');
+    expect(wdRec?.empireOk).toBe(true);
+    expect(wdRec?.empireHealthy).toBe(3);
+  });
 });
 
 interface WhatsAppAiFailoverResultLike {

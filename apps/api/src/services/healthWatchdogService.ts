@@ -9,11 +9,54 @@ const WATCHDOG_INTERVAL_SECONDS = 900; // 15 minutes
 const ALERT_COOLDOWN_SECONDS = 3600; // 60 minutes
 const HEALTH_SNAPSHOT_TTL_SECONDS = 3600; // 60 minutes
 const DEFAULT_OWNER_ALERT_PHONE = '254758667974';
+const DEFAULT_WATCHDOG_WHATSAPP_PHONE_ID = '1365302496667215';
+const DEFAULT_STUDIO_MAILER_URL = 'https://7star-studio-mailer.7starai.workers.dev/send';
+const DEFAULT_FOUNDER_ALERT_EMAIL = 'abutadickson@gmail.com';
 const WATCHDOG_TENANT_LIMIT = 200;
 const META_PROBE_CONCURRENCY = 10;
 
 const WATCHDOG_LAST_RUN_KEY = 'watchdog:last_run';
 const WATCHDOG_LATEST_SUMMARY_KEY = 'watchdog:health:latest';
+const WATCHDOG_EMPIRE_SUMMARY_KEY = 'watchdog:empire:latest';
+
+export interface EmpireProbeTarget {
+  key: string;
+  name: string;
+  url: string;
+  critical?: boolean;
+}
+
+export interface EmpireServiceProbeResult {
+  key: string;
+  name: string;
+  ok: boolean;
+  status: number | null;
+  latencyMs: number;
+  critical: boolean;
+  error?: string;
+}
+
+export interface EmpireHealthSummary {
+  checkedAt: string;
+  ok: boolean;
+  total: number;
+  healthy: number;
+  degraded: number;
+  downKeys: string[];
+  services: EmpireServiceProbeResult[];
+}
+
+export const DEFAULT_EMPIRE_PROBE_TARGETS: readonly EmpireProbeTarget[] = [
+  { key: 'n8n_engine', name: 'n8n Engine', url: 'https://n8n.7starlabs.com/healthz', critical: true },
+  { key: 'ai_ceo_boardroom', name: 'AI CEO Boardroom', url: 'https://n8n.7starlabs.com/webhook/ai-ceo-boardroom', critical: true },
+  { key: 'wananchi_civic', name: 'Wananchi CivicStudio KE', url: 'https://wananchi.7starlabs.com/api/health', critical: true },
+  { key: 'kadi_loyalty', name: 'Kadi Loyalty', url: 'https://kadi.7starlabs.com', critical: true },
+  { key: 'kadi_manager', name: 'Kadi Manager Console', url: 'https://manager.kadi.7starlabs.com', critical: true },
+  { key: 'hq_console', name: '7Star HQ Console', url: 'https://hq.7starlabs.com', critical: true },
+  { key: 'hospitality_app', name: 'Hospitality OS App', url: 'https://app.7starlabs.com', critical: true },
+  { key: 'film_studio', name: 'AI Film Studio', url: 'https://studio.7starlabs.com', critical: false },
+  { key: 'labs_web', name: '7Star Labs Web', url: 'https://7starlabs.com', critical: false },
+];
 
 interface WatchdogTenantRow {
   id: string;
@@ -56,7 +99,17 @@ export interface HealthWatchdogResult {
   checkedAt: string;
   snapshots: TenantHealthSnapshot[];
   infraIssues: string[];
+  empire?: EmpireHealthSummary;
   alertsSent: number;
+}
+
+export interface SanitizedEmpireServiceStatus {
+  key: string;
+  name: string;
+  ok: boolean;
+  status: number | null;
+  latencyMs: number;
+  critical: boolean;
 }
 
 export interface SanitizedPublicHealthSummary {
@@ -67,6 +120,111 @@ export interface SanitizedPublicHealthSummary {
   metaOk: boolean;
   upstreamOk: boolean;
   infraOk: boolean;
+  empireOk?: boolean;
+  empireChecked?: number;
+  empireHealthy?: number;
+  empireDownKeys?: string[];
+  empireServices?: SanitizedEmpireServiceStatus[];
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+async function sendOwnerMailerAlert(
+  env: AppEnv,
+  subject: string,
+  detailLines: string[],
+  checkedAt: string,
+  fetchFn: typeof fetch
+): Promise<boolean> {
+  const mailerToken = (env.STUDIO_MAILER_TOKEN ?? '').trim();
+  if (!mailerToken) return false;
+  const mailerUrl = (env.STUDIO_MAILER_URL ?? DEFAULT_STUDIO_MAILER_URL).trim();
+  const toEmail = (env.FOUNDER_ALERT_EMAIL ?? DEFAULT_FOUNDER_ALERT_EMAIL).trim();
+  if (!mailerUrl || !toEmail) return false;
+
+  const listItems = detailLines.map((line) => `<li style="margin:6px 0">${escapeHtml(line)}</li>`).join('');
+  const html = `<!doctype html><html><body style="font-family:Inter,Arial,sans-serif;background:#0b1220;color:#e5e7eb;padding:24px"><div style="max-width:600px;margin:0 auto;background:#111827;border:1px solid #ef4444;border-radius:14px;padding:22px"><div style="color:#f87171;font-weight:800;font-size:13px;letter-spacing:.08em;text-transform:uppercase">7STAR CLOUDFLARE EDGE DEAD-MAN'S SWITCH</div><h2 style="margin:8px 0 12px;color:#fff">${escapeHtml(subject)}</h2><ul style="padding-left:18px;margin:0 0 16px;color:#fecaca">${listItems}</ul><div style="font-size:12px;color:#9ca3af">Checked from Cloudflare Edge at ${escapeHtml(checkedAt)} • Independent of GCE / n8n</div></div></body></html>`;
+
+  try {
+    const res = await fetchFn(mailerUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Mailer-Token': mailerToken,
+      },
+      body: JSON.stringify({
+        to: toEmail,
+        subject: subject.slice(0, 180),
+        html,
+      }),
+      signal: AbortSignal.timeout(8_000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function probeEmpireTargets(
+  targets: readonly EmpireProbeTarget[],
+  checkedAt: string,
+  fetchFn: typeof fetch
+): Promise<EmpireHealthSummary> {
+  const services: EmpireServiceProbeResult[] = [];
+  await Promise.all(
+    targets.map(async (target) => {
+      const started = Date.now();
+      const result: EmpireServiceProbeResult = {
+        key: target.key,
+        name: target.name,
+        ok: false,
+        status: null,
+        latencyMs: 0,
+        critical: target.critical !== false,
+      };
+      try {
+        const res = await fetchFn(target.url, {
+          method: 'GET',
+          headers: { 'User-Agent': '7Star-Cloudflare-Edge-Watchdog/1.0' },
+          signal: AbortSignal.timeout(8_000),
+        });
+        result.status = res.status;
+        result.latencyMs = Math.max(0, Date.now() - started);
+        result.ok = res.status >= 200 && res.status < 400;
+        if (!result.ok) {
+          result.error = `HTTP ${res.status}`;
+        }
+      } catch (err) {
+        result.latencyMs = Math.max(0, Date.now() - started);
+        result.ok = false;
+        result.error = err instanceof Error ? err.message.slice(0, 140) : 'Empire probe failed';
+      }
+      services.push(result);
+    })
+  );
+
+  // Preserve deterministic target order
+  const order = new Map(targets.map((t, idx) => [t.key, idx]));
+  services.sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0));
+
+  const healthy = services.filter((s) => s.ok).length;
+  const downKeys = services.filter((s) => !s.ok).map((s) => s.key);
+  return {
+    checkedAt,
+    ok: downKeys.length === 0,
+    total: services.length,
+    healthy,
+    degraded: services.length - healthy,
+    downKeys,
+    services,
+  };
 }
 
 function buildUpstreamHealthUrl(upstreamUrl: string): string | null {
@@ -125,6 +283,7 @@ export async function runHealthWatchdog(
     force?: boolean;
     tenantId?: TenantId;
     alertPhone?: string;
+    empireTargets?: readonly EmpireProbeTarget[];
     fetchImpl?: typeof fetch;
     pushFetchImpl?: typeof fetch;
   }
@@ -534,9 +693,12 @@ export async function runHealthWatchdog(
     }
   }
 
-  // Stage 3: Evaluate Off-Host Encrypted DR freshness & GCE Cluster Heartbeat thresholds
+  // Stage 3 & 4: Evaluate Off-Host Encrypted DR freshness, GCE Cluster Heartbeat,
+  // AND Cross-Empire Dead-Man's Switch probes (independent of GCE / n8n)
   const infraIssues: string[] = [];
   const infraDetails: string[] = [];
+  let empireSummary: EmpireHealthSummary | undefined;
+
   if (!options?.tenantId) {
     const telemetry = await getClusterAndDrTelemetry(env);
     const isProd = (env.ENVIRONMENT ?? '').trim().toLowerCase() === 'production';
@@ -572,6 +734,22 @@ export async function runHealthWatchdog(
       }
     }
 
+    // Off-host Empire Dead-Man's Switch: runs automatically in production (or with explicit targets in tests)
+    const activeEmpireTargets = options?.empireTargets ?? (isProd ? DEFAULT_EMPIRE_PROBE_TARGETS : undefined);
+    if (activeEmpireTargets && activeEmpireTargets.length > 0) {
+      empireSummary = await probeEmpireTargets(activeEmpireTargets, checkedAt, fetchFn);
+      await env.RATE_LIMIT_KV.put(WATCHDOG_EMPIRE_SUMMARY_KEY, JSON.stringify(empireSummary), {
+        expirationTtl: HEALTH_SNAPSHOT_TTL_SECONDS,
+      }).catch(() => {});
+
+      for (const svc of empireSummary.services) {
+        if (!svc.ok) {
+          infraIssues.push(`empire_down:${svc.key}`);
+          infraDetails.push(`${svc.name} DOWN (${svc.error || `HTTP ${svc.status}`}, ${svc.latencyMs}ms)`);
+        }
+      }
+    }
+
     if (infraIssues.length > 0) {
       const infraIssueKey = [...infraIssues].sort().join('+');
       const infraCooldownKey = `watchdog:infra_cooldown:${infraIssueKey}`;
@@ -580,6 +758,7 @@ export async function runHealthWatchdog(
       logEvent('error', 'health_watchdog_infra_degraded', {
         infraIssues,
         infraDetails,
+        empireOk: empireSummary?.ok,
         alertSuppressedByCooldown: Boolean(coolingDown),
       });
 
@@ -588,19 +767,36 @@ export async function runHealthWatchdog(
           expirationTtl: ALERT_COOLDOWN_SECONDS,
         }).catch(() => {});
 
-        const pushRes = await notifySuperAdminsAgencyEvent(
-          env,
-          {
-            title: '7Star Cluster & DR Watchdog Alert',
-            body: infraDetails.join(' • ').slice(0, 195),
-            tag: 'watchdog-infra-dr',
-            url: 'https://app.7starlabs.com/os/',
-            urgency: 'high',
-          },
-          options?.pushFetchImpl ?? fetchFn
-        ).catch(() => ({ sent: 0, failed: 0 }));
+        const hasEmpireOutage = infraIssues.some((issue) => issue.startsWith('empire_down:'));
+        const alertTitle = hasEmpireOutage
+          ? '7Star Edge Dead-Man’s Switch • Service Outage'
+          : '7Star Cluster & DR Watchdog Alert';
+        const waPhoneId = (env.WATCHDOG_WHATSAPP_PHONE_ID ?? DEFAULT_WATCHDOG_WHATSAPP_PHONE_ID).trim();
+        const waBody =
+          `🚨 [${alertTitle}]\n` +
+          `${infraDetails.map((d) => `• ${d}`).join('\n')}\n` +
+          `Checked off-host from Cloudflare Edge at ${checkedAt}.\n` +
+          `HQ: https://hq.7starlabs.com`;
 
-        if (pushRes.sent > 0) {
+        const [waSent, mailSent, pushRes] = await Promise.all([
+          alertPhone && (env.META_WHATSAPP_TOKEN ?? '').trim()
+            ? sendOwnerWhatsAppAlert(env, waPhoneId, alertPhone, waBody, fetchFn)
+            : Promise.resolve(false),
+          sendOwnerMailerAlert(env, alertTitle, infraDetails, checkedAt, fetchFn),
+          notifySuperAdminsAgencyEvent(
+            env,
+            {
+              title: alertTitle,
+              body: infraDetails.join(' • ').slice(0, 195),
+              tag: hasEmpireOutage ? 'watchdog-empire-outage' : 'watchdog-infra-dr',
+              url: 'https://hq.7starlabs.com',
+              urgency: 'high',
+            },
+            options?.pushFetchImpl ?? fetchFn
+          ).catch(() => ({ sent: 0, failed: 0 })),
+        ]);
+
+        if (waSent || mailSent || pushRes.sent > 0) {
           alertsSent++;
         }
       }
@@ -617,6 +813,22 @@ export async function runHealthWatchdog(
     metaOk: snapshots.every((s) => s.meta.ok),
     upstreamOk: snapshots.every((s) => s.upstream.ok),
     infraOk,
+    ...(empireSummary
+      ? {
+          empireOk: empireSummary.ok,
+          empireChecked: empireSummary.total,
+          empireHealthy: empireSummary.healthy,
+          empireDownKeys: empireSummary.downKeys,
+          empireServices: empireSummary.services.map((s) => ({
+            key: s.key,
+            name: s.name,
+            ok: s.ok,
+            status: s.status,
+            latencyMs: s.latencyMs,
+            critical: s.critical,
+          })),
+        }
+      : {}),
   };
 
   await env.RATE_LIMIT_KV.put(WATCHDOG_LATEST_SUMMARY_KEY, JSON.stringify(publicSummary), {
@@ -635,6 +847,7 @@ export async function runHealthWatchdog(
     checkedAt,
     snapshots,
     infraIssues,
+    ...(empireSummary ? { empire: empireSummary } : {}),
     alertsSent,
   };
 }
@@ -644,6 +857,16 @@ export async function getSanitizedWatchdogStatus(env: AppEnv): Promise<Sanitized
     const raw = await env.RATE_LIMIT_KV.get(WATCHDOG_LATEST_SUMMARY_KEY);
     if (!raw) return null;
     return JSON.parse(raw) as SanitizedPublicHealthSummary;
+  } catch {
+    return null;
+  }
+}
+
+export async function getEmpireWatchdogStatus(env: AppEnv): Promise<EmpireHealthSummary | null> {
+  try {
+    const raw = await env.RATE_LIMIT_KV.get(WATCHDOG_EMPIRE_SUMMARY_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as EmpireHealthSummary;
   } catch {
     return null;
   }

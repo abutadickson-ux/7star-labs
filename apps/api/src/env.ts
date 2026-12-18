@@ -64,4 +64,9 @@ export interface AppEnv {
   // Phase 19 (A3): Transactional Email OTP Transport (Resend)
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
+  // Phase 24: Off-Host Empire Dead-Man's Switch Alert Rails
+  WATCHDOG_WHATSAPP_PHONE_ID?: string;
+  STUDIO_MAILER_URL?: string;
+  STUDIO_MAILER_TOKEN?: string;
+  FOUNDER_ALERT_EMAIL?: string;
 }
